@@ -9,18 +9,11 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from .ai import Scorer, Verdict
+from .ai import Verdict
 from .media import Clip
 from .stills import Stills
 from .technical import StillCheck, TechVerdict
 
-# Shot length (seconds) for each edit style, from the brief (section 7.1).
-STYLES = {
-    "calm": (6.0, 12.0),
-    "balanced": (4.0, 8.0),
-    "upbeat": (2.0, 4.0),
-    "quick": (1.0, 2.5),
-}
 MIN_SCORE = 4.5        # a clip whose best moment scores below this is left out
 SECOND_MOMENT = 6.0    # a second moment from the same clip must score at least this...
 SECOND_SHARE = 0.9     # ...and at least this share of the clip's best
@@ -152,8 +145,10 @@ def _describe(res: ClipResult, start: float, end: float) -> Verdict | None:
     return max(overlap, key=lambda o: (round(o[0], 1), o[1].verdict.interest))[1].verdict
 
 
-def pick_moments(res: ClipResult, stills: Stills, style: str = "balanced") -> None:
-    lo, hi = STYLES[style]
+def pick_moments(res: ClipResult, stills: Stills, lengths: tuple[float, float] = (4.0, 8.0)) -> None:
+    """Picks a clip's best moment (two in a long clip), each between the shortest and longest
+    shot length in seconds."""
+    lo, hi = lengths
     clip = res.clip
     times, scores = np.array(res.times), np.array(res.scores)
     if clip.duration < lo:
@@ -194,13 +189,13 @@ def make_moment(res: ClipResult, stills: Stills, start: float, end: float, raw: 
 EXTRA_MIN_SCORE = 4.0
 
 
-def more_moments(res: ClipResult, stills: Stills, style: str, taken: list[tuple[float, float]],
-                 max_n: int = 3) -> list[Moment]:
+def more_moments(res: ClipResult, stills: Stills, lengths: tuple[float, float],
+                 taken: list[tuple[float, float]], max_n: int = 3) -> list[Moment]:
     """Further good stretches of a clip, apart from the ones already taken. Used only when a
     longer video needs more footage than the main picks give."""
-    if res.skipped or res.clip.duration < STYLES[style][0]:
+    lo, hi = lengths
+    if res.skipped or res.clip.duration < lo:
         return []
-    lo, hi = STYLES[style]
     times, scores = np.array(res.times), np.array(res.scores)
     blocked = [(a - 3, b + 3) for a, b in taken]
     out = []

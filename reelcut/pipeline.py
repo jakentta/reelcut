@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import ai, media, paths, picker, stills, technical
+from . import ai, media, paths, picker, stills, styles, technical
 
 DEFAULT_INTERESTS = ("lone trees in the canola, the town from above, roads cutting through yellow fields, "
                      "the reveal over the treeline")
@@ -25,7 +25,7 @@ class Settings:
     interests: str = DEFAULT_INTERESTS
     every: float = 1.0          # seconds between the stills the AI looks at
     group: int = 3              # how many stills the AI sees at once
-    style: str = "balanced"     # shot length, see picker.STYLES
+    shot_lengths: tuple[float, float] = (4.0, 8.0)   # shortest and longest shot, see styles.py
     target: float = 0.0         # target length in seconds; 0 = no limit
     model: str = "auto"
     subfolders: bool = False
@@ -88,7 +88,7 @@ def add_arguments(ap) -> None:
     ap.add_argument("--interests", default=DEFAULT_INTERESTS, help="what you find interesting, in plain words")
     ap.add_argument("--every", type=float, default=1.0, help="seconds between the stills the AI looks at")
     ap.add_argument("--group", type=int, default=3, help="how many stills the AI sees at once")
-    ap.add_argument("--style", choices=list(picker.STYLES), default="balanced")
+    ap.add_argument("--style", choices=list(styles.PRESETS), default="balanced", help="sets the shot length")
     ap.add_argument("--target", type=float, default=0, help="target length in seconds (0 = no limit)")
     ap.add_argument("--model", default="auto", help="auto, or a model name such as qwen3-vl:4b-instruct")
     ap.add_argument("--subfolders", action="store_true")
@@ -96,7 +96,7 @@ def add_arguments(ap) -> None:
 
 
 def settings_from(args) -> Settings:
-    return Settings(args.interests, args.every, args.group, args.style, args.target, args.model,
+    return Settings(args.interests, args.every, args.group, styles.PRESETS[args.style].lengths, args.target, args.model,
                     args.subfolders, args.only)
 
 
@@ -235,7 +235,7 @@ def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = No
 def _pick(a: Analysis, progress=None, check_cancel=lambda: None) -> None:
     for res in a.results:
         res.moments, res.skipped = [], ""
-        picker.pick_moments(res, a.stills[res.clip.key], a.settings.style)
+        picker.pick_moments(res, a.stills[res.clip.key], a.settings.shot_lengths)
     a.moments = [m for r in a.results for m in r.moments]
 
     def same(x, y):
@@ -249,14 +249,14 @@ def _pick(a: Analysis, progress=None, check_cancel=lambda: None) -> None:
     a.chosen.sort(key=lambda m: (m.clip.recorded, m.start))
 
 
-def repick(a: Analysis, style: str, progress=None, cancel=None) -> Analysis:
-    """The same analysis picked again for another edit style (shot length). Needs no AI apart
+def repick(a: Analysis, lengths: tuple[float, float], progress=None, cancel=None) -> Analysis:
+    """The same analysis picked again for other shot lengths. Needs no AI apart
     from, perhaps, a few "is this the same thing?" questions about new pairs of picks."""
     def check_cancel():
         if cancel and cancel():
             raise media.Cancelled
     results = [dataclasses.replace(r, moments=[], skipped="") for r in a.results]
-    b = dataclasses.replace(a, settings=dataclasses.replace(a.settings, style=style), results=results,
+    b = dataclasses.replace(a, settings=dataclasses.replace(a.settings, shot_lengths=tuple(lengths)), results=results,
                             moments=[], chosen=[])
     _pick(b, progress, check_cancel)
     return b

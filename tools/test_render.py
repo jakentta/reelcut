@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import render  # noqa: E402
+from reelcut import render, styles  # noqa: E402
 from reelcut.media import Clip  # noqa: E402
 
 
@@ -103,6 +103,24 @@ def test_shot_shorter_than_dissolve_is_refused():
         return
     raise AssertionError("expected a ValueError")
 
+
+
+
+def test_each_join_its_own_way():
+    shots = [render.Shot(clip(), 10, 16), render.Shot(clip(), 30, 38), render.Shot(clip(), 50, 55),
+             render.Shot(clip(), 60, 66)]
+    joins = [styles.Join(None, 0.0), styles.Join("wipeleft", 0.5), styles.Join("zoomin", 1.0)]
+    cmd, length = render.build_command(shots, Path("out.mp4"), render.RenderOptions(joins=joins))
+    g = graph(cmd)
+    assert abs(length - (6 + 8 + 5 + 6 - 1.5)) < 1e-9
+    assert "[v0][v1]concat=n=2:v=1:a=0[x1]" in g                                 # a hard cut
+    assert "[x1][v2]xfade=transition=wipeleft:duration=0.500:offset=13.500[x2]" in g
+    assert "[x2][v3]xfade=transition=zoomin:duration=1.000:offset=17.500[x3]" in g
+    try:
+        render.build_command(shots[:2], Path("out.mp4"), render.RenderOptions(joins=[styles.Join("fade", 7.0)]))
+        raise AssertionError("a transition longer than a shot was accepted")
+    except ValueError:
+        pass
 
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]

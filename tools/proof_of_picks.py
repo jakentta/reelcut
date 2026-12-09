@@ -19,7 +19,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import media, paths, picker, pipeline, sheet  # noqa: E402
+from reelcut import media, paths, pipeline, sheet  # noqa: E402
 
 
 def report(a: pipeline.Analysis) -> tuple[str, str]:
@@ -53,7 +53,7 @@ def save_sheets(a: pipeline.Analysis, out_root: Path) -> Path:
     s = a.settings
     out = out_root / f"{a.folder.name}-{datetime.now():%Y%m%d-%H%M}"
     out.mkdir(parents=True, exist_ok=True)
-    title = f'{a.folder.name}: "{a.scorer.interests}"   ({a.model.model}, {s.style})'
+    title = f'{a.folder.name}: "{a.scorer.interests}"   ({a.model.model}, {s.shot_lengths[0]:g}-{s.shot_lengths[1]:g} s shots)'
     # Kept picks first (in recording order), then the ones left out.
     ordered = sorted(a.moments, key=lambda m: (id(m) not in chosen_ids, m.clip.recorded, m.start))
     sheet.picks_sheet(ordered, out / "picks.jpg", title, chosen_ids)
@@ -62,7 +62,7 @@ def save_sheets(a: pipeline.Analysis, out_root: Path) -> Path:
     (out / "picks.txt").write_text(f"{title}\n\n{text}\n\n{summary}\n", encoding="utf-8")
     (out / "picks.json").write_text(json.dumps({
         "folder": str(a.folder), "interests": a.scorer.interests, "model": a.model.model,
-        "style": s.style, "every": s.every, "group": s.group,
+        "shot_lengths": list(s.shot_lengths), "every": s.every, "group": s.group,
         "moments": [{"clip": m.clip.name, "start": m.start, "end": m.end, "score": m.score,
                      "description": m.description, "problems": m.problems, "notes": m.notes,
                      "kept": id(m) in chosen_ids,
@@ -86,9 +86,9 @@ def main() -> int:
           f"{a.model.gpu_share:.0%} on the graphics card. {a.model.note}")
     for s in a.skipped:
         print("  skipped:", s)
-    lo, hi = picker.STYLES[a.settings.style]
+    lo, hi = a.settings.shot_lengths
     text, summary = report(a)
-    print(f"\nPicks ({a.settings.style} style, shots {lo:g}-{hi:g} s):\n{text}\n\n{summary}")
+    print(f"\nPicks (shots {lo:g}-{hi:g} s):\n{text}\n\n{summary}")
     out = save_sheets(a, args.out)
     print(f"\nSaved: {out / 'picks.jpg'}\n       {out / 'overview.jpg'}")
     return 0

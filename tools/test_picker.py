@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import ai, picker  # noqa: E402
+from reelcut import ai, picker, styles  # noqa: E402
 from reelcut.media import Clip  # noqa: E402
 from reelcut.stills import Stills  # noqa: E402
 from reelcut.technical import TechVerdict  # noqa: E402
@@ -57,7 +57,7 @@ def test_best_stretch_and_takeoff():
     tech = [TechVerdict(1.0, []) for _ in st.times]
     res = picker.score_clip(clip, st, [], tech, groups)
     assert all(s <= 1.0 for t, s in zip(res.times, res.scores) if t < 8.5)
-    lo, hi = picker.STYLES["balanced"]
+    lo, hi = styles.PRESETS["balanced"].lengths
     best = picker._best_window(__import__("numpy").array(res.times), __import__("numpy").array(res.scores),
                                clip.duration, lo, hi, [])
     _, raw, start, end = best
@@ -74,7 +74,7 @@ def test_nothing_good_is_left_out():
     for g in groups:
         g.verdict = ai.Verdict(interest=3, description="plain ground")
     res = picker.score_clip(clip, st, [], [TechVerdict(1.0, []) for _ in st.times], groups)
-    picker.pick_moments(res, st, "balanced")
+    picker.pick_moments(res, st, styles.PRESETS["balanced"].lengths)
     assert res.skipped and not res.moments
 
 

@@ -98,6 +98,7 @@ def main() -> int:
     wait(lambda: not w._adding, "adding the folder again")
     check(len(w.clips) == len(all_clips), "dropping the folder again adds the rest, no doubles")
 
+    w.preset_box.setCurrentIndex(w.preset_box.findData("balanced"))
     t = time.time()
     w.start_analysis()
     wait(lambda: w.pages.currentIndex() != 1, "analysis")
@@ -127,7 +128,7 @@ def main() -> int:
     check(abs(e.total() - song) < 0.06, f"match the song ({song:.2f} s) -> {e.total():.2f} s")
     check(w.colour_box.isEnabled() and w._hdr(), "all shots HLG -> HDR offered and chosen")
     shot("2-review-song")
-    options = next(a for a in w.findChildren(QScrollArea) if a.widget().findChild(type(w.style_box)))
+    options = next(a for a in w.findChildren(QScrollArea) if a.widget().findChild(type(w.preset_box)))
     check(options.verticalScrollBar().maximum() == 0 and options.height() > w.height() * 0.8,
           f"all the options show without scrolling, in a column {options.height()} px high")
 
@@ -179,14 +180,41 @@ def main() -> int:
     check(w.preview_n > n, "unticking a shot updates the Preview by itself")
 
     # Style change: picks again without the AI looking at everything again
+    def restyled(what):
+        wait(lambda: not w._repick_timer.isActive() and not w.is_busy("repick"), what)
+        return w.edit
+
+    def kinds(e):
+        return {j.xfade for j in e.joins()}
+
     t = time.time()
-    w.style_box.setCurrentIndex(w.style_box.findData("upbeat"))
-    wait(lambda: not w.is_busy("repick"), "repick")
-    e = w.edit
+    w.preset_box.setCurrentIndex(w.preset_box.findData("upbeat"))
+    e = restyled("upbeat")
     check(all(sh.length <= 4.0 + 1e-6 for sh in e.active()) and abs(e.total() - song) < 0.06,
           f"upbeat style: {len(e.active())} shots of 2-4 s, {e.total():.2f} s, in {time.time() - t:.0f} s")
-    w.style_box.setCurrentIndex(w.style_box.findData("balanced"))
-    wait(lambda: not w.is_busy("repick"), "repick back")
+    joins = [j.xfade for j in e.joins()]
+    check(joins.count(None) > len(joins) / 2 and {"wipeleft", "zoomin"} <= set(joins),
+          f"upbeat: mostly hard cuts ({joins.count(None)} of {len(joins)}), some wipes and zooms")
+    w.preset_box.setCurrentIndex(w.preset_box.findData("calm"))
+    e = restyled("calm")
+    check(all(6.0 - 1e-6 <= sh.length <= 12.0 + 1e-6 for sh in e.active()) and kinds(e) == {"fade"}
+          and all(j.duration == 2.0 for j in e.joins()) and abs(e.total() - song) < 0.06,
+          f"calm style: {len(e.active())} shots of 6-12 s, 2 s dissolves, {e.total():.2f} s")
+    w._show_details(True)
+    w.tick_boxes["fadeblack"].setChecked(True)
+    e = restyled("tick a transition")
+    check(w.preset_box.currentData() == "custom" and kinds(e) == {"fade", "fadeblack"}
+          and abs(e.total() - song) < 0.06, "ticking another transition makes it Custom, taking turns")
+    w.shortest_box.setValue(5.0)
+    e = restyled("shortest shot")
+    check(min(sh.length for sh in e.active()) >= 5.0 - 1e-6 and w.analysis.settings.shot_lengths == (5.0, 12.0)
+          and abs(e.total() - song) < 0.06, "the shortest shot set to 5 s: picked again")
+    shot("5-custom")
+    w.preset_box.setCurrentIndex(w.preset_box.findData("balanced"))
+    e = restyled("balanced")
+    check(w.preset_box.currentData() == "balanced" and kinds(e) == {None, "fade"}
+          and not w.tick_boxes["fadeblack"].isChecked() and w.shortest_box.value() == 4.0,
+          "back to Balanced: its settings are filled in again")
     shot("5-balanced-again")
 
     # A short real video: 0:20, 1080p HDR
@@ -204,7 +232,10 @@ def main() -> int:
                            creationflags=media.NO_WINDOW).stdout.strip()
     print("     ", probe)
     check("width=1920" in probe and "arib-std-b67" in probe and "Main 10" in probe, "1080p HDR (HLG, 10-bit)")
+    length = float(probe.split("duration=")[1].split("|")[0])
+    check(abs(length - e.total()) < 0.1, f"{length:.2f} s long, with cuts and dissolves mixed")
     # Leave the remembered settings as a person would expect them.
+    w._show_details(False)
     w.size_box.setCurrentIndex(0)
     w.target_box.setTime(QTime(0, 2, 0))
     w.len_song.setChecked(True)

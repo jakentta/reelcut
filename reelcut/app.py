@@ -5,6 +5,7 @@ edit, watch a Preview, and make the 4K video.
 """
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -16,18 +17,17 @@ from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QThread, QTime, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPalette, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGroupBox,
-                               QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
+                               QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPlainTextEdit,
                                QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSplitter,
                                QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
 
-from . import ai, media, music, paths, picker, pipeline, proxies, render
+from . import ai, media, music, paths, pipeline, proxies, render, styles
 from . import edit as edits
 from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, mmss, short_name
 
 log = logging.getLogger("reelcut")
 
-STYLE_NAMES = {"calm": "Calm", "balanced": "Balanced", "upbeat": "Upbeat", "quick": "Quick"}
 ORDERS = [("time", "In the order they were filmed"), ("buildup", "Build up to the best shot"),
           ("custom", "My own order (drag the shots)")]
 STAGES = {
@@ -377,7 +377,7 @@ class MainWindow(QMainWindow):
             return
         interests = self._interests()
         self.settings.setValue("interests", interests)
-        s = pipeline.Settings(interests=interests, style=self.settings.value("style", "balanced"))
+        s = pipeline.Settings(interests=interests, shot_lengths=self.style.lengths)
         self.work_title.setText("Reading the clips…")
         self.work_detail.setText("")
         self.work_proxies.setText("")
@@ -538,6 +538,81 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(panel)
         lay.setContentsMargins(12, 0, 4, 0)
 
+        # Style: a preset, with the details behind "More choices"
+        self.style = self._saved_style()
+        lay.addWidget(heading("Style"))
+        row = QHBoxLayout()
+        self.preset_box = QComboBox()
+        for key, name in styles.NAMES.items():
+            self.preset_box.addItem(name, key)
+        self.preset_box.currentIndexChanged.connect(lambda _: self._preset_chosen())
+        row.addWidget(self.preset_box, 1)
+        self.more_btn = QPushButton()
+        self.more_btn.setObjectName("link")
+        self.more_btn.clicked.connect(lambda: self._show_details(not self.details.isVisible()))
+        row.addWidget(self.more_btn)
+        lay.addLayout(row)
+        self.style_info = QLabel("")
+        self.style_info.setWordWrap(True)
+        self.style_info.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(self.style_info)
+
+        self.details = QFrame()
+        self.details.setObjectName("details")
+        grid = QGridLayout(self.details)
+        grid.setContentsMargins(10, 8, 10, 10)
+        grid.setVerticalSpacing(6)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Shots:"))
+        self.shortest_box, self.longest_box = QDoubleSpinBox(), QDoubleSpinBox()
+        for box in (self.shortest_box, self.longest_box):
+            box.setRange(styles.SHORTEST, styles.LONGEST)
+            box.setSingleStep(0.5)
+            box.setDecimals(1)
+            box.setSuffix(" s")
+            box.setKeyboardTracking(False)
+            box.valueChanged.connect(lambda _, b=box: self._lengths_changed(b))
+        row.addWidget(self.shortest_box)
+        row.addWidget(QLabel("to"))
+        row.addWidget(self.longest_box)
+        row.addStretch(1)
+        grid.addLayout(row, 0, 0, 1, 3)
+        grid.addWidget(QLabel("Transitions between the shots:"), 1, 0, 1, 3)
+        self.tick_boxes: dict[str, QCheckBox] = {}
+        for i, (key, (name, _, _)) in enumerate(styles.TRANSITIONS.items()):
+            box = QCheckBox(name)
+            box.toggled.connect(lambda _: self._ticks_changed())
+            self.tick_boxes[key] = box
+            grid.addWidget(box, 2 + i // 3, i % 3)
+        r = 2 + (len(styles.TRANSITIONS) + 2) // 3
+        hint = QLabel("Tick one to use it throughout, or several to take turns.")
+        hint.setStyleSheet("color:#9aa0a8;")
+        grid.addWidget(hint, r, 0, 1, 3)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Length:"))
+        self.dissolve = QSlider(Qt.Orientation.Horizontal)
+        self.dissolve.setRange(int(styles.MIN_TRANSITION * 10), int(styles.MAX_TRANSITION * 10))
+        self.dissolve.valueChanged.connect(lambda _: self._duration_changed())
+        self.dissolve_label = QLabel()
+        self.dissolve_label.setMinimumWidth(90)
+        row.addWidget(self.dissolve, 1)
+        row.addWidget(self.dissolve_label)
+        grid.addLayout(row, r + 1, 0, 1, 3)
+        lay.addWidget(self.details)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Order:"))
+        self.order_box = QComboBox()
+        for key, name in ORDERS:
+            self.order_box.addItem(name, key)
+        self.order_box.setCurrentIndex(max(0, self.order_box.findData(self.settings.value("order", "time"))))
+        self.order_box.currentIndexChanged.connect(lambda _: self._order_changed())
+        row.addWidget(self.order_box, 1)
+        lay.addLayout(row)
+        self._repick_timer = QTimer(self, singleShot=True, interval=700)
+        self._repick_timer.timeout.connect(self._repick)
+        self._show_style()
+        self._show_details(self.settings.value("details", False, type=bool))
+
         # Length
         lay.addWidget(heading("Length of the video"))
         self.len_group = QButtonGroup(self)
@@ -597,38 +672,6 @@ class MainWindow(QMainWindow):
         self.music_note.setWordWrap(True)
         self.music_note.setStyleSheet("color:#e0a35f;")
         lay.addWidget(self.music_note)
-
-        # Shots
-        lay.addWidget(heading("Shots"))
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Style:"))
-        self.style_box = QComboBox()
-        for key, (lo, hi) in picker.STYLES.items():
-            self.style_box.addItem(f"{STYLE_NAMES[key]}  ({lo:g}–{hi:g} s shots)", key)
-        self.style_box.setCurrentIndex(max(0, self.style_box.findData(self.settings.value("style", "balanced"))))
-        self.style_box.currentIndexChanged.connect(lambda _: self._style_changed())
-        row.addWidget(self.style_box, 1)
-        lay.addLayout(row)
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Order:"))
-        self.order_box = QComboBox()
-        for key, name in ORDERS:
-            self.order_box.addItem(name, key)
-        self.order_box.setCurrentIndex(max(0, self.order_box.findData(self.settings.value("order", "time"))))
-        self.order_box.currentIndexChanged.connect(lambda _: self._order_changed())
-        row.addWidget(self.order_box, 1)
-        lay.addLayout(row)
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Dissolve:"))
-        self.dissolve = QSlider(Qt.Orientation.Horizontal)
-        self.dissolve.setRange(0, 30)
-        self.dissolve.setValue(int(round(float(self.settings.value("transition", 1.0)) * 10)))
-        self.dissolve_label = QLabel()
-        self.dissolve_label.setMinimumWidth(70)
-        self.dissolve.valueChanged.connect(lambda _: self._dissolve_changed())
-        row.addWidget(self.dissolve, 1)
-        row.addWidget(self.dissolve_label)
-        lay.addLayout(row)
 
         # Output
         lay.addWidget(heading("Video"))
@@ -695,7 +738,6 @@ class MainWindow(QMainWindow):
         lay.addLayout(row)
         self._busy(None)
         self._output_changed()
-        self._dissolve_label()
 
         scroll = QScrollArea()
         scroll.setWidget(panel)
@@ -715,19 +757,108 @@ class MainWindow(QMainWindow):
         return side
 
     # ------------------------------------------------------------------ the edit
-    def _style(self) -> str:
-        return self.style_box.currentData()
+    # ------------------------------------------------------------------ the style
+    def _saved_style(self) -> styles.Style:
+        key = self.settings.value("preset", "") or self.settings.value("style", "balanced")
+        if key == "custom":
+            try:
+                d = json.loads(self.settings.value("custom_style", "{}"))
+                return styles.Style(float(d["shortest"]), float(d["longest"]),
+                                    tuple((str(k), int(w)) for k, w in d["transitions"]), float(d["duration"]))
+            except (ValueError, KeyError, TypeError):
+                key = "balanced"
+        return styles.PRESETS.get(key, styles.PRESETS["balanced"])
 
-    def _transition(self) -> float:
-        lo = picker.STYLES[self._style()][0]
-        return min(self.dissolve.value() / 10, lo / 2)
+    def _show_style(self):
+        """Shows the current style in the controls (without them reacting to it)."""
+        st = self.style
+        controls = [self.preset_box, self.shortest_box, self.longest_box, self.dissolve, *self.tick_boxes.values()]
+        for w in controls:
+            w.blockSignals(True)
+        self.preset_box.setCurrentIndex(self.preset_box.findData(styles.preset_of(st)))
+        self.shortest_box.setValue(st.shortest)
+        self.longest_box.setValue(st.longest)
+        for key, box in self.tick_boxes.items():
+            box.setChecked(key in st.kinds())
+        self.dissolve.setValue(int(round(st.duration * 10)))
+        for w in controls:
+            w.blockSignals(False)
+        T = st.overlap()
+        self.dissolve.setEnabled(T > 0)
+        if T == 0:
+            self.dissolve_label.setText("Hard cuts only")
+        elif T < st.duration:
+            self.dissolve_label.setText(f"{T:g} s")
+            self.dissolve.setToolTip(f"Shortened to {T:g} s: at most half the shortest shot")
+        else:
+            self.dissolve_label.setText(f"{T:g} s")
+            self.dissolve.setToolTip("")
+        self.style_info.setText(styles.describe(st))
+
+    def _show_details(self, on: bool):
+        self.details.setVisible(on)
+        self.more_btn.setText("Fewer choices ▴" if on else "More choices ▾")
+        self.settings.setValue("details", on)
+
+    def _preset_chosen(self):
+        key = self.preset_box.currentData()
+        if key == "custom":
+            self._show_details(True)           # Custom: the choices are in the details
+            self.settings.setValue("preset", "custom")
+            self._save_custom(self.style)
+            return
+        self._set_style(styles.PRESETS[key])
+
+    def _lengths_changed(self, changed):
+        lo, hi = self.shortest_box.value(), self.longest_box.value()
+        if hi < lo + 0.5:                      # keep the longest at least half a second above the shortest
+            if changed is self.shortest_box:
+                hi = min(styles.LONGEST, lo + 0.5)
+                lo = hi - 0.5
+            else:
+                lo = max(styles.SHORTEST, hi - 0.5)
+                hi = lo + 0.5
+        st = self.style
+        self._set_style(styles.Style(lo, hi, st.transitions, st.duration))
+
+    def _ticks_changed(self):
+        ticked = [k for k, b in self.tick_boxes.items() if b.isChecked()]
+        st = styles.with_ticks(self.style, ticked)
+        if st.overlap() > 0 and self.style.overlap() == 0 and st.duration < 0.5:
+            st = styles.Style(st.shortest, st.longest, st.transitions, 0.5)   # from hard cuts: a sensible length
+        self._set_style(st)
+
+    def _duration_changed(self):
+        st = self.style
+        self._set_style(styles.Style(st.shortest, st.longest, st.transitions, self.dissolve.value() / 10))
+
+    def _save_custom(self, st: styles.Style):
+        self.settings.setValue("custom_style", json.dumps({
+            "shortest": st.shortest, "longest": st.longest,
+            "transitions": [list(t) for t in st.transitions], "duration": st.duration}))
+
+    def _set_style(self, st: styles.Style):
+        """Uses this style: the shots are picked again if their lengths changed, otherwise only the
+        transitions and the fit to the length change (instantly)."""
+        self.style = st
+        key = styles.preset_of(st)
+        self.settings.setValue("preset", key)
+        if key == "custom":
+            self._save_custom(st)
+        self._show_style()
+        if self.analysis is None or self.edit is None:
+            return
+        if tuple(st.lengths) != tuple(self.analysis.settings.shot_lengths):
+            self._repick_timer.start()         # waits a moment, in case more changes follow
+        else:
+            self.refit()
 
     def _length_mode(self) -> str:
         return ("target", "song")[self.len_group.checkedId() - 1] if self.len_group.checkedId() > 0 else "picks"
 
     def _new_edit(self):
         a = self.analysis
-        self.edit = edits.from_analysis(a, style=self._style(), transition=self._transition())
+        self.edit = edits.from_analysis(a, style=self.style)
         self.edit.order = self.order_box.currentData()
         if self.edit.order == "custom":
             self.edit.order = "time"
@@ -742,7 +873,7 @@ class MainWindow(QMainWindow):
         e = self.edit
         if e is None:
             return
-        e.transition = self._transition()
+        e.style = self.style
         e.length_mode = self._length_mode()
         e.target = self._target_seconds()
         e.music_length = self.song.duration if self.song else None
@@ -842,15 +973,6 @@ class MainWindow(QMainWindow):
         self.settings.setValue("music_end", "cut" if self.end_cut.isChecked() else "fade")
         self.refit()
 
-    def _dissolve_label(self):
-        t = self._transition()
-        self.dissolve_label.setText("Hard cuts" if t == 0 else f"{t:.1f} s")
-
-    def _dissolve_changed(self):
-        self.settings.setValue("transition", self.dissolve.value() / 10)
-        self._dissolve_label()
-        self.refit()
-
     def _order_changed(self):
         key = self.order_box.currentData()
         self.settings.setValue("order", key)
@@ -912,17 +1034,19 @@ class MainWindow(QMainWindow):
         else:
             self.colour_note.setText("Converted to normal colour: looks the same on every screen.")
 
-    def _style_changed(self):
-        style = self._style()
-        self.settings.setValue("style", style)
-        self._dissolve_label()
-        if self.analysis is None:
+    def _repick(self):
+        """Picks the moments again for new shot lengths (no AI needed, about a second)."""
+        if self.analysis is None or self.is_busy("repick"):
             return
-        self._busy(f"Picking the moments again for the {STYLE_NAMES[style]} style…", stop=False)
+        lengths = self.style.lengths
+        if tuple(lengths) == tuple(self.analysis.settings.shot_lengths):
+            self.refit()
+            return
+        self._busy(f"Picking the moments again for {lengths[0]:g}–{lengths[1]:g} s shots…", stop=False)
         a = self.analysis
 
         def work(job):
-            b = pipeline.repick(a, style, progress=lambda *p: job.progress.emit(p), cancel=job.cancelled)
+            b = pipeline.repick(a, lengths, progress=lambda *p: job.progress.emit(p), cancel=job.cancelled)
             self.server.stop()
             return b
 
@@ -937,6 +1061,8 @@ class MainWindow(QMainWindow):
             self.analysis = b
             self.selected = None
             self._new_edit()
+            if tuple(self.style.lengths) != tuple(b.settings.shot_lengths):
+                self._repick_timer.start()     # changed again while picking
 
         def failed(msg):
             self._busy(None)
@@ -975,7 +1101,7 @@ class MainWindow(QMainWindow):
             self.untrim.setEnabled(False)
             return
         others = [(o.start, o.end) for o in e.active() if o.clip is s.clip and o is not s]
-        self.clipbar.set_shot(s, others, max(1.0, e.transition + 0.5), s.clip.duration)
+        self.clipbar.set_shot(s, others, max(1.0, 2 * e.style.overlap() + 0.1), s.clip.duration)
         state = "in the video" if s.enabled else "not in the video"
         self.trim_label.setText(f"<b>{short_name(s.clip)}</b>  {mmss(s.start, True)} – {mmss(s.end, True)}  "
                                 f"({s.length:.1f} s, {state})<br>"
@@ -1056,7 +1182,7 @@ class MainWindow(QMainWindow):
         self.busy_bar.setValue(0)
         self.busy_stop.setVisible(on and stop)
         self.make_btn.setEnabled(not on)
-        for w in (self.style_box,):
+        for w in (self.preset_box, self.details):
             w.setEnabled(not on)
 
     def _stop_busy(self):
@@ -1071,7 +1197,7 @@ class MainWindow(QMainWindow):
             return
         self.preview_wanted = True
         shots = [render.Shot(s.clip, s.start, s.end) for s in e.active()]
-        opts = render.preview_options(transition=e.transition, **self._music_options())
+        opts = render.preview_options(joins=e.joins(), **self._music_options())
         marks = e.starts()
         self.preview_n += 1
         out = self.preview_dir / f"preview-{self.preview_n}.mp4"
@@ -1124,7 +1250,7 @@ class MainWindow(QMainWindow):
         out = render.output_path(self.analysis.folder)
         shots = [render.Shot(s.clip, s.start, s.end) for s in e.active()]
         hdr = self._hdr()
-        opts = render.RenderOptions(width=w, height=h, transition=e.transition, codec=self.codec_box.currentData(),
+        opts = render.RenderOptions(width=w, height=h, joins=e.joins(), codec=self.codec_box.currentData(),
                                     hdr=hdr, **self._music_options())
         length = render.video_length(shots, opts)
         self.player.media.pause()
@@ -1220,6 +1346,9 @@ def dark(app: QApplication):
         QProgressBar::chunk {{ background: {ACCENT.name()}; border-radius: 5px; }}
         QListWidget {{ background: #1b1d20; border: none; }}
         QComboBox, QLineEdit, QPlainTextEdit {{ padding: 4px; }}
+        QPushButton#link {{ background: none; border: none; color: {ACCENT.name()}; padding: 4px 2px; }}
+        QPushButton#link:hover {{ text-decoration: underline; }}
+        QFrame#details {{ background: #282a2e; border-radius: 6px; }}
         QScrollBar:vertical {{ background: #1b1d20; width: 12px; margin: 0; }}
         QScrollBar:horizontal {{ background: #1b1d20; height: 12px; margin: 0; }}
         QScrollBar::handle {{ background: #5c6068; border-radius: 5px; margin: 2px; }}

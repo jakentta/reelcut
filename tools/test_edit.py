@@ -10,7 +10,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import edit  # noqa: E402
+from reelcut import edit, styles  # noqa: E402
 from reelcut.media import Clip  # noqa: E402
 
 
@@ -30,13 +30,16 @@ def shot(c: Clip, start: float, end: float, score: float, kind: str = "pick", go
     return s
 
 
-def make(n_picks: int = 10) -> edit.Edit:
+DISSOLVES = styles.Style(4.0, 8.0, (("fade", 1),), 1.0)     # 1-second dissolves throughout
+
+
+def make(n_picks: int = 10, style: styles.Style = DISSOLVES) -> edit.Edit:
     shots = []
     for i in range(n_picks):
         c = clip(i)
         shots.append(shot(c, 20, 26, 6 + i * 0.2, good=(10, 40)))
         shots.append(shot(c, 50, 56, 5.0, "extra", good=(45, 65)))
-    return edit.Edit(shots)
+    return edit.Edit(shots, style=style)
 
 
 def test_all_picks_keeps_pick_lengths():
@@ -98,7 +101,7 @@ def test_hand_choices_are_kept():
 def test_shots_from_one_clip_never_overlap():
     c = clip(1, 60)
     shots = [shot(c, 10, 16, 8, good=(0, 60)), shot(c, 20, 26, 7.5, good=(0, 60)), shot(c, 30, 36, 7, good=(0, 60))]
-    e = edit.Edit(shots, length_mode="target", target=40)
+    e = edit.Edit(shots, style=DISSOLVES, length_mode="target", target=40)
     edit.fit(e)
     act = sorted(e.active(), key=lambda s: s.start)
     for a, b in zip(act, act[1:]):
@@ -146,6 +149,61 @@ def test_build_up_puts_the_best_shot_last():
     scores = [s.score for s in e.active()]
     assert scores == sorted(scores) and scores[-1] == max(s.score for s in e.shots if s.kind == "pick")
 
+
+
+
+def test_mixed_cuts_and_transitions_still_hit_the_length():
+    for key, preset in styles.PRESETS.items():
+        for target in (45, 90, 133):
+            e = make(40, preset)
+            e.length_mode, e.target = "target", target
+            edit.fit(e)
+            joins = e.joins()
+            assert len(joins) == len(e.active()) - 1
+            assert abs(e.total() - target) < 0.06, (key, target, e.total())
+            # The shots' start times agree with the joins: each overlap is its own transition's.
+            st = e.starts()
+            for i, j in enumerate(joins):
+                assert abs(st[i + 1] - (st[i] + e.active()[i].length - j.duration)) < 1e-6
+            lo, hi = preset.lengths
+            assert all(lo - 1e-6 <= s.length <= hi + 1e-6 for s in e.active()), key
+
+
+def test_preset_joins():
+    def kinds(key, n=40):
+        return [j.xfade for j in styles.PRESETS[key].joins(n)]
+    assert set(kinds("quick")) == {None}                              # hard cuts only
+    assert set(kinds("calm")) == {"fade"}                             # dissolves only
+    assert {None, "fade"} == set(kinds("balanced"))                   # both
+    up = kinds("upbeat")
+    assert up.count(None) > len(up) / 2                               # mostly cuts...
+    assert {"wipeleft", "wiperight", "zoomin"} <= set(up)            # ...some wipes (both ways) and zooms
+    assert kinds("upbeat") == up                                      # the same every time
+    assert all(a != b for a, b in zip(up, up[1:]) if a)               # no transition twice in a row
+    assert styles.PRESETS["calm"].joins(5)[0].duration == 2.0
+    assert all(j.duration == 0 for j in styles.PRESETS["quick"].joins(5))
+
+
+def test_transition_never_longer_than_half_the_shortest_shot():
+    s = styles.Style(2.0, 4.0, (("fade", 1),), 3.0)
+    assert s.overlap() == 1.0
+    assert styles.Style(2.0, 4.0, (("cut", 1),), 3.0).overlap() == 0.0
+
+
+def test_changing_a_setting_makes_it_custom():
+    b = styles.PRESETS["balanced"]
+    assert styles.preset_of(b) == "balanced"
+    assert styles.preset_of(styles.Style(5.0, 8.0, b.transitions, b.duration)) == "custom"
+    ticked = styles.with_ticks(b, ["cut", "fade", "wipe"])
+    assert styles.preset_of(ticked) == "custom"
+    assert styles.preset_of(styles.with_ticks(ticked, ["cut", "fade"])) == "balanced"
+    up = styles.PRESETS["upbeat"]
+    # Unticking and ticking a transition again keeps how often it comes up: Upbeat again.
+    assert styles.preset_of(styles.with_ticks(styles.with_ticks(up, ["cut", "wipe"]), ["cut", "wipe", "zoom"])) == "upbeat"
+    assert styles.preset_of(styles.with_ticks(up, ["cut", "wipe", "zoom"])) == "upbeat"
+    assert styles.describe(b) == "4–8 s shots · dissolves (0.8 s) and hard cuts"
+    assert styles.describe(up) == "2–4 s shots · mostly hard cuts, some wipes and zooms (0.4 s)"
+    assert styles.describe(styles.PRESETS["quick"]) == "1–2.5 s shots · hard cuts"
 
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]

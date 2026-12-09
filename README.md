@@ -116,6 +116,21 @@ The window does everything below: drop in clips or folders, let the AI find the 
 AI works it also makes small 960x540 preview copies of the clips (cached), so the Preview of the
 whole edit is ready in seconds and every change updates it by itself.
 
+The Style at the top of the options sets how the video feels:
+
+| Style    | Shots    | Between the shots                        |
+|----------|----------|------------------------------------------|
+| Calm     | 6–12 s   | slow dissolves (2 s)                      |
+| Balanced | 4–8 s    | short dissolves (0.8 s) and hard cuts    |
+| Upbeat   | 2–4 s    | mostly hard cuts, some quick wipes and zooms |
+| Quick    | 1–2.5 s  | hard cuts                                |
+
+"More choices" shows the details: the shortest and longest shot, which transitions to use (hard
+cut, dissolve, fade through black or white, blur dissolve, wipe, soft wipe, push, slide over,
+zoom, circle, pixelate; tick one to use it throughout or several to take turns) and how long they
+last. Changing any of them makes the style "Custom". New shot lengths pick the moments again in
+about a second, without the AI.
+
 Without the window, make the video from the picks: cut from the original clips, joined with dissolves, with music,
 fading in and out. It goes to a new `Output` folder next to the clips; the clips are never changed.
 

@@ -6,7 +6,8 @@ There are three ways to set the video's length:
   "song"    exactly as long as the chosen song, so the video ends when the song ends.
 
 For a set length, Reelcut chooses how many shots to use and stretches or trims each one, within
-the edit style's shortest and longest shot, so the video comes out at exactly that length:
+the edit style's shortest and longest shot, so the video comes out at exactly that length (the
+transitions between shots overlap them, and a hard cut doesn't, so the style's joins count too):
   - too much good footage: the lowest-scoring moments are left out;
   - too little: shots are lengthened into the good footage around them, then further good
     stretches of the clips are added, and last the moments that show the same thing as better ones.
@@ -22,6 +23,7 @@ import numpy as np
 
 from . import picker
 from .media import Clip
+from .styles import Join, Style
 
 MARGIN = 0.3        # keep this far from the very start and end of a clip
 GAP = 0.5           # two shots from the same clip stay at least this far apart
@@ -78,8 +80,7 @@ class EditShot:
 @dataclass
 class Edit:
     shots: list[EditShot]
-    style: str = "balanced"
-    transition: float = 1.0
+    style: Style = field(default_factory=Style)
     order: str = "time"             # "time", "buildup" (best shot last) or "custom" (dragged by hand)
     length_mode: str = "picks"      # "picks", "target" or "song"
     target: float = 120.0
@@ -95,17 +96,22 @@ class Edit:
         """Shots shown in the review strip: everything except unused extra footage."""
         return [s for s in self.shots if s.enabled or s.kind != "extra" or s.user is False]
 
+    def joins(self) -> list[Join]:
+        """How each active shot is joined to the next one."""
+        return self.style.joins(len(self.active()))
+
     def total(self) -> float:
         act = self.active()
-        T = self.transition if len(act) > 1 else 0.0
-        return sum(s.length for s in act) - T * max(0, len(act) - 1)
+        return sum(s.length for s in act) - self.style.total_overlap(len(act))
 
     def starts(self) -> list[float]:
         """When each active shot starts in the video."""
+        act = self.active()
+        joins = self.style.joins(len(act)) + [Join(None, 0.0)]
         out, t = [], 0.0
-        for s in self.active():
+        for s, j in zip(act, joins):
             out.append(t)
-            t += s.length - self.transition
+            t += s.length - j.duration
         return out
 
     def wanted_length(self) -> float | None:
@@ -126,11 +132,10 @@ def picks_length(edit: Edit) -> float:
         if s.user is None and (s.kind != "pick" or (edit.hdr_only and s.clip.colour != "hlg")):
             continue
         lengths.append(s.length if s.locked else s.pick_end - s.pick_start)
-    T = edit.transition if len(lengths) > 1 else 0.0
-    return sum(lengths) - T * max(0, len(lengths) - 1)
+    return sum(lengths) - edit.style.total_overlap(len(lengths))
 
 
-def from_analysis(a, style: str = "balanced", transition: float = 1.0) -> Edit:
+def from_analysis(a, style: Style | None = None) -> Edit:
     """All shots Reelcut could use: the picks, their repeats, and further good stretches."""
     shots: list[EditShot] = []
     by_moment: dict[int, EditShot] = {}
@@ -147,14 +152,14 @@ def from_analysis(a, style: str = "balanced", transition: float = 1.0) -> Edit:
         for m in res.moments:
             add(m, "repeat" if m.repeat_of is not None else "pick")
         taken = [(m.start, m.end) for m in res.moments]
-        for m in picker.more_moments(res, st, style, taken):
+        for m in picker.more_moments(res, st, a.settings.shot_lengths, taken):
             add(m, "extra")
     for res in a.results:
         for m in res.moments:
             if m.repeat_of is not None:
                 by_moment[id(m)].repeat_of = by_moment.get(id(m.repeat_of))
     shots.sort(key=lambda s: (s.clip.recorded, s.pick_start))
-    return Edit(shots, style=style, transition=transition)
+    return Edit(shots, style=style or Style(*a.settings.shot_lengths))
 
 
 def apply_order(edit: Edit) -> None:
@@ -242,8 +247,7 @@ def _distribute(chosen: list[EditShot], need: float, lo: float, hi: float) -> No
 
 def fit(edit: Edit) -> None:
     """Chooses the shots and their lengths for the edit's length setting."""
-    lo, hi = picker.STYLES[edit.style]
-    T = edit.transition
+    lo, hi = edit.style.lengths
     ideal = (lo + hi) / 2
     for s in edit.shots:
         if not s.locked:
@@ -271,7 +275,7 @@ def fit(edit: Edit) -> None:
         chosen = must + ranked[:k]
         if not chosen:
             continue
-        need = L + T * (len(chosen) - 1)
+        need = L + edit.style.total_overlap(len(chosen))
         locked = sum(s.length for s in chosen if s.locked)
         unlocked = [s for s in chosen if not s.locked]
         low = locked + sum(min(lo, s.most_possible()) for s in unlocked)
@@ -285,11 +289,10 @@ def fit(edit: Edit) -> None:
     if best is None:
         # Not enough usable footage for this length: use all of it, each shot as long as it can be.
         best = must + ranked
-        need = L + T * (len(best) - 1)
     chosen_set = set(map(id, best))
     for s in free:
         s.auto = id(s) in chosen_set
-    _distribute(best, L + T * (len(best) - 1), lo, hi)
+    _distribute(best, L + edit.style.total_overlap(len(best)), lo, hi)
     apply_order(edit)
     missing = L - edit.total()
     edit.shortfall = missing if missing > 0.05 else 0.0

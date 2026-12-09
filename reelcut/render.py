@@ -4,7 +4,8 @@ One ffmpeg run does it all, so the footage is compressed only once:
   - each moment is read straight from its original file (decoded on the graphics card),
   - HLG footage is converted to normal colour, everything is brought to the same size and
     frame rate,
-  - neighbouring shots are joined with a dissolve, the video fades in from black and out to black,
+  - neighbouring shots are joined with a hard cut or a transition (a dissolve, wipe, zoom and so
+    on, see styles.py), the video fades in from black and out to black,
   - the music is laid underneath, faded in and out, and cut to the video's length,
   - the result is compressed on the graphics card (NVENC).
 The original clips are only read, never changed; the video goes to a new file.
@@ -28,6 +29,7 @@ from pathlib import Path
 
 from . import paths, proxies
 from .media import NO_WINDOW, Cancelled, Clip
+from .styles import Join
 
 
 @dataclass
@@ -46,7 +48,8 @@ class RenderOptions:
     width: int = 3840
     height: int = 2160
     fps: Fraction | None = None      # None = the frame rate most of the shots have
-    transition: float = 1.0          # dissolve length in seconds; 0 = hard cuts
+    transition: float = 1.0          # dissolve length in seconds; 0 = hard cuts (when joins is None)
+    joins: list[Join] | None = None  # how each shot is joined to the next; None = all like `transition`
     fade_in: float = 1.0
     fade_out: float = 2.0
     music: Path | None = None
@@ -94,8 +97,17 @@ def _frame_rate(shots: list[Shot], opts: RenderOptions) -> Fraction:
     return max(weight, key=lambda f: (weight[f], f))
 
 
+def _joins(shots: list[Shot], opts: RenderOptions) -> list[Join]:
+    n = max(0, len(shots) - 1)
+    if opts.joins is not None:
+        if len(opts.joins) != n:
+            raise ValueError(f"{len(shots)} shots need {n} joins, not {len(opts.joins)}.")
+        return list(opts.joins)
+    return [Join("fade", opts.transition) if opts.transition > 0 else Join(None, 0.0)] * n
+
+
 def video_length(shots: list[Shot], opts: RenderOptions) -> float:
-    return sum(s.length for s in shots) - opts.transition * max(0, len(shots) - 1)
+    return sum(s.length for s in shots) - sum(j.duration for j in _joins(shots, opts))
 
 
 def _source(s: Shot, opts: RenderOptions) -> Path:
@@ -134,11 +146,12 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
         raise ValueError("There are no shots to put in the video.")
     if opts.hdr and opts.preview:
         raise ValueError("The preview is always in normal colour.")
-    T = opts.transition if len(shots) > 1 else 0.0
-    if T and min(s.length for s in shots) <= T:
-        raise ValueError("A shot is shorter than the dissolve between shots.")
+    joins = _joins(shots, opts)
+    for i, j in enumerate(joins):
+        if j.duration > 0 and min(shots[i].length, shots[i + 1].length) <= j.duration:
+            raise ValueError("A shot is shorter than the transition next to it.")
     fps = _frame_rate(shots, opts)
-    length = sum(s.length for s in shots) - T * (len(shots) - 1)
+    length = sum(s.length for s in shots) - sum(j.duration for j in joins)
 
     cmd = [str(paths.ffmpeg_tool("ffmpeg")), "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1",
            "-nostats", "-loglevel", "error"]
@@ -155,8 +168,10 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
     last, acc = "v0", shots[0].length
     for i in range(1, len(shots)):
         label = f"x{i}"
-        if T:
-            parts.append(f"[{last}][v{i}]xfade=transition=fade:duration={T:.3f}:offset={acc - T:.3f}[{label}]")
+        j = joins[i - 1]
+        if j.xfade and j.duration > 0:
+            T = j.duration
+            parts.append(f"[{last}][v{i}]xfade=transition={j.xfade}:duration={T:.3f}:offset={acc - T:.3f}[{label}]")
             acc += shots[i].length - T
         else:
             parts.append(f"[{last}][v{i}]concat=n=2:v=1:a=0[{label}]")
