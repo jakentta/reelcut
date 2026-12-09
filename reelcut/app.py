@@ -193,10 +193,10 @@ class MainWindow(QMainWindow):
         hint.setStyleSheet("color:#9aa0a8;")
         lay.addWidget(hint)
         lay.addSpacing(12)
-        go = QPushButton("Find the best moments")
-        go.setObjectName("primary")
-        go.clicked.connect(self.start_analysis)
-        lay.addWidget(go, 0, Qt.AlignmentFlag.AlignLeft)
+        self.go_btn = QPushButton("Find the best moments")
+        self.go_btn.setObjectName("primary")
+        self.go_btn.clicked.connect(self.start_analysis)
+        lay.addWidget(self.go_btn, 0, Qt.AlignmentFlag.AlignLeft)
         outer.addWidget(box, 8, Qt.AlignmentFlag.AlignHCenter)
         outer.addStretch(1)
 
@@ -310,6 +310,7 @@ class MainWindow(QMainWindow):
     def _show_clips(self):
         clips = sorted(self.clips.values(), key=lambda c: (c.recorded, c.name))
         self.clip_list.set_clips(clips, self.seen)
+        self.go_btn.setEnabled(not self._adding)        # wait until every clip has been read
         if self._adding:
             text = "Reading the clips…"
         elif not clips:
@@ -466,9 +467,14 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ page 3: review
     def _review_page(self) -> QWidget:
+        # Two columns: the player, shots and timeline on the left; the options on the right, from
+        # the top of the window to the bottom, so they all show without scrolling.
         page = QWidget()
-        lay = QVBoxLayout(page)
-        lay.setContentsMargins(10, 6, 10, 6)
+        outer = QHBoxLayout(page)
+        outer.setContentsMargins(10, 6, 10, 6)
+        left = QWidget()
+        lay = QVBoxLayout(left)
+        lay.setContentsMargins(0, 0, 6, 0)
 
         top = QHBoxLayout()
         back = QPushButton("← Change the clips")
@@ -478,15 +484,9 @@ class MainWindow(QMainWindow):
         top.addWidget(self.folder_label, 1)
         lay.addLayout(top)
 
-        split = QSplitter(Qt.Orientation.Horizontal)
         self.player = Player()
         self.player.position.connect(lambda t: self.timeline.set_playhead(t))
-        split.addWidget(self.player)
-        split.addWidget(self._options_panel())
-        split.setStretchFactor(0, 1)
-        split.setStretchFactor(1, 0)
-        split.setSizes([1100, 380])
-        lay.addWidget(split, 1)
+        lay.addWidget(self.player, 1)
 
         row = QHBoxLayout()
         row.addWidget(heading("Shots"))
@@ -522,12 +522,21 @@ class MainWindow(QMainWindow):
         self.untrim.clicked.connect(self._untrim)
         trim.addWidget(self.untrim)
         lay.addLayout(trim)
+
+        split = QSplitter(Qt.Orientation.Horizontal)
+        split.addWidget(left)
+        split.addWidget(self._options_panel())
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 0)
+        split.setCollapsible(1, False)
+        split.setSizes([1100, 400])
+        outer.addWidget(split)
         return page
 
     def _options_panel(self) -> QWidget:
         panel = QWidget()
         lay = QVBoxLayout(panel)
-        lay.setContentsMargins(10, 0, 4, 0)
+        lay.setContentsMargins(12, 0, 4, 0)
 
         # Length
         lay.addWidget(heading("Length of the video"))
@@ -1211,6 +1220,29 @@ def dark(app: QApplication):
         QProgressBar::chunk {{ background: {ACCENT.name()}; border-radius: 5px; }}
         QListWidget {{ background: #1b1d20; border: none; }}
         QComboBox, QLineEdit, QPlainTextEdit {{ padding: 4px; }}
+        QScrollBar:vertical {{ background: #1b1d20; width: 12px; margin: 0; }}
+        QScrollBar:horizontal {{ background: #1b1d20; height: 12px; margin: 0; }}
+        QScrollBar::handle {{ background: #5c6068; border-radius: 5px; margin: 2px; }}
+        QScrollBar::handle:vertical {{ min-height: 40px; }}
+        QScrollBar::handle:horizontal {{ min-width: 40px; }}
+        QScrollBar::handle:hover {{ background: #80848c; }}
+        QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+        QScrollBar::add-page, QScrollBar::sub-page {{ background: none; }}
+        QRadioButton::indicator, QCheckBox::indicator {{ width: 14px; height: 14px; background: #1b1d20;
+                                                         border: 2px solid #8a8e96; }}
+        QRadioButton::indicator {{ border-radius: 9px; }}
+        QCheckBox::indicator {{ border-radius: 3px; }}
+        QRadioButton::indicator:hover, QCheckBox::indicator:hover {{ border-color: {ACCENT.name()}; }}
+        QRadioButton::indicator:checked {{ border-color: {ACCENT.name()};
+            background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
+                                        stop:0 {ACCENT.name()}, stop:0.55 {ACCENT.name()},
+                                        stop:0.6 #1b1d20, stop:1 #1b1d20); }}
+        QCheckBox::indicator:checked {{ border-color: {ACCENT.name()}; background: {ACCENT.name()}; }}
+        QRadioButton::indicator:disabled, QCheckBox::indicator:disabled {{ border-color: #4a4d52; }}
+        QRadioButton::indicator:checked:disabled {{ border-color: #6b5a24;
+            background: qradialgradient(cx:0.5, cy:0.5, radius:0.5, fx:0.5, fy:0.5,
+                                        stop:0 #6b5a24, stop:0.55 #6b5a24, stop:0.6 #1b1d20, stop:1 #1b1d20); }}
+        QCheckBox::indicator:checked:disabled {{ border-color: #6b5a24; background: #6b5a24; }}
     """)
 
 

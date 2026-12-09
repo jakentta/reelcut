@@ -21,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PySide6.QtCore import QEventLoop, QMimeData, QPointF, Qt, QTime, QUrl  # noqa: E402
 from PySide6.QtGui import QDropEvent  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea  # noqa: E402
 
 from reelcut import app as rapp  # noqa: E402
 from reelcut import media, paths, render  # noqa: E402
@@ -127,6 +127,9 @@ def main() -> int:
     check(abs(e.total() - song) < 0.06, f"match the song ({song:.2f} s) -> {e.total():.2f} s")
     check(w.colour_box.isEnabled() and w._hdr(), "all shots HLG -> HDR offered and chosen")
     shot("2-review-song")
+    options = next(a for a in w.findChildren(QScrollArea) if a.widget().findChild(type(w.style_box)))
+    check(options.verticalScrollBar().maximum() == 0 and options.height() > w.height() * 0.8,
+          f"all the options show without scrolling, in a column {options.height()} px high")
 
     # Hand changes keep the length
     first = e.active()[0]
