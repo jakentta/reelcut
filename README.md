@@ -53,3 +53,43 @@ Parts that will come with the program, and their licences:
 
 These licences all allow Reelcut to include them. The full licence texts will be included with
 the program.
+
+## How it chooses the AI model
+
+Reelcut uses the larger Qwen3-VL 8B model when it fits completely in the graphics card's memory,
+and otherwise the 4B model, which fits in 8 GB with room to spare. Running part of a model on the
+main processor instead would make the analysis many times slower. On an RTX 3060 Ti (8 GB) the 4B
+model looks at three stills in about 3 seconds, so 25 minutes of footage takes about 25 minutes.
+
+## For developers
+
+You need Windows 11, Python 3.13 and an NVIDIA graphics card. Set up the Python environment once:
+
+```powershell
+python -m venv .venv
+```
+
+```powershell
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+Download the helper programs (Ollama and FFmpeg, about 1.9 GB) into `runtime\`:
+
+```powershell
+.venv\Scripts\python.exe tools\get_runtime.py
+```
+
+Test how well the AI picks moments from a folder of clips. It prints the picks and saves two
+contact sheets in `picks\`: the picks with the AI's descriptions, and every clip with its score
+line. The AI model (3.3 GB) is downloaded the first time.
+
+```powershell
+.venv\Scripts\python.exe tools\proof_of_picks.py "D:\Videos\Flight" --interests "lone trees, the town from above"
+```
+
+Options: `--style calm|balanced|upbeat|quick` (shot length), `--target 120` (seconds),
+`--every 1` (seconds between the stills the AI sees), `--only NAME` (some clips only).
+Stills, checks and AI answers are cached in `%LOCALAPPDATA%\Reelcut\cache`, so a second run
+with a different style or length takes seconds.
+
+Tests (no clips or AI needed): `tools\test_picker.py`.

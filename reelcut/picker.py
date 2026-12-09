@@ -1,0 +1,289 @@
+"""Combining the AI's scores and the technical checks, and picking the best moments."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import timedelta
+from pathlib import Path
+
+import cv2
+import numpy as np
+
+from .ai import Scorer, Verdict
+from .media import Clip
+from .stills import Stills
+from .technical import StillCheck, TechVerdict
+
+# Shot length (seconds) for each edit style, from the brief (section 7.1).
+STYLES = {
+    "calm": (6.0, 12.0),
+    "balanced": (4.0, 8.0),
+    "upbeat": (2.0, 4.0),
+    "quick": (1.0, 2.5),
+}
+MIN_SCORE = 4.5        # a clip whose best moment scores below this is left out
+SECOND_MOMENT = 6.0    # a second moment from the same clip must score at least this...
+SECOND_SHARE = 0.9     # ...and at least this share of the clip's best
+SECOND_MIN_CLIP = 40.0 # only clips at least this long can give two moments
+MAX_REPEATS = 2        # keep at most this many moments showing the same thing
+
+# How much each problem the AI reports lowers the score (take-off, propellers and blocked views
+# already cap the AI's score at 1).
+PROBLEM_FACTORS = {
+    "ground close up (not a planned top-down view)": 0.6,
+    "mostly sky": 0.7,
+    "horizon tilted": 0.85,
+    "blurry": 0.7,
+    "too dark": 0.85,
+    "too bright": 0.9,
+    "camera turning or tilting quickly": 0.8,
+    "nothing in particular to see": 0.8,
+}
+
+
+@dataclass
+class Group:
+    start: float          # the stills' span: from half a step before the first to half after the last
+    end: float
+    indices: list[int]    # which stills the AI was shown
+    verdict: Verdict | None = None
+
+
+@dataclass
+class Moment:
+    clip: Clip
+    start: float
+    end: float
+    score: float
+    description: str
+    problems: list[str]
+    notes: list[str]
+    best_still: Path
+    stills: list[Path]                 # start, middle, end
+    repeat_of: "Moment | None" = None
+    similar: list[tuple[str, float, float]] = field(default_factory=list)
+
+    @property
+    def length(self) -> float:
+        return self.end - self.start
+
+
+@dataclass
+class ClipResult:
+    clip: Clip
+    times: list[float]
+    scores: list[float]                # combined, 0-10, per still
+    groups: list[Group]
+    tech: list[TechVerdict]
+    moments: list[Moment] = field(default_factory=list)
+    skipped: str = ""
+
+
+def plan_groups(clip: Clip, stills: Stills, every: float, size: int) -> list[Group]:
+    """Which stills the AI looks at: one every `every` seconds, `size` at a time."""
+    picks, t = [], 0.0
+    while t <= clip.duration - 0.2:
+        i = stills.nearest(t)
+        if not picks or i != picks[-1]:
+            picks.append(i)
+        t += every
+    groups = []
+    for k in range(0, len(picks), size):
+        idx = picks[k:k + size]
+        # Each group starts exactly where the previous one ends (halfway between their stills),
+        # so every moment of the clip belongs to exactly one group.
+        start = 0.0 if not groups else groups[-1].end
+        if k + size < len(picks):
+            end = (stills.times[idx[-1]] + stills.times[picks[k + size]]) / 2
+        else:
+            end = clip.duration
+        groups.append(Group(start, end, idx))
+    return groups
+
+
+def score_clip(clip: Clip, stills: Stills, checks: list[StillCheck], tech: list[TechVerdict],
+               groups: list[Group]) -> ClipResult:
+    scores = []
+    for i, t in enumerate(stills.times):
+        g = [g for g in groups if g.start <= t][-1] if t >= groups[0].start else groups[0]
+        v = g.verdict
+        s = float(v.interest) if v else 0.0
+        if v:
+            for p in v.problems:
+                s *= PROBLEM_FACTORS.get(p, 1.0)
+        s *= tech[i].factor
+        scores.append(min(10.0, s))
+    return ClipResult(clip, list(stills.times), scores, groups, tech)
+
+
+def _window_score(vals: np.ndarray) -> float:
+    # Mostly the average, but one bad moment inside drags the whole stretch down.
+    return 0.7 * float(vals.mean()) + 0.3 * float(vals.min())
+
+
+def _best_window(times: np.ndarray, scores: np.ndarray, duration: float, lo: float, hi: float,
+                 blocked: list[tuple[float, float]]):
+    best = None
+    lengths = np.arange(lo, hi + 0.01, 0.5)
+    for i, ts in enumerate(times):
+        start = max(0.0, ts - 0.25)
+        for L in lengths:
+            end = start + L
+            if end > duration + 0.01:
+                break
+            if any(start < b1 and end > b0 for b0, b1 in blocked):
+                continue
+            inside = (times >= start) & (times < end)
+            if inside.sum() < 2:
+                continue
+            raw = _window_score(scores[inside])
+            adj = raw * (1 + 0.025 * (L - lo))   # a little preference for longer shots
+            if best is None or adj > best[0]:
+                best = (adj, raw, start, min(end, duration))
+    return best
+
+
+def _describe(res: ClipResult, start: float, end: float) -> Verdict | None:
+    overlap = [(min(end, g.end) - max(start, g.start), g) for g in res.groups if g.verdict]
+    overlap = [o for o in overlap if o[0] > 0]
+    if not overlap:
+        return None
+    # The group that overlaps most; ties go to the higher-scoring one.
+    return max(overlap, key=lambda o: (round(o[0], 1), o[1].verdict.interest))[1].verdict
+
+
+def pick_moments(res: ClipResult, stills: Stills, style: str = "balanced") -> None:
+    lo, hi = STYLES[style]
+    clip = res.clip
+    times, scores = np.array(res.times), np.array(res.scores)
+    if clip.duration < lo:
+        res.skipped = f"shorter than the shortest shot ({lo:g} s)"
+        return
+    found = []
+    first = _best_window(times, scores, clip.duration, lo, hi, [])
+    if first is None or first[1] < MIN_SCORE:
+        best = first[1] if first else 0
+        res.skipped = f"nothing good enough (best stretch scored {best:.1f} of 10)"
+        return
+    found.append(first)
+    if clip.duration >= SECOND_MIN_CLIP:
+        # A second moment must be well apart from the first and show something different.
+        second = _best_window(times, scores, clip.duration, lo, hi, [(first[2] - 8, first[3] + 8)])
+        if second and second[1] >= max(SECOND_MOMENT, SECOND_SHARE * first[1]):
+            def still_at(w):
+                inside = [i for i, t in enumerate(res.times) if w[2] <= t < w[3]]
+                return stills.files[max(inside, key=lambda i: res.scores[i])]
+            if picture_similarity(_signature(still_at(first)), _signature(still_at(second))) < 0.8:
+                found.append(second)
+    for _, raw, start, end in sorted(found, key=lambda f: f[2]):
+        inside = [i for i, t in enumerate(res.times) if start <= t < end]
+        best_i = max(inside, key=lambda i: res.scores[i])
+        v = _describe(res, start, end)
+        notes = sorted({n for i in inside for n in res.tech[i].notes})
+        res.moments.append(Moment(
+            clip=clip, start=round(start, 2), end=round(end, 2), score=round(raw, 2),
+            description=v.description if v else "", problems=v.problems if v else [], notes=notes,
+            best_still=stills.files[best_i],
+            stills=[stills.files[inside[0]], stills.files[inside[len(inside) // 2]], stills.files[inside[-1]]]))
+
+
+# --- leaving out repeats ------------------------------------------------------------------------
+_STOP = set("a an the of in on at and with from by to over through under above below into its is "
+            "are seen view aerial drone shot field fields".split())
+
+
+def _words(text: str) -> set[str]:
+    return {w for w in re.findall(r"[a-z]+", text.lower()) if w not in _STOP and len(w) > 2}
+
+
+def _signature(path: Path):
+    img = cv2.imdecode(np.fromfile(str(path), np.uint8), cv2.IMREAD_COLOR)
+    small = cv2.resize(img, (64, 36), interpolation=cv2.INTER_AREA)
+    hsv = cv2.cvtColor(small, cv2.COLOR_BGR2HSV)
+    hist = cv2.calcHist([hsv], [0, 1], None, [18, 8], [0, 180, 0, 256])
+    cv2.normalize(hist, hist)
+    gray = cv2.cvtColor(small, cv2.COLOR_BGR2GRAY).astype(np.float32)
+    gray = (gray - gray.mean()) / (gray.std() + 1e-6)
+    return hist, gray
+
+
+def picture_similarity(a, b) -> float:
+    colours = cv2.compareHist(a[0], b[0], cv2.HISTCMP_CORREL)
+    layout = float((a[1] * b[1]).mean())   # -1..1, how alike the light and dark areas are
+    return 0.5 * max(0.0, colours) + 0.5 * max(0.0, layout)
+
+
+def word_similarity(a: str, b: str) -> float:
+    wa, wb = _words(a), _words(b)
+    return len(wa & wb) / max(1, len(wa | wb))
+
+
+REPEAT_MINUTES = 20    # only moments filmed this close together can be "the same thing"
+
+
+def _when(m: Moment):
+    return m.clip.recorded + timedelta(seconds=m.start)
+
+
+def candidate_pairs(moments: list[Moment]) -> list[tuple[int, int, float, float]]:
+    """Pairs of moments that might show the same thing: filmed within REPEAT_MINUTES of each
+    other (the same flight and place) and at least a little alike in picture or description.
+
+    Picture likeness alone cannot decide it: the same tree from another height or angle can
+    look less alike than two different trees in the same yellow field. So these pairs are only
+    candidates; the AI is asked about each one (see ai.Scorer.same_subject). Moments far apart in
+    time are never compared, because the AI cannot reliably tell two look-alike trees apart.
+    """
+    sigs = [_signature(m.best_still) for m in moments]
+    out = []
+    for i in range(len(moments)):
+        for j in range(i + 1, len(moments)):
+            if abs((_when(moments[i]) - _when(moments[j])).total_seconds()) > REPEAT_MINUTES * 60:
+                continue
+            pic = picture_similarity(sigs[i], sigs[j])
+            words = word_similarity(moments[i].description, moments[j].description)
+            if pic >= 0.3 or words >= 0.5:
+                out.append((i, j, pic, words))
+    return out
+
+
+def mark_repeats(moments: list[Moment], same=None, progress=None) -> None:
+    """Moments that show the same thing as better ones are marked as repeats (keep the best two).
+
+    `same(a, b)` answers whether two moments show the same subject (the AI). Without it, only
+    near-identical pictures count as the same.
+    """
+    parent = list(range(len(moments)))
+
+    def root(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    pairs = candidate_pairs(moments)
+    for n, (i, j, pic, words) in enumerate(pairs):
+        if progress:
+            progress(n, len(pairs))
+        is_same = same(moments[i], moments[j]) if same else (pic >= 0.85 or (pic >= 0.7 and words >= 0.5))
+        if is_same:
+            parent[root(i)] = root(j)
+            for a, b in ((i, j), (j, i)):
+                moments[a].similar.append((f"{moments[b].clip.path.stem} {moments[b].start:.0f}s",
+                                           round(pic, 2), round(words, 2)))
+    kept: dict[int, list[Moment]] = {}
+    order = sorted(range(len(moments)), key=lambda i: -moments[i].score)
+    for i in order:
+        group = kept.setdefault(root(i), [])
+        if len(group) >= MAX_REPEATS:
+            moments[i].repeat_of = group[0]
+        else:
+            group.append(moments[i])
+
+
+def fit_length(moments: list[Moment], target: float) -> list[Moment]:
+    """Drops the lowest-scoring moments until the total fits the target length."""
+    chosen = [m for m in moments if m.repeat_of is None]
+    while chosen and sum(m.length for m in chosen) > target:
+        chosen.remove(min(chosen, key=lambda m: m.score))
+    return chosen
