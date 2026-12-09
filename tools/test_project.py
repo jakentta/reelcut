@@ -1,0 +1,124 @@
+"""Tests for saving an edit next to its video and reopening it, with made-up shots (no clips, no AI).
+
+    python tools/test_project.py
+"""
+import json
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+sys.path.insert(0, str(HERE))
+
+from reelcut import edit, project, render  # noqa: E402
+from test_edit import DISSOLVES, clip, make, shot  # noqa: E402
+
+
+def state(e: edit.Edit) -> list:
+    return [(s.clip.key, s.kind, round(s.start, 3), round(s.end, 3), s.enabled, s.locked, s.exposure) for s in e.shots]
+
+
+def save_and_load(e: edit.Edit, folder: Path, music=Path("song.mp3")) -> project.Saved:
+    clips = list({s.clip.key: s.clip for s in e.shots}.values())
+    video = folder / "Reelcut 2026-12-10 10-00.mp4"
+    shots = [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light)) for s in e.active()]
+    data = project.snapshot(e, clips, "lone trees", music, (3840, 2160), "hevc", "hdr", video, shots)
+    project.save(data, project.edit_file(video))
+    video.write_bytes(b"")
+    return project.load(video)                  # found from the video, as when it is dropped
+
+
+def found_all(saved: project.Saved) -> dict:
+    return {i: Path(p) for i, p in enumerate(saved.clips)}
+
+
+def test_round_trip_puts_everything_back():
+    e = make(6)
+    e.length_mode, e.target = "target", 40
+    edit.fit(e)
+    act = e.active()
+    act[0].user = False                          # left out by hand
+    act[1].start, act[1].end, act[1].locked = act[1].start + 0.5, act[1].end - 0.5, True   # trimmed
+    act[2].exposure = -0.4                       # darkened by hand
+    e.shots.reverse()
+    e.order = "custom"                           # dragged into an order of my own
+    edit.fit(e)
+    before, total = state(e), e.total()
+    with tempfile.TemporaryDirectory() as d:
+        saved = save_and_load(e, Path(d))
+    assert saved.interests == "lone trees" and saved.style == DISSOLVES and saved.target == 40
+    assert saved.music == "song.mp3" and saved.size == (3840, 2160) and len(saved.video_shots) == len(e.active())
+    base = make(6)
+    again, kept = project.restore(base, [s.clip for s in base.shots], saved, found_all(saved))
+    assert kept == 0
+    assert state(again) == before and abs(again.total() - total) < 1e-6
+    edit.fit(again)                              # and changing nothing changes nothing
+    assert state(again) == before
+
+
+def test_changed_moments_are_kept_as_in_the_video():
+    e = make(6)
+    e.length_mode, e.target = "target", 40
+    edit.fit(e)
+    with tempfile.TemporaryDirectory() as d:
+        saved = save_and_load(e, Path(d))
+    used = [(s.clip.key, s.start, s.end) for s in e.active()]
+    # The AI's moments are different now: shifted by 3 s in some clips, gone from others.
+    base = edit.Edit([shot(clip(i), 23, 29, 6.0) if i % 2 else shot(clip(i), 70, 76, 6.0) for i in range(6)],
+                     style=DISSOLVES)
+    clips = [s.clip for s in base.shots]
+    again, kept = project.restore(base, clips, saved, found_all(saved))
+    again.length_mode, again.target = "target", 40
+    assert kept == len(used)
+    assert [(s.clip.key, s.start, s.end) for s in again.active()] == used
+    assert all(s.locked and s.user is True and s.note == project.KEPT_NOTE for s in again.active())
+    assert all(not s.enabled for s in again.shots if s.note != project.KEPT_NOTE)   # new moments: offered only
+    edit.fit(again)                              # the video's shots stay exactly as they were
+    assert [(s.clip.key, s.start, s.end) for s in again.active()] == used and abs(again.total() - 40) < 0.01
+
+
+def test_missing_clip_and_moved_folder():
+    with tempfile.TemporaryDirectory() as d:
+        new = Path(d) / "moved"
+        (new / "Output").mkdir(parents=True)
+        (new / "DJI_0001.MP4").write_bytes(b"")
+        data = {"reelcut_edit": 1, "clips": [r"Z:\old place\DJI_0001.MP4", r"Z:\old place\DJI_0002.MP4"],
+                "style": DISSOLVES.to_dict(), "shots": []}
+        f = new / "Output" / "Reelcut 2026-12-10 10-00.reelcut"
+        f.write_text(json.dumps(data), encoding="utf-8")
+        found, missing = project.find_clips(project.load(f))
+        assert found == {0: new / "DJI_0001.MP4"} and missing == ["DJI_0002.MP4"]
+
+
+def test_what_is_not_an_edit():
+    with tempfile.TemporaryDirectory() as d:
+        d = Path(d)
+        video = d / "holiday.mp4"
+        video.write_bytes(b"")
+        cases = {d / "bad.reelcut": "not json", d / "other.reelcut": json.dumps({"hello": 1}),
+                 d / "newer.reelcut": json.dumps({"reelcut_edit": 99}),
+                 d / "broken.reelcut": json.dumps({"reelcut_edit": 1, "clips": []})}
+        for f, text in cases.items():
+            f.write_text(text, encoding="utf-8")
+        words = {video: "no saved edit next to", d / "bad.reelcut": "can't be read",
+                 d / "other.reelcut": "not an edit", d / "newer.reelcut": "newer Reelcut",
+                 d / "broken.reelcut": "damaged", d / "gone.reelcut": "wasn't found"}
+        for f, expect in words.items():
+            try:
+                project.load(f)
+            except project.NotAnEdit as ex:
+                assert expect in str(ex), (f.name, str(ex))
+            else:
+                raise AssertionError(f"{f.name} opened")
+        assert project.find_edit(video) is None
+        (d / "holiday.reelcut").write_text("{}", encoding="utf-8")
+        assert project.find_edit(video) == d / "holiday.reelcut"
+
+
+if __name__ == "__main__":
+    tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
+    for t in tests:
+        t()
+        print("ok ", t.__name__)
+    print(f"All {len(tests)} tests passed")

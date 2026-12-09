@@ -1,0 +1,251 @@
+"""The edit saved next to every video Reelcut makes, so it can be reopened and made again.
+
+"Reelcut 2026-12-10 14-05.mp4" gets "Reelcut 2026-12-10 14-05.reelcut" beside it: a small text
+file (JSON) with the clips, the settings, and every shot with its start, end and state (ticked,
+trimmed, brightness), plus a record of exactly what went into the video.
+
+Reopening reads the clips again (the AI's answers are remembered, so it takes seconds) and puts
+every shot back as it was. If the AI's moments have changed since (new interests, a newer
+Reelcut), a shot that no longer matches one of them is kept exactly as it was in the video.
+"""
+from __future__ import annotations
+
+import json
+import os
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+
+from . import edit as edits
+from .media import Clip
+from .styles import Style
+
+SUFFIX = ".reelcut"
+VERSION = 1
+KEPT_NOTE = "As in the saved video"
+
+
+class NotAnEdit(Exception):
+    """The file is not an edit Reelcut can open (shown to the user as it is)."""
+
+
+@dataclass
+class Saved:
+    path: Path                      # the .reelcut file
+    clips: list[str]                # every clip that was looked at, as saved
+    interests: str
+    style: Style
+    order: str
+    length_mode: str
+    target: float
+    music: str | None
+    music_end: str
+    size: tuple[int, int]
+    codec: str
+    colour: str
+    even_light: bool
+    shots: list[dict]
+    video: str = ""
+    video_shots: list[dict] = field(default_factory=list)
+
+
+def edit_file(video: Path) -> Path:
+    return video.with_suffix(SUFFIX)
+
+
+def find_edit(path: Path) -> Path | None:
+    """The edit file for a dropped or chosen file: itself, or the one saved next to a video."""
+    if path.suffix.lower() == SUFFIX:
+        return path if path.is_file() else None
+    f = edit_file(path)
+    return f if f.is_file() else None
+
+
+# ---------------------------------------------------------------------------------- saving
+
+def _shot(s: edits.EditShot, clip_index: dict[str, int], shot_index: dict[int, int]) -> dict:
+    return {
+        "clip": clip_index[s.clip.key], "kind": s.kind,
+        "pick": [round(s.pick_start, 3), round(s.pick_end, 3)],
+        "start": round(s.start, 3), "end": round(s.end, 3),
+        "score": round(s.score, 2), "description": s.description, "problems": s.problems, "notes": s.notes,
+        "user": s.user, "auto": s.auto, "locked": s.locked, "exposure": s.exposure, "note": s.note,
+        "repeat_of": shot_index.get(id(s.repeat_of)) if s.repeat_of else None,
+    }
+
+
+def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | None,
+             size: tuple[int, int], codec: str, colour: str, video: Path, video_shots: list) -> dict:
+    """Everything needed to reopen the edit, taken when the video is started (the edit may
+    change while it is being made). `video_shots` are the render.Shot objects that went in."""
+    clip_index = {c.key: i for i, c in enumerate(clips)}
+    for s in edit.shots:                  # a shot from a clip that isn't on the list (shouldn't happen)
+        if s.clip.key not in clip_index:
+            clip_index[s.clip.key] = len(clips)
+            clips = clips + [s.clip]
+    shot_index = {id(s): i for i, s in enumerate(edit.shots)}
+    joins = edit.joins()
+    return {
+        "reelcut_edit": VERSION,
+        "saved": datetime.now().isoformat(timespec="seconds"),
+        "video": video.name,
+        "clips": [str(c.path) for c in clips],
+        "interests": interests,
+        "style": edit.style.to_dict(),
+        "order": edit.order,
+        "length_mode": edit.length_mode,
+        "target": edit.target,
+        "music": str(music) if music else None,
+        "music_end": edit.music_end,
+        "size": list(size), "codec": codec, "colour": colour,
+        "even_light": edit.even_light,
+        "shots": [_shot(s, clip_index, shot_index) for s in edit.shots],
+        # A record of exactly what is in the video, shot by shot, and how each joins the next.
+        "video_shots": [{"clip": clip_index[v.clip.key], "start": round(v.start, 3), "end": round(v.end, 3),
+                         "stops": v.stops, "black": v.black} for v in video_shots],
+        "joins": [[j.xfade or "cut", j.duration] for j in joins],
+    }
+
+
+def save(data: dict, path: Path) -> Path:
+    tmp = path.with_suffix(SUFFIX + ".part")
+    tmp.write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+    return path
+
+
+# ---------------------------------------------------------------------------------- reading
+
+def load(path: Path) -> Saved:
+    f = find_edit(path)
+    if f is None:
+        if path.suffix.lower() == SUFFIX:
+            raise NotAnEdit(f"{path.name} wasn't found.")
+        raise NotAnEdit(f"There is no saved edit next to {path.name}. Reelcut saves one next to every "
+                        f"video it makes (from this version on), with the same name ending in {SUFFIX}.")
+    try:
+        d = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as ex:
+        raise NotAnEdit(f"{f.name} can't be read: {ex}") from None
+    if not isinstance(d, dict) or "reelcut_edit" not in d:
+        raise NotAnEdit(f"{f.name} is not an edit saved by Reelcut.")
+    if d["reelcut_edit"] > VERSION:
+        raise NotAnEdit(f"{f.name} was saved by a newer Reelcut. Update Reelcut to open it.")
+    try:
+        size = d.get("size", [3840, 2160])
+        return Saved(
+            path=f, clips=[str(x) for x in d["clips"]], interests=str(d.get("interests", "")),
+            style=Style.from_dict(d["style"]), order=d.get("order", "time"),
+            length_mode=d.get("length_mode", "picks"), target=float(d.get("target", 120.0)),
+            music=d.get("music"), music_end=d.get("music_end", "fade"),
+            size=(int(size[0]), int(size[1])), codec=d.get("codec", "hevc"), colour=d.get("colour", "hdr"),
+            even_light=bool(d.get("even_light", True)), shots=list(d["shots"]),
+            video=d.get("video", ""), video_shots=list(d.get("video_shots", [])))
+    except (KeyError, TypeError, ValueError, IndexError) as ex:
+        raise NotAnEdit(f"{f.name} is damaged and can't be opened ({ex}).") from None
+
+
+def find_clips(saved: Saved) -> tuple[dict[int, Path], list[str]]:
+    """Where each saved clip is now: where it was, or (when the folder was moved or copied
+    elsewhere) next to the Output folder the edit is in, or beside the edit itself.
+    Returns {clip number: path} and the names of the clips not found."""
+    found, missing = {}, []
+    for i, p in enumerate(saved.clips):
+        name = Path(p).name
+        for cand in (Path(p), saved.path.parent.parent / name, saved.path.parent / name):
+            if cand.is_file():
+                found[i] = cand
+                break
+        else:
+            missing.append(name)
+    return found, missing
+
+
+def _same_file(a: Path, b: Path) -> bool:
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
+def analysis_context(a):
+    """For shots made from what was saved: the clip's scores through time, and its nearest still."""
+    results = {r.clip.key: r for r in a.results}
+
+    def context(clip: Clip, t: float):
+        res = results.get(clip.key)
+        try:
+            st = a.stills_for(clip)
+            still = st.files[st.nearest(t)]
+        except (KeyError, ValueError, IndexError):
+            still = Path()
+        return np.array(res.times if res else []), np.array(res.scores if res else []), still
+    return context
+
+
+def _no_context(clip: Clip, t: float):
+    return np.array([]), np.array([]), Path()
+
+
+def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, Path],
+            context=_no_context) -> tuple[edits.Edit, int]:
+    """The saved edit, put back on `base`, a fresh edit made from the AI's moments in `clips`.
+    Returns the edit and how many shots in the video no longer match one of the AI's moments
+    exactly (those are kept just as they were, start and end fixed)."""
+    clip_of = {i: next((c for c in clips if _same_file(c.path, p)), None) for i, p in found.items()}
+
+    used: set[int] = set()
+    shots: list[edits.EditShot] = []
+    kept = 0
+    for d in saved.shots:
+        clip = clip_of.get(d.get("clip"))
+        if clip is None:
+            continue
+        start, end = float(d["start"]), float(d["end"])
+        pick = (float(d["pick"][0]), float(d["pick"][1]))
+        in_video = d.get("user") is True or (d.get("user") is None and d.get("auto"))
+        same = [s for s in base.shots if id(s) not in used and s.clip.key == clip.key]
+        exact = next((s for s in same if s.kind == d.get("kind") and abs(s.pick_start - pick[0]) < 0.05
+                      and abs(s.pick_end - pick[1]) < 0.05), None)
+        if exact is not None:
+            s = exact
+            s.user, s.auto, s.locked = d.get("user"), bool(d.get("auto")), bool(d.get("locked"))
+            s.start, s.end = start, end
+        else:
+            # The AI's moments have changed: the nearest one stands in (its picture and words),
+            # or, failing that, the shot is made from what was saved.
+            def overlap(s):
+                return max(0.0, min(s.pick_end, end) - max(s.pick_start, start))
+            near = max(same, key=overlap, default=None)
+            if near is not None and overlap(near) >= 0.5 * min(end - start, near.pick_end - near.pick_start):
+                s = near
+            elif in_video:
+                times, scores, still = context(clip, (start + end) / 2)
+                s = edits.EditShot(clip, pick[0], pick[1], float(d.get("score", 0)), d.get("description", ""),
+                                   list(d.get("problems", [])), list(d.get("notes", [])), still,
+                                   "pick", times, scores)
+            else:
+                continue                  # a shot that wasn't used and the AI no longer offers
+            if in_video:
+                s.user, s.locked, s.note = True, True, KEPT_NOTE
+                s.start, s.end = start, end
+                kept += 1
+            elif d.get("user") is False:
+                s.user = False
+        exp = d.get("exposure")
+        s.exposure = float(exp) if exp is not None else None
+        if d.get("note") and not s.note:
+            s.note = str(d["note"])
+        used.add(id(s))
+        shots.append(s)
+    # The AI's other moments, not in the saved edit: offered, but left out of the video.
+    for s in base.shots:
+        if id(s) not in used:
+            if s.user is None:
+                s.auto = False
+            shots.append(s)
+
+    e = edits.Edit(shots, style=saved.style, order=saved.order, length_mode=saved.length_mode,
+                   target=saved.target, music_end=saved.music_end, even_light=saved.even_light)
+    if e.order in ("time", "buildup"):
+        edits.apply_order(e)
+    return e, kept

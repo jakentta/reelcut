@@ -189,11 +189,11 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
     for s in shots:
         if not opts.preview:
             cmd += ["-hwaccel", "cuda"]
-        cmd += ["-ss", f"{s.start:.3f}", "-t", f"{s.length:.3f}", "-i", str(_source(s, opts))]
+        cmd += ["-ss", f"{s.start:.3f}", "-t", f"{s.length:.3f}", "-i", str(Path(_source(s, opts)).absolute())]
     music_index = None
     if opts.music:
         music_index = len(shots)
-        cmd += ["-stream_loop", "-1", "-i", str(opts.music)]
+        cmd += ["-stream_loop", "-1", "-i", str(Path(opts.music).absolute())]
 
     parts = [_shot_filter(i, s, opts, fps) for i, s in enumerate(shots)]
     last, acc = "v0", shots[0].length
@@ -245,7 +245,7 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
     else:
         cmd += ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
     cmd += ["-color_range", "tv", "-r", f"{fps.numerator}/{fps.denominator}", "-t", f"{length:.3f}", "-movflags", "+faststart",
-            str(out)]
+            str(Path(out).absolute())]   # full paths: ffmpeg runs in the curve folder (see render)
     return cmd, length
 
 

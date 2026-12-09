@@ -65,6 +65,22 @@ class Style:
     def total_overlap(self, n_shots: int) -> float:
         return sum(j.duration for j in _joins(self, n_shots))
 
+    def to_dict(self) -> dict:
+        return {"shortest": self.shortest, "longest": self.longest,
+                "transitions": [list(t) for t in self.transitions], "duration": self.duration}
+
+    @staticmethod
+    def from_dict(d: dict) -> "Style":
+        """Raises ValueError for anything that isn't a style."""
+        try:
+            st = Style(float(d["shortest"]), float(d["longest"]),
+                       tuple((str(k), int(w)) for k, w in d["transitions"]), float(d["duration"]))
+        except (KeyError, TypeError, ValueError) as ex:
+            raise ValueError(f"not an edit style: {ex}") from None
+        if not st.transitions or any(k not in TRANSITIONS or w < 1 for k, w in st.transitions):
+            raise ValueError("not an edit style: unknown transitions")
+        return st
+
 
 @functools.lru_cache(maxsize=64)
 def _joins(style: Style, n: int) -> tuple[Join, ...]:

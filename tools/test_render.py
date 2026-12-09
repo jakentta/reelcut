@@ -40,8 +40,9 @@ def test_dissolve_offsets_and_length():
 def test_inputs_are_cut_from_the_originals():
     shots = [render.Shot(clip("x.MP4"), 12.5, 18.5), render.Shot(clip("y.MP4"), 3, 9)]
     cmd, _ = render.build_command(shots, Path("out.mp4"), render.RenderOptions())
-    inputs = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-i"]
-    assert inputs == ["x.MP4", "y.MP4"]
+    inputs = [Path(cmd[i + 1]) for i, a in enumerate(cmd) if a == "-i"]
+    assert [x.name for x in inputs] == ["x.MP4", "y.MP4"] and all(x.is_absolute() for x in inputs)
+    assert Path(cmd[-1]).is_absolute()          # ffmpeg runs in another folder: full paths only
     assert cmd[cmd.index("-ss") + 1] == "12.500" and cmd[cmd.index("-t") + 1] == "6.000"
 
 
@@ -64,7 +65,8 @@ def test_music_is_cut_and_faded():
     cmd, length = render.build_command(shots, Path("out.mp4"), render.RenderOptions(music=Path("song.mp3")))
     g = graph(cmd)
     assert f"atrim=0:{length:.3f}" in g and "afade=t=out" in g
-    assert cmd[cmd.index("song.mp3") - 3:cmd.index("song.mp3")] == ["-stream_loop", "-1", "-i"]
+    song = str(Path("song.mp3").absolute())
+    assert cmd[cmd.index(song) - 3:cmd.index(song)] == ["-stream_loop", "-1", "-i"]
 
 
 def test_all_hlg_stays_hdr_for_youtube():

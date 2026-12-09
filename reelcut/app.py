@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSplitter,
                                QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
 
-from . import ai, light, media, music, paths, pipeline, proxies, render, styles
+from . import ai, light, media, music, paths, pipeline, project, proxies, render, styles
 from . import edit as edits
 from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, mmss, short_name
 
@@ -90,6 +90,9 @@ class MainWindow(QMainWindow):
         self.preview_wanted = False
         self.lights: dict[str, light.Light] = {}     # each clip's measured light, by clip key
         self.light_progress: tuple[int, int] | None = None
+        self._restore: tuple | None = None            # a saved edit waiting for its clips' analysis
+        self.reopened: str = ""                      # the video whose edit is open, if reopened
+        self.reopen_note: str = ""
         self.preview_dir = paths.cache_dir() / "preview"
         self.preview_dir.mkdir(parents=True, exist_ok=True)
         for old in self.preview_dir.glob("*.mp4"):
@@ -198,7 +201,16 @@ class MainWindow(QMainWindow):
         self.go_btn = QPushButton("Find the best moments")
         self.go_btn.setObjectName("primary")
         self.go_btn.clicked.connect(self.start_analysis)
-        lay.addWidget(self.go_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        row = QHBoxLayout()
+        row.addWidget(self.go_btn)
+        row.addSpacing(12)
+        reopen = QPushButton("Reopen a video Reelcut made…")
+        reopen.setToolTip("Puts its edit back as it was, so you can change it and make the video again.\n"
+                          "You can also drop the video (or its .reelcut file) into the window.")
+        reopen.clicked.connect(self._choose_edit)
+        row.addWidget(reopen)
+        row.addStretch(1)
+        lay.addLayout(row)
         outer.addWidget(box, 8, Qt.AlignmentFlag.AlignHCenter)
         outer.addStretch(1)
 
@@ -243,6 +255,10 @@ class MainWindow(QMainWindow):
         if not found:
             return
         e.acceptProposedAction()
+        saved = next((f for f in (project.find_edit(p) for p in found if p.is_file()) if f), None)
+        if saved is not None:
+            self.open_edit(saved)
+            return
         if self.pages.currentIndex() == 2 and not self.is_busy("render"):
             self._back()                       # new clips: back to the list, to look at them
         if self.pages.currentIndex() == 0:
@@ -288,6 +304,122 @@ class MainWindow(QMainWindow):
             if msg:
                 self.problem(msg)
         self.run_job(f"adding-{time.time()}", work, done=done, failed=failed)
+
+    def _choose_edit(self):
+        start = self.settings.value("last_dir", "")
+        f, _ = QFileDialog.getOpenFileName(self, "Reopen a video Reelcut made", start,
+                                           f"Videos made by Reelcut, or their edits (*.mp4 *{project.SUFFIX})")
+        if f:
+            self.open_edit(Path(f))
+
+    def open_edit(self, path: Path):
+        """Reopens the edit saved next to a video Reelcut made: the same clips, settings and shots."""
+        if self.is_busy("render") or self.is_busy("analysis") or self._adding:
+            QMessageBox.information(self, "Reelcut", "Wait until Reelcut has finished what it is doing, then try again.")
+            return
+        try:
+            saved = project.load(path)
+        except project.NotAnEdit as ex:
+            QMessageBox.information(self, "Reelcut", str(ex))
+            return
+        self.settings.setValue("last_dir", str(saved.path.parent))
+        self._adding += 1
+        self._show_clips()
+
+        def work(job):
+            found, missing = project.find_clips(saved)
+            clips, notes = {}, list(missing)
+            for i, p in found.items():
+                try:
+                    clips[i] = media.probe(p)
+                except Exception as ex:   # not readable any more
+                    notes.append(f"{p.name} ({ex})")
+            song = None
+            if saved.music and Path(saved.music).is_file():
+                try:
+                    song = music.load(Path(saved.music))
+                except Exception as ex:
+                    log.warning("music %s: %s", saved.music, ex)
+            return clips, notes, song
+
+        def done(result):
+            self._adding -= 1
+            clips, notes, song = result
+            if not clips:
+                self._show_clips()
+                QMessageBox.information(self, "Reelcut", "None of the clips in this edit can be found:\n"
+                                        + "\n".join(notes[:10]))
+                return
+            self._apply_saved(saved, clips, notes, song)
+
+        def failed(msg):
+            self._adding -= 1
+            self._show_clips()
+            if msg:
+                self.problem(msg)
+        self.run_job("open-edit", work, done=done, failed=failed)
+
+    def _apply_saved(self, saved: project.Saved, clips: dict, notes: list[str], song):
+        """Puts the saved settings in the controls, then has the clips read (seconds, when the AI
+        has seen them before); _analysis_done then puts the shots back."""
+        self.edit = None                       # nothing reacts to the controls while they are set
+        self.analysis = None
+        self.selected = None
+        self.clips = {str(c.path): c for c in clips.values()}
+        self._save_clips()
+        self.skipped_notes = []
+        if saved.interests:
+            self.interests.setPlainText(saved.interests)
+        self._set_style(saved.style)
+        self._set_order_box(saved.order)
+        self.settings.setValue("order", saved.order)
+        self.target_box.blockSignals(True)
+        self.target_box.setTime(QTime(0, 0).addSecs(int(round(saved.target))))
+        self.target_box.blockSignals(False)
+        self.song = song
+        self.settings.setValue("music", str(song.path) if song else "")
+        if song:
+            self.music_label.setText(f"<b>{song.name}</b>  ·  {mmss(song.duration)}")
+        else:
+            self.music_label.setText("No music")
+        mode = saved.length_mode
+        if mode == "song" and song is None:    # the music is missing: keep the video's length
+            mode = "target"
+        {"picks": self.len_picks, "target": self.len_target, "song": self.len_song}.get(mode, self.len_picks).setChecked(True)
+        (self.end_cut if saved.music_end == "cut" else self.end_fade).setChecked(True)
+        for i in range(self.size_box.count()):       # (findData doesn't match a pair of numbers)
+            if tuple(self.size_box.itemData(i)) == tuple(saved.size):
+                self.size_box.setCurrentIndex(i)
+        i = self.codec_box.findData(saved.codec)
+        if i >= 0:
+            self.codec_box.setCurrentIndex(i)
+        self.settings.setValue("colour", saved.colour)
+        self.even_box.setChecked(saved.even_light)
+        if saved.music and song is None:
+            notes.append(f"the music ({Path(saved.music).name})")
+        found = {i: c.path for i, c in clips.items()}
+        self._restore = (saved, found, notes)
+        self.start_analysis()
+
+    def _restore_edit(self, a: pipeline.Analysis):
+        saved, found, notes = self._restore
+        self._restore = None
+        base = edits.from_analysis(a, style=saved.style)
+        self.edit, kept = project.restore(base, a.clips, saved, found, project.analysis_context(a))
+        self.reopened = saved.video or saved.path.name
+        self._sync_edit()
+        L = self.edit.wanted_length()
+        missing = (L - self.edit.total()) if L else 0
+        self.edit.shortfall = missing if missing > 0.05 else 0.0
+        edits.correct_light(self.edit, self.lights)
+        self.refresh()
+        text = []
+        if notes:
+            text.append("not found, so left out: " + ", ".join(notes[:4]) + (" …" if len(notes) > 4 else ""))
+        if kept:
+            text.append(f"{kept} shot{'s' if kept != 1 else ''} kept just as in the video "
+                        f"(the AI's moments have changed since)")
+        self.reopen_note = "; ".join(text)
 
     def _remove_clips(self, paths: list[str]):
         for p in paths:
@@ -422,13 +554,13 @@ class MainWindow(QMainWindow):
                 self.lights[got[0]] = got[1]
             self.light_progress = (done, total)
             if self.edit is not None and (done == total or done % 4 == 0):
-                self.refit()                   # the corrections fill in as the clips are measured
+                self._relight()                # the corrections fill in as the clips are measured
             elif self.edit is not None:
                 self._light_note()
 
         def done(_):
             self.light_progress = None
-            self.refit()
+            self._relight()
         self.run_job("light", work, progress, done, failed=lambda msg: log.warning("light: %s", msg))
 
     def start_proxies(self, clips: list[media.Clip]):
@@ -474,6 +606,7 @@ class MainWindow(QMainWindow):
         self.work_bar.setValue(int(frac * 1000))
 
     def stop_analysis(self):
+        self._restore = None
         for name in ("analysis", "proxies", "repick"):
             j = self.jobs.get(name)
             if j:
@@ -481,6 +614,7 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentIndex(0 if self.analysis is None else 2)
 
     def _analysis_failed(self, msg):
+        self._restore = None
         self.pages.setCurrentIndex(0)
         if msg:
             self.problem(msg)
@@ -488,12 +622,20 @@ class MainWindow(QMainWindow):
     def _analysis_done(self, a: pipeline.Analysis):
         self.analysis = a
         self.selected = None
-        self._new_edit()
+        if self._restore is not None:
+            self._restore_edit(a)
+        else:
+            self.reopened = self.reopen_note = ""
+            self._new_edit()
         self.player.release()
         self.pages.setCurrentIndex(2)
-        self.folder_label.setText(f"<b>{len(a.clips)} clips</b>  ·  "
-                                  f"{sum(c.duration for c in a.clips) / 60:.0f} minutes of footage  ·  "
-                                  f"the video is saved in {a.folder / 'Output'}")
+        text = (f"<b>{len(a.clips)} clips</b>  ·  {sum(c.duration for c in a.clips) / 60:.0f} minutes of footage"
+                f"  ·  the video is saved in {a.folder / 'Output'}")
+        if self.reopened:
+            text = f"<b>Reopened {self.reopened}</b>  ·  " + text
+            if self.reopen_note:
+                text += f"<br><span style='color:#e0a35f'>{self.reopen_note[0].upper() + self.reopen_note[1:]}.</span>"
+        self.folder_label.setText(text)
         self._show_status()
 
     def _show_status(self):
@@ -834,10 +976,8 @@ class MainWindow(QMainWindow):
         key = self.settings.value("preset", "") or self.settings.value("style", "balanced")
         if key == "custom":
             try:
-                d = json.loads(self.settings.value("custom_style", "{}"))
-                return styles.Style(float(d["shortest"]), float(d["longest"]),
-                                    tuple((str(k), int(w)) for k, w in d["transitions"]), float(d["duration"]))
-            except (ValueError, KeyError, TypeError):
+                return styles.Style.from_dict(json.loads(self.settings.value("custom_style", "{}")))
+            except ValueError:
                 key = "balanced"
         return styles.PRESETS.get(key, styles.PRESETS["balanced"])
 
@@ -905,9 +1045,7 @@ class MainWindow(QMainWindow):
         self._set_style(styles.Style(st.shortest, st.longest, st.transitions, self.dissolve.value() / 10))
 
     def _save_custom(self, st: styles.Style):
-        self.settings.setValue("custom_style", json.dumps({
-            "shortest": st.shortest, "longest": st.longest,
-            "transitions": [list(t) for t in st.transitions], "duration": st.duration}))
+        self.settings.setValue("custom_style", json.dumps(st.to_dict()))
 
     def _set_style(self, st: styles.Style):
         """Uses this style: the shots are picked again if their lengths changed, otherwise only the
@@ -945,6 +1083,14 @@ class MainWindow(QMainWindow):
         e = self.edit
         if e is None:
             return
+        self._sync_edit()
+        edits.fit(e)
+        edits.correct_light(e, self.lights)
+        self.refresh()
+
+    def _sync_edit(self):
+        """Copies the settings in the controls to the edit."""
+        e = self.edit
         e.style = self.style
         e.length_mode = self._length_mode()
         e.target = self._target_seconds()
@@ -952,9 +1098,12 @@ class MainWindow(QMainWindow):
         e.music_end = "cut" if self.end_cut.isChecked() else "fade"
         e.hdr_only = self._picks_hdr() and self.settings.value("colour", "hdr") == "hdr"
         e.even_light = self.even_box.isChecked()
-        edits.fit(e)
-        edits.correct_light(e, self.lights)
-        self.refresh()
+
+    def _relight(self):
+        """New light measurements: only the brightness corrections change, not the shots."""
+        if self.edit is not None:
+            edits.correct_light(self.edit, self.lights)
+            self.refresh()
 
     def refresh(self):
         e = self.edit
@@ -966,6 +1115,8 @@ class MainWindow(QMainWindow):
         for s in e.shots:
             if s.user is False:
                 tags[id(s)] = "Left out by you"
+            elif s.note:
+                tags[id(s)] = s.note
             elif s.locked:
                 tags[id(s)] = "Start and end set by you"
             elif s.user is True:
@@ -1262,6 +1413,8 @@ class MainWindow(QMainWindow):
     def _untrim(self):
         if self.selected:
             self.selected.locked = False
+            if self.selected.note == project.KEPT_NOTE:      # a reopened shot: now Reelcut's to trim
+                self.selected.note = ""
             self.refit()
 
     def _play_shot(self, shot, force=False):
@@ -1396,6 +1549,9 @@ class MainWindow(QMainWindow):
         length = render.video_length(shots, opts)
         self.player.media.pause()
         name = ("4K" if w == 3840 else "1080p") + (" HDR" if hdr else "")
+        saved = project.snapshot(e, self.analysis.clips, self.analysis.settings.interests,
+                                 self.song.path if self.song else None, (w, h), self.codec_box.currentData(),
+                                 self.settings.value("colour", "hdr"), out, shots)
         self._busy(f"Making the {name} video from the original clips…")
         t0 = time.time()
 
@@ -1414,10 +1570,16 @@ class MainWindow(QMainWindow):
             self._busy(None)
             spent = time.time() - t0
             size = path.stat().st_size / 1e6
+            try:
+                project.save(saved, project.edit_file(path))
+                kept = "<br><br>Its edit is saved next to it, so you can reopen it in Reelcut and change it."
+            except OSError as ex:
+                log.warning("saving the edit: %s", ex)
+                kept = ""
             box = QMessageBox(self)
             box.setWindowTitle("Reelcut")
             box.setText(f"<b>The video is ready.</b><br><br>{path.name}<br>{mmss(length)} · {size:,.0f} MB · "
-                        f"made in {pipeline.minutes(spent)}<br><br>Saved in {path.parent}")
+                        f"made in {pipeline.minutes(spent)}<br><br>Saved in {path.parent}{kept}")
             play = box.addButton("Play it", QMessageBox.ButtonRole.AcceptRole)
             show = box.addButton("Show in folder", QMessageBox.ButtonRole.ActionRole)
             box.addButton("Close", QMessageBox.ButtonRole.RejectRole)

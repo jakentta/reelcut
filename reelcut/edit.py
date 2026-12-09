@@ -53,6 +53,7 @@ class EditShot:
     locked: bool = False            # start and end set by hand
     auto_light: tuple[float, float] = (0.0, 0.0)   # Reelcut's exposure correction: (stops, black)
     exposure: float | None = None   # brightness set by hand, in stops; None = Reelcut decides
+    note: str = ""                  # shown on the shot instead of Reelcut's own note (e.g. reopened edits)
 
     def __post_init__(self):
         if self.start < 0:

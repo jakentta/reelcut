@@ -31,6 +31,9 @@ when the song is longer than the video it fades out or stops at the end, as you 
 When every shot is HLG (HDR) footage, the video stays HDR: 10-bit H.265 in HLG, labelled so
 that YouTube recognises it as HDR. Otherwise everything is converted to normal colour.
 
+Every video Reelcut makes has its edit saved next to it, so you can reopen it later (drop the
+video into the window), change anything, and make it again.
+
 It can also save a cut list that Adobe Premiere Pro opens as a ready-made timeline.
 
 ## What it needs
@@ -143,6 +146,15 @@ brightness with the slider, or put it back to Reelcut's choice. Making a 4K vide
 corrections takes about 1.7 times as long; the Preview uses a quick 8-bit version of the same
 curve.
 
+**Reopening a video.** Next to "Reelcut 2026-12-10 14-05.mp4" Reelcut saves
+"Reelcut 2026-12-10 14-05.reelcut", a small text file with the clips, every setting, and each
+shot's start, end, tick and brightness, plus a record of exactly what went into the video. Drop
+the video (or that file) into the window, or use "Reopen a video Reelcut made…", and the edit
+comes back as it was, in a few seconds when the AI has seen the clips before. If the clips'
+folder was moved, Reelcut looks for them next to the `Output` folder. If the AI's moments have
+changed since (other interests, a newer Reelcut), the shots that were in the video are kept
+exactly as they were. Making the video again saves a new file; nothing is overwritten.
+
 Without the window, make the video from the picks: cut from the original clips, joined with dissolves, with music,
 fading in and out. It goes to a new `Output` folder next to the clips; the clips are never changed.
 
@@ -155,7 +167,7 @@ Options: `--resolution 4k|1080p`, `--codec hevc|h264`, `--transition 1` (seconds
 brightness), plus the same options as `proof_of_picks.py`.
 
 Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
-`tools\test_light.py`, `tools\test_paths.py`.
+`tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`.
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell

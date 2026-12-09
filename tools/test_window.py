@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import json
 import subprocess
 import sys
 import time
@@ -250,6 +251,16 @@ def main() -> int:
     w.target_box.setTime(QTime(0, 0, 20))
     w.size_box.setCurrentIndex(1)
     wait(lambda: True, "")
+    e = w.edit
+    w._toggle_shot(next(x for x in e.shots if not x.enabled and x.kind == "pick"))    # one ticked in by hand
+    w._select(e.active()[1])
+    w.bright.setValue(-3)                                                            # one darkened by hand
+    w._select(None)
+
+    def state(ed):
+        return [(x.clip.key, x.kind, round(x.start, 3), round(x.end, 3), x.enabled, x.locked, x.exposure)
+                for x in ed.shots]
+    before, before_style = state(e), w.style
     t = time.time()
     w.make_video()
     shot("6-making")
@@ -263,6 +274,23 @@ def main() -> int:
     check("width=1920" in probe and "arib-std-b67" in probe and "Main 10" in probe, "1080p HDR (HLG, 10-bit)")
     length = float(probe.split("duration=")[1].split("|")[0])
     check(abs(length - e.total()) < 0.1, f"{length:.2f} s long, with cuts and dissolves mixed")
+
+    # Its edit is saved next to it, and reopening it puts everything back
+    saved = render_out.with_suffix(".reelcut")
+    check(saved.exists() and len(json.loads(saved.read_text(encoding="utf-8"))["video_shots"]) == len(e.active()),
+          f"its edit is saved next to it ({saved.stat().st_size / 1000:.0f} kB)")
+    w.preset_box.setCurrentIndex(w.preset_box.findData("calm"))          # change things, to see them come back
+    w.size_box.setCurrentIndex(0)
+    w.target_box.setTime(QTime(0, 1, 0))
+    wait(lambda: not w.is_busy("repick"), "re-picking")
+    t = time.time()
+    w.open_edit(render_out)
+    wait(lambda: w.reopened and w.pages.currentIndex() == 2 and not w.is_busy("analysis"), "reopening")
+    r = w.edit
+    check(state(r) == before and w.style == before_style and abs(r.total() - 20) < 0.01
+          and w.size_box.currentIndex() == 1 and w._target_seconds() == 20 and "Reopened" in w.folder_label.text(),
+          f"reopened in {time.time() - t:.1f} s: the same {len(r.active())} shots, trims, ticks, brightness and settings")
+    shot("7-reopened")
     # Leave the remembered settings as a person would expect them.
     w._show_details(False)
     w.size_box.setCurrentIndex(0)
