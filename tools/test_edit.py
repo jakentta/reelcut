@@ -205,6 +205,28 @@ def test_changing_a_setting_makes_it_custom():
     assert styles.describe(up) == "2–4 s shots · mostly hard cuts, some wipes and zooms (0.4 s)"
     assert styles.describe(styles.PRESETS["quick"]) == "1–2.5 s shots · hard cuts"
 
+
+def test_light_is_evened_out_and_hand_settings_win():
+    from reelcut import light
+    e = make(6)
+    edit.fit(e)
+    # Made-up light: clip 0 is a stop dark, clip 5 a stop bright, the rest in the middle.
+    lights = {}
+    for i, s in enumerate(e.shots):
+        k = {0: 0.18, 5: 0.72}.get(i // 2, 0.36)
+        lights[s.clip.key] = light.Light(np.arange(0, 90, 0.5), np.full(180, k), np.full(180, 0.005), np.full(180, 1.0))
+    T = edit.correct_light(e, lights)
+    assert abs(T - 0.36) < 1e-9
+    dark, bright = e.shots[0], e.shots[10]
+    assert dark.correction(True)[0] == 0.7 and bright.correction(True)[0] == -0.7
+    assert dark.correction(False) == (0.0, 0.0)                    # evening out switched off
+    dark.exposure = -0.4                                           # set by hand
+    assert dark.correction(True)[0] == -0.4 and dark.correction(False)[0] == -0.4
+    # Unticking shots doesn't move the middle (it comes from the picks as picked).
+    bright.user = False
+    edit.fit(e)
+    assert edit.correct_light(e, lights) == T
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for t in tests:

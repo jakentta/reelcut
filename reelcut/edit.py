@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import picker
+from . import light, picker
 from .media import Clip
 from .styles import Join, Style
 
@@ -51,6 +51,8 @@ class EditShot:
     user: bool | None = None        # ticked (True) or unticked (False) by hand; None = Reelcut decides
     auto: bool = False              # Reelcut's own choice
     locked: bool = False            # start and end set by hand
+    auto_light: tuple[float, float] = (0.0, 0.0)   # Reelcut's exposure correction: (stops, black)
+    exposure: float | None = None   # brightness set by hand, in stops; None = Reelcut decides
 
     def __post_init__(self):
         if self.start < 0:
@@ -76,6 +78,11 @@ class EditShot:
     def most_possible(self) -> float:
         return max(0.0, self.clip.duration - 2 * MARGIN)
 
+    def correction(self, even: bool) -> tuple[float, float]:
+        """(stops, black) for the video: set by hand, or Reelcut's when evening out is on."""
+        stops, black = self.auto_light if even else (0.0, 0.0)
+        return (self.exposure, black) if self.exposure is not None else (stops, black)
+
 
 @dataclass
 class Edit:
@@ -87,6 +94,7 @@ class Edit:
     music_length: float | None = None
     music_end: str = "fade"         # when the music is longer than the video: "fade" or "cut"
     hdr_only: bool = False          # fill the length only with HLG (HDR) footage, so the video stays HDR
+    even_light: bool = True         # even out the brightness of the shots (see light.py)
     shortfall: float = 0.0          # seconds short of the wanted length (not enough good footage)
 
     def active(self) -> list[EditShot]:
@@ -296,3 +304,17 @@ def fit(edit: Edit) -> None:
     apply_order(edit)
     missing = L - edit.total()
     edit.shortfall = missing if missing > 0.05 else 0.0
+
+
+def correct_light(edit: Edit, lights: dict) -> float | None:
+    """Works out each shot's exposure correction from the clips' measured light (`lights`, by clip
+    key). The middle brightness comes from the AI's picks as they were picked, so it doesn't move
+    when shots are ticked, unticked or trimmed. Returns that middle brightness."""
+    def stats(s, a, b):
+        L = lights.get(s.clip.key)
+        return L.span(a, b) if L is not None else None
+    target = light.target([stats(s, s.pick_start, s.pick_end) for s in edit.shots if s.kind == "pick"])
+    for s in edit.shots:
+        st = stats(s, s.start, s.end)
+        s.auto_light = light.correction(st, s.clip.colour, target) if st and target else (0.0, 0.0)
+    return target

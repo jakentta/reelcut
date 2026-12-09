@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import media, paths, pipeline, render, sheet  # noqa: E402
+from reelcut import light, media, paths, pipeline, render, sheet  # noqa: E402
 
 
 def main() -> int:
@@ -28,6 +28,8 @@ def main() -> int:
     ap.add_argument("--codec", choices=["hevc", "h264"], default="hevc")
     ap.add_argument("--colour", choices=["auto", "hdr", "normal"], default="auto",
                     help="auto = HDR (HLG) when every shot is HLG footage, otherwise normal colour")
+    ap.add_argument("--as-filmed", action="store_true",
+                    help="leave each shot's brightness as filmed (normally dark and bright shots are evened out)")
     ap.add_argument("--shots", type=int, default=0, help="only the first N shots (for a quick test)")
     ap.add_argument("--out", type=Path, help="where to save the video (default: Output folder next to the clips)")
     args = ap.parse_args()
@@ -37,7 +39,19 @@ def main() -> int:
 
     a = pipeline.analyse_folder(args.folder, pipeline.settings_from(args), progress=pipeline.console_progress())
     a.scorer.server.stop()   # free the graphics card's memory for the video
-    shots = [render.Shot(m.clip, m.start, m.end) for m in a.chosen]
+    picks = a.chosen
+    if args.as_filmed:
+        shots = [render.Shot(m.clip, m.start, m.end) for m in picks]
+    else:
+        # Even out the brightness: measure each clip's light (about 4 s per clip, then remembered)
+        # and bring each shot part of the way to the middle brightness of all the shots.
+        lights = {c.key: light.measure(c) for c in {m.clip.key: m.clip for m in picks}.values()}
+        stats = [lights[m.clip.key].span(m.start, m.end) if lights.get(m.clip.key) else None for m in picks]
+        middle = light.target(stats)
+        shots = [render.Shot(m.clip, m.start, m.end, *(light.correction(st, m.clip.colour, middle) if st else (0.0, 0.0)))
+                 for m, st in zip(picks, stats)]
+        print("Brightness evened out: " + ", ".join(f"{x.stops:+.1f}" if abs(x.stops) >= 0.05 else "0"
+                                                    for x in shots) + " stops")
     if args.shots:
         shots = shots[:args.shots]
     w, h = (3840, 2160) if args.resolution == "4k" else (1920, 1080)

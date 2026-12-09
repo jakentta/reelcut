@@ -2,6 +2,7 @@
 
 One ffmpeg run does it all, so the footage is compressed only once:
   - each moment is read straight from its original file (decoded on the graphics card),
+  - each shot's exposure correction is applied (see light.py), in the footage's own colour,
   - HLG footage is converted to normal colour, everything is brought to the same size and
     frame rate,
   - neighbouring shots are joined with a hard cut or a transition (a dissolve, wipe, zoom and so
@@ -19,6 +20,7 @@ so it shows exactly the edit the 4K video will have, in a fraction of the time.
 """
 from __future__ import annotations
 
+import hashlib
 import re
 import subprocess
 from collections import Counter
@@ -27,7 +29,7 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
-from . import paths, proxies
+from . import light, paths, proxies
 from .media import NO_WINDOW, Cancelled, Clip
 from .styles import Join
 
@@ -37,6 +39,8 @@ class Shot:
     clip: Clip
     start: float
     end: float
+    stops: float = 0.0       # exposure correction (see light.py)
+    black: float = 0.0       # black point, in scene light (1.0 = diffuse white)
 
     @property
     def length(self) -> float:
@@ -114,11 +118,38 @@ def _source(s: Shot, opts: RenderOptions) -> Path:
     return proxies.proxy_path(s.clip) if opts.preview else s.clip.path
 
 
+def luts_dir() -> Path:
+    """Where the correction curves are written; ffmpeg runs in this folder and is given bare file
+    names, so a Windows path never has to be squeezed into the filter description."""
+    return paths.cache_dir() / "luts"
+
+
+def _light_filter(s: Shot, opts: RenderOptions) -> list[str]:
+    """The exposure correction for a shot: a curve on each colour channel, in the footage's own
+    colour (HLG straight from the original; normal colour for the preview copies)."""
+    c = s.clip
+    if (abs(s.stops) < 0.01 and s.black < 1e-4) or not light.measurable(c):
+        return []
+    if opts.preview:
+        # 8 bits are all the Preview has: a look-up table, worked out once, is quickest.
+        e = light.lut_expression(lambda x: light.preview_curve(x, c.colour, s.stops, s.black))
+        return ["scale=in_color_matrix=bt709:in_range=tv:out_range=pc", "format=gbrp",
+                f"lutrgb=r='{e}':g='{e}':b='{e}'", "scale=out_color_matrix=bt709:in_range=pc:out_range=tv",
+                "format=yuv420p"]
+    kind, fn = c.colour, lambda x: light.curve(x, c.colour, s.stops, s.black)
+    matrix = "bt2020" if c.colour == "hlg" else "bt709"
+    name = f"{kind}-{hashlib.sha1(f'{kind}|{s.stops:.3f}|{s.black:.5f}'.encode()).hexdigest()[:12]}.cube"
+    if not (luts_dir() / name).exists():
+        light.write_lut(luts_dir() / name, fn)
+    return [f"scale=in_color_matrix={matrix}:in_range=tv:out_range=pc:threads=0", "format=gbrp16le", f"lut1d=file={name}",
+            f"scale=out_color_matrix={matrix}:in_range=pc:out_range=tv:threads=0", "format=yuv444p10le"]
+
+
 def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction) -> str:
     W, H = opts.width, opts.height
     c = s.clip
     size = proxies._size(c) if opts.preview else (c.width, c.height)
-    chain = []
+    chain = _light_filter(s, opts)
     if opts.hdr:
         if c.colour != "hlg":
             raise ValueError(f"{c.name} is not HLG footage, so the video cannot be HDR.")
@@ -224,12 +255,20 @@ _TIME = re.compile(r"out_time_us=(\d+)")
 def render(shots: list[Shot], out: Path, opts: RenderOptions, progress=None, cancel=None) -> Path:
     """Makes the video. `progress(fraction)` is called as it goes; `cancel()` stops it."""
     cmd, length = build_command(shots, out, opts)
+    # The filter description goes in a file: with many shots it can pass Windows' limit on the
+    # length of a command.
+    i = cmd.index("-filter_complex")
+    luts_dir().mkdir(parents=True, exist_ok=True)
+    graph = luts_dir() / f"graph-{hashlib.sha1(str(out).encode()).hexdigest()[:10]}.txt"
+    graph.write_text(cmd[i + 1], encoding="utf-8")
+    cmd[i:i + 2] = ["-/filter_complex", graph.name]
     log = paths.logs_dir() / "render.log"
     with open(log, "w", encoding="utf-8") as errors:
         errors.write(subprocess.list2cmdline(cmd) + "\n\n")
         errors.flush()
+        luts_dir().mkdir(parents=True, exist_ok=True)
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errors, text=True,
-                                creationflags=NO_WINDOW)
+                                creationflags=NO_WINDOW, cwd=luts_dir())
         for line in proc.stdout:
             m = _TIME.match(line.strip())
             if m and progress:
@@ -238,8 +277,10 @@ def render(shots: list[Shot], out: Path, opts: RenderOptions, progress=None, can
                 proc.kill()
                 proc.wait()
                 out.unlink(missing_ok=True)
+                graph.unlink(missing_ok=True)
                 raise Cancelled
         proc.wait()
+    graph.unlink(missing_ok=True)
     if proc.returncode != 0:
         out.unlink(missing_ok=True)
         tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]

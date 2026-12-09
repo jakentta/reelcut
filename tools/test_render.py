@@ -122,6 +122,22 @@ def test_each_join_its_own_way():
     except ValueError:
         pass
 
+
+def test_exposure_curve_only_where_needed():
+    shots = [render.Shot(clip("a.MP4"), 0, 6, 0.5, 0.0), render.Shot(clip("b.MP4"), 0, 6),
+             render.Shot(clip("c.MP4", transfer="bt709", depth=8), 0, 6, -0.3, 0.02)]
+    parts = graph(render.build_command(shots, Path("out.mp4"), render.RenderOptions())[0]).split(";")
+    assert "lut1d=file=hlg-" in parts[0] and "in_color_matrix=bt2020" in parts[0]
+    assert "lut1d" not in parts[1]                                   # nothing to correct
+    assert "lut1d=file=normal-" in parts[2] and "in_color_matrix=bt709" in parts[2]
+    # The curve comes before HLG is converted to normal colour, so it works on the original light.
+    assert parts[0].index("lut1d") < parts[0].index("zscale")
+    name = parts[0].split("lut1d=file=")[1].split(",")[0]
+    assert (render.luts_dir() / name).exists()
+    # The Preview's copies are in normal colour already: their own matching curve.
+    prev = graph(render.build_command(shots[:1], Path("p.mp4"), render.preview_options())[0])
+    assert "lutrgb=r=" in prev and "lut1d" not in prev
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for t in tests:

@@ -24,7 +24,7 @@ from PySide6.QtGui import QDropEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea  # noqa: E402
 
 from reelcut import app as rapp  # noqa: E402
-from reelcut import media, paths, render  # noqa: E402
+from reelcut import light, media, paths, render  # noqa: E402
 
 
 def main() -> int:
@@ -99,6 +99,9 @@ def main() -> int:
     check(len(w.clips) == len(all_clips), "dropping the folder again adds the rest, no doubles")
 
     w.preset_box.setCurrentIndex(w.preset_box.findData("balanced"))
+    w.even_box.setChecked(True)
+    light._file(all_clips[1]).unlink(missing_ok=True)     # one clip never measured before
+    w.lights.pop(all_clips[1].key, None)
     t = time.time()
     w.start_analysis()
     wait(lambda: w.pages.currentIndex() != 1, "analysis")
@@ -131,6 +134,32 @@ def main() -> int:
     options = next(a for a in w.findChildren(QScrollArea) if a.widget().findChild(type(w.preset_box)))
     check(options.verticalScrollBar().maximum() == 0 and options.height() > w.height() * 0.8,
           f"all the options show without scrolling, in a column {options.height()} px high")
+
+    # Evening out the brightness
+    wait(lambda: not w.is_busy("light"), "measuring the light")
+    check(len(w.lights) == len(all_clips) and light.cached(all_clips[1]) is not None,
+          f"light measured in all {len(w.lights)} clips (one afresh)")
+    changes = {id(x): x.correction(True)[0] for x in e.active()}
+    darkest = max(e.active(), key=lambda x: changes[id(x)])
+    brightest = min(e.active(), key=lambda x: changes[id(x)])
+    check(changes[id(darkest)] > 0.3 and changes[id(brightest)] < -0.2 and "brightened" in w.light_note.text(),
+          f"dark shots brightened (up to {changes[id(darkest)]:+.2f}), bright ones darkened "
+          f"({changes[id(brightest)]:+.2f}): {w.light_note.text()}")
+    w._select(darkest)
+    shot("3-brightness")
+    check(w.bright.isVisible() and w.bright.value() == round(changes[id(darkest)] * 10)
+          and "Reelcut" in w.bright_label.text(), f"the selected shot's brightness shows: {w.bright_label.text()}")
+    w.bright.setValue(-5)
+    check(darkest.exposure == -0.5 and darkest.correction(True)[0] == -0.5 and "you" in w.bright_label.text()
+          and w.bright_auto.isEnabled(), "moving its slider sets it by hand")
+    w._bright_reset()
+    check(darkest.exposure is None and w.bright.value() == round(changes[id(darkest)] * 10),
+          "Reelcut's choice puts it back")
+    w.even_box.setChecked(False)
+    check(all(x.correction(e.even_light) == (0.0, 0.0) for x in e.active()) and abs(e.total() - song) < 0.06,
+          "evening out off: every shot as filmed")
+    w.even_box.setChecked(True)
+    w._select(None)
 
     # Hand changes keep the length
     first = e.active()[0]

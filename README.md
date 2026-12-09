@@ -131,6 +131,18 @@ zoom, circle, pixelate; tick one to use it throughout or several to take turns) 
 last. Changing any of them makes the style "Custom". New shot lengths pick the moments again in
 about a second, without the AI.
 
+**Evening out the brightness.** A drone's auto exposure leaves some moments darker or brighter
+than the rest, and in an edit that stands out. Reelcut measures the light through every clip
+(about 4 seconds per clip, on the graphics card, remembered afterwards), works out the middle
+brightness of the shots in the video, and brings each shot 70 % of the way towards it, by at most
+1.5 stops. The correction works on the light itself (HLG or normal colour, before any conversion),
+so a brightened shot never has its highlights pushed past what the format holds, and a shot with
+no real darks (haze, a frame full of yellow canola) gets a gentle black point. It's on by
+default ("Even out the brightness of the shots", under Video); click a shot to set its own
+brightness with the slider, or put it back to Reelcut's choice. Making a 4K video with the
+corrections takes about 1.7 times as long; the Preview uses a quick 8-bit version of the same
+curve.
+
 Without the window, make the video from the picks: cut from the original clips, joined with dissolves, with music,
 fading in and out. It goes to a new `Output` folder next to the clips; the clips are never changed.
 
@@ -139,11 +151,11 @@ fading in and out. It goes to a new `Output` folder next to the clips; the clips
 ```
 
 Options: `--resolution 4k|1080p`, `--codec hevc|h264`, `--transition 1` (seconds, 0 = cuts),
-`--colour auto|hdr|normal` (auto = HDR when every shot is HLG), plus the same options as
-`proof_of_picks.py`.
+`--colour auto|hdr|normal` (auto = HDR when every shot is HLG), `--as-filmed` (don't even out the
+brightness), plus the same options as `proof_of_picks.py`.
 
 Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
-`tools\test_paths.py`.
+`tools\test_light.py`, `tools\test_paths.py`.
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell

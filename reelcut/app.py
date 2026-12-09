@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSplitter,
                                QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
 
-from . import ai, media, music, paths, pipeline, proxies, render, styles
+from . import ai, light, media, music, paths, pipeline, proxies, render, styles
 from . import edit as edits
 from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, mmss, short_name
 
@@ -88,6 +88,8 @@ class MainWindow(QMainWindow):
         self._running: set[Job] = set()
         self.preview_n = 0
         self.preview_wanted = False
+        self.lights: dict[str, light.Light] = {}     # each clip's measured light, by clip key
+        self.light_progress: tuple[int, int] | None = None
         self.preview_dir = paths.cache_dir() / "preview"
         self.preview_dir.mkdir(parents=True, exist_ok=True)
         for old in self.preview_dir.glob("*.mp4"):
@@ -394,6 +396,40 @@ class MainWindow(QMainWindow):
             return a
         self.run_job("analysis", work, self._analysis_progress, self._analysis_done, self._analysis_failed)
         self.start_proxies(clips)
+        self.start_light(clips)
+
+    def start_light(self, clips: list[media.Clip]):
+        """Measures the light in the clips not measured before (about 4 s per 80 s of 4K)."""
+        for c in clips:
+            got = light.cached(c)
+            if got is not None:
+                self.lights[c.key] = got
+        todo = [c for c in clips if c.key not in self.lights and light.measurable(c)]
+        if not todo:
+            return
+
+        def work(job):
+            for i, c in enumerate(todo):
+                if job.cancelled():
+                    raise media.Cancelled
+                job.progress.emit((i, len(todo), None))
+                got = light.measure(c, cancel=job.cancelled)
+                job.progress.emit((i + 1, len(todo), (c.key, got)))
+
+        def progress(p):
+            done, total, got = p
+            if got and got[1] is not None:
+                self.lights[got[0]] = got[1]
+            self.light_progress = (done, total)
+            if self.edit is not None and (done == total or done % 4 == 0):
+                self.refit()                   # the corrections fill in as the clips are measured
+            elif self.edit is not None:
+                self._light_note()
+
+        def done(_):
+            self.light_progress = None
+            self.refit()
+        self.run_job("light", work, progress, done, failed=lambda msg: log.warning("light: %s", msg))
 
     def start_proxies(self, clips: list[media.Clip]):
         def work(job):
@@ -522,6 +558,32 @@ class MainWindow(QMainWindow):
         self.untrim.clicked.connect(self._untrim)
         trim.addWidget(self.untrim)
         lay.addLayout(trim)
+        row = QHBoxLayout()
+        self.bright_title = QLabel("Brightness of this shot:   darker")
+        row.addWidget(self.bright_title)
+        self.bright = QSlider(Qt.Orientation.Horizontal)
+        self.bright.setRange(-20, 20)                    # tenths of a stop
+        self.bright.setFixedWidth(260)
+        self.bright.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.bright.setTickInterval(10)                  # a mark at each whole stop, and the middle
+        pal = self.bright.palette()                      # no filled bar: the middle is "as filmed"
+        pal.setColor(QPalette.ColorRole.Highlight, QColor("#3a3f47"))
+        self.bright.setPalette(pal)
+        self.bright.setToolTip("Brighten or darken this shot, in stops (one stop doubles or halves the light)")
+        self.bright.valueChanged.connect(self._bright_moved)
+        row.addWidget(self.bright)
+        self.bright_more = QLabel("brighter")
+        row.addWidget(self.bright_more)
+        row.addSpacing(16)
+        self.bright_label = QLabel("")
+        self.bright_label.setMinimumWidth(240)
+        row.addWidget(self.bright_label)
+        row.addStretch(1)
+        self.bright_auto = QPushButton("Reelcut's choice")
+        self.bright_auto.setToolTip("Undo your change to this shot's brightness")
+        self.bright_auto.clicked.connect(self._bright_reset)
+        row.addWidget(self.bright_auto)
+        lay.addLayout(row)
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(left)
@@ -702,6 +764,16 @@ class MainWindow(QMainWindow):
         self.colour_note.setWordWrap(True)
         self.colour_note.setStyleSheet("color:#9aa0a8;")
         lay.addWidget(self.colour_note)
+        self.even_box = QCheckBox("Even out the brightness of the shots")
+        self.even_box.setToolTip("Measured from the clips. Each shot is brought part of the way to the middle "
+                                 "brightness, so a dark or bright moment doesn't stand out.")
+        self.even_box.setChecked(self.settings.value("even_light", True, type=bool))
+        self.even_box.toggled.connect(self._even_changed)
+        lay.addWidget(self.even_box)
+        self.light_note = QLabel("")
+        self.light_note.setWordWrap(True)
+        self.light_note.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(self.light_note)
         out_note = QLabel("Saved in an “Output” folder next to the clips. Nothing is ever overwritten.")
         out_note.setWordWrap(True)
         out_note.setStyleSheet("color:#9aa0a8;")
@@ -879,7 +951,9 @@ class MainWindow(QMainWindow):
         e.music_length = self.song.duration if self.song else None
         e.music_end = "cut" if self.end_cut.isChecked() else "fade"
         e.hdr_only = self._picks_hdr() and self.settings.value("colour", "hdr") == "hdr"
+        e.even_light = self.even_box.isChecked()
         edits.fit(e)
+        edits.correct_light(e, self.lights)
         self.refresh()
 
     def refresh(self):
@@ -945,6 +1019,7 @@ class MainWindow(QMainWindow):
         elif self.song and e.length_mode == "song" and not e.shortfall:
             note = ""
         self.music_note.setText(note)
+        self._light_note()
         self._colour_state()
         self._update_trim()
         if self.player.mode == "preview" or self.preview_wanted:
@@ -1099,6 +1174,7 @@ class MainWindow(QMainWindow):
             self.clipbar.set_shot(None, [], 1, 1)
             self.trim_label.setText("")
             self.untrim.setEnabled(False)
+            self._show_bright()
             return
         others = [(o.start, o.end) for o in e.active() if o.clip is s.clip and o is not s]
         self.clipbar.set_shot(s, others, max(1.0, 2 * e.style.overlap() + 0.1), s.clip.duration)
@@ -1107,6 +1183,71 @@ class MainWindow(QMainWindow):
                                 f"({s.length:.1f} s, {state})<br>"
                                 f"<span style='color:#9aa0a8'>{s.description}</span>")
         self.untrim.setEnabled(s.locked)
+        self._show_bright()
+
+    def _show_bright(self):
+        s, e = self.selected, self.edit
+        on = s is not None and e is not None and s in e.shots
+        for w in (self.bright_title, self.bright, self.bright_more, self.bright_label, self.bright_auto):
+            w.setVisible(on)
+        if not on:
+            return
+        stops, black = s.correction(e.even_light)
+        self.bright.blockSignals(True)
+        self.bright.setValue(int(round(stops * 10)))
+        self.bright.blockSignals(False)
+        amount = "as filmed" if abs(stops) < 0.05 else f"{stops:+.1f} stop{'s' if abs(stops) >= 1.05 else ''}"
+        if s.exposure is not None:
+            who = "set by you"
+        elif not light.measurable(s.clip):
+            who = "this footage can't be measured"
+        elif s.clip.key not in self.lights:
+            who = "measuring the light…"
+        elif not e.even_light:
+            who = "evening out is off"
+        else:
+            who = "Reelcut's choice"
+        self.bright_label.setText(f"{amount}  ·  <span style='color:#9aa0a8'>{who}</span>")
+        self.bright_auto.setEnabled(s.exposure is not None)
+
+    def _bright_moved(self, v):
+        s = self.selected
+        if s is None:
+            return
+        s.exposure = v / 10
+        self.refresh()
+
+    def _bright_reset(self):
+        if self.selected is not None:
+            self.selected.exposure = None
+            self.refresh()
+
+    def _even_changed(self, on):
+        self.settings.setValue("even_light", on)
+        self.refit()
+
+    def _light_note(self):
+        e = self.edit
+        if e is None:
+            return
+        if self.light_progress and self.light_progress[0] < self.light_progress[1]:
+            done, total = self.light_progress
+            self.light_note.setText(f"Measuring the light in the clips: {done} of {total}…")
+            return
+        if not e.even_light:
+            self.light_note.setText("Each shot as it was filmed.")
+            return
+        changes = [s.correction(True)[0] for s in e.active() if s.exposure is None]
+        up, down = max([c for c in changes if c > 0.05], default=0), min([c for c in changes if c < -0.05], default=0)
+        if not up and not down:
+            self.light_note.setText("The shots are already even.")
+            return
+        parts = []
+        if up:
+            parts.append(f"dark shots brightened by up to {up:.1f} stop")
+        if down:
+            parts.append(f"bright ones darkened by up to {-down:.1f}")
+        self.light_note.setText(f"{', '.join(parts).capitalize()}. Click a shot to change its own brightness.")
 
     def _trimmed(self, a, b):
         s = self.selected
@@ -1196,7 +1337,7 @@ class MainWindow(QMainWindow):
         if e is None or not e.active() or self.is_busy("render"):
             return
         self.preview_wanted = True
-        shots = [render.Shot(s.clip, s.start, s.end) for s in e.active()]
+        shots = [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light)) for s in e.active()]
         opts = render.preview_options(joins=e.joins(), **self._music_options())
         marks = e.starts()
         self.preview_n += 1
@@ -1248,7 +1389,7 @@ class MainWindow(QMainWindow):
             return
         w, h = self.size_box.currentData()
         out = render.output_path(self.analysis.folder)
-        shots = [render.Shot(s.clip, s.start, s.end) for s in e.active()]
+        shots = [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light)) for s in e.active()]
         hdr = self._hdr()
         opts = render.RenderOptions(width=w, height=h, joins=e.joins(), codec=self.codec_box.currentData(),
                                     hdr=hdr, **self._music_options())
