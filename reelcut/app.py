@@ -14,12 +14,12 @@ import threading
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, Qt, QThread, QTimer, Signal
+from PySide6.QtCore import QSettings, Qt, QThread, QTime, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGroupBox,
                                QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
                                QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSplitter,
-                               QStackedWidget, QVBoxLayout, QWidget)
+                               QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
 
 from . import ai, media, music, paths, picker, pipeline, proxies, render
 from . import edit as edits
@@ -66,19 +66,6 @@ class Job(QThread):
             self.failed.emit(str(e) or e.__class__.__name__)
         else:
             self.done.emit(result)
-
-
-def parse_length(text: str) -> float | None:
-    text = text.strip().lower().replace("minutes", "").replace("minute", "").replace("min", "").strip()
-    try:
-        if ":" in text:
-            m, s = text.split(":", 1)
-            v = int(m or 0) * 60 + float(s or 0)
-        else:
-            v = float(text.replace(",", ".")) * 60
-    except ValueError:
-        return None
-    return v if 10 <= v <= 3600 else None
 
 
 def heading(text: str) -> QLabel:
@@ -550,12 +537,14 @@ class MainWindow(QMainWindow):
         self.len_song = QRadioButton("Match the song")
         row = QHBoxLayout()
         row.addWidget(self.len_target)
-        self.target_box = QComboBox()
-        self.target_box.setEditable(True)
-        self.target_box.addItems(["1:00", "1:30", "2:00", "3:00", "5:00"])
-        self.target_box.setCurrentText(self.settings.value("target", "2:00"))
-        self.target_box.setToolTip("Minutes and seconds, for example 2:30")
-        self.target_box.currentTextChanged.connect(lambda _: self._length_changed())
+        # Any length to the second: click the minutes or the seconds and type, or use the arrows.
+        self.target_box = QTimeEdit()
+        self.target_box.setDisplayFormat("m:ss")
+        self.target_box.setMinimumTime(QTime(0, 0, 10))
+        self.target_box.setMaximumTime(QTime(0, 59, 59))
+        self.target_box.setTime(QTime(0, 0).addSecs(int(self.settings.value("target_seconds", 120))))
+        self.target_box.setToolTip("Minutes and seconds: click either and type, or use the arrows")
+        self.target_box.timeChanged.connect(lambda _: self._target_edited())
         row.addWidget(self.target_box)
         row.addStretch(1)
         for i, b in enumerate((self.len_picks, self.len_target, self.len_song)):
@@ -746,9 +735,7 @@ class MainWindow(QMainWindow):
             return
         e.transition = self._transition()
         e.length_mode = self._length_mode()
-        t = parse_length(self.target_box.currentText())
-        if t:
-            e.target = t
+        e.target = self._target_seconds()
         e.music_length = self.song.duration if self.song else None
         e.music_end = "cut" if self.end_cut.isChecked() else "fade"
         e.hdr_only = self._picks_hdr() and self.settings.value("colour", "hdr") == "hdr"
@@ -798,9 +785,10 @@ class MainWindow(QMainWindow):
         if e.shortfall:
             text += (f"<br><span style='color:#e0a35f'>There is not enough good footage for "
                      f"{mmss(e.wanted_length())}; the video will be {mmss(total)}.</span>")
-        if self.len_target.isChecked() and parse_length(self.target_box.currentText()) is None:
-            text += "<br><span style='color:#e0a35f'>Type the length as minutes:seconds, e.g. 2:30.</span>"
         self.length_info.setText(text)
+
+        # Each choice shows its length before it is chosen.
+        self.len_picks.setText(f"All the good moments ({mmss(edits.picks_length(e))})")
 
         # Music lines
         self.len_song.setEnabled(self.song is not None)
@@ -827,10 +815,18 @@ class MainWindow(QMainWindow):
         self.order_box.setCurrentIndex(self.order_box.findData(key))
         self.order_box.blockSignals(False)
 
+    def _target_seconds(self) -> int:
+        return QTime(0, 0).secsTo(self.target_box.time())
+
+    def _target_edited(self):
+        self.settings.setValue("target_seconds", self._target_seconds())
+        if not self.len_target.isChecked():
+            self.len_target.setChecked(True)      # typing a length means "use this length"
+        else:
+            self._length_changed()
+
     def _length_changed(self):
         self.settings.setValue("length_mode", self._length_mode())
-        if parse_length(self.target_box.currentText()):
-            self.settings.setValue("target", self.target_box.currentText())
         self.refit()
 
     def _music_end_changed(self):

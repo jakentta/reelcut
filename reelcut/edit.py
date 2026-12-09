@@ -116,6 +116,20 @@ class Edit:
         return None
 
 
+def picks_length(edit: Edit) -> float:
+    """How long the video would be with "all the good moments", without changing the edit:
+    every pick, each as long as it was picked, plus shots ticked by hand, minus shots unticked."""
+    lengths = []
+    for s in edit.shots:
+        if s.user is False:
+            continue
+        if s.user is None and (s.kind != "pick" or (edit.hdr_only and s.clip.colour != "hlg")):
+            continue
+        lengths.append(s.length if s.locked else s.pick_end - s.pick_start)
+    T = edit.transition if len(lengths) > 1 else 0.0
+    return sum(lengths) - T * max(0, len(lengths) - 1)
+
+
 def from_analysis(a, style: str = "balanced", transition: float = 1.0) -> Edit:
     """All shots Reelcut could use: the picks, their repeats, and further good stretches."""
     shots: list[EditShot] = []

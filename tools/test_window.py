@@ -19,7 +19,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtCore import QEventLoop, QMimeData, QPointF, Qt, QUrl  # noqa: E402
+from PySide6.QtCore import QEventLoop, QMimeData, QPointF, Qt, QTime, QUrl  # noqa: E402
 from PySide6.QtGui import QDropEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
@@ -109,8 +109,14 @@ def main() -> int:
     wait(lambda: True, "")
     check(len(e.active()) == sum(1 for s in e.shots if s.kind == "pick"),
           f"all good moments: {len(e.active())} shots, {e.total():.1f} s")
-    w.target_box.setCurrentText("2:00")
-    w.len_target.setChecked(True)
+    picks_total = e.total()
+    w.target_box.setTime(QTime(0, 1, 47))
+    wait(lambda: True, "")
+    check(w.len_target.isChecked() and abs(e.total() - 107) < 0.06,
+          f"typing 1:47 chooses that length -> {e.total():.2f} s")
+    check(w.len_picks.text().endswith(f"({rapp.mmss(picks_total)})"),
+          f"'{w.len_picks.text()}' shows its length before it is chosen")
+    w.target_box.setTime(QTime(0, 2, 0))
     wait(lambda: True, "")
     check(abs(e.total() - 120) < 0.06, f"set length 2:00 -> {e.total():.2f} s")
     w._load_song(args.music, switch_to_song=True)
@@ -181,8 +187,7 @@ def main() -> int:
     shot("5-balanced-again")
 
     # A short real video: 0:20, 1080p HDR
-    w.target_box.setCurrentText("0:20")
-    w.len_target.setChecked(True)
+    w.target_box.setTime(QTime(0, 0, 20))
     w.size_box.setCurrentIndex(1)
     wait(lambda: True, "")
     t = time.time()
@@ -198,7 +203,7 @@ def main() -> int:
     check("width=1920" in probe and "arib-std-b67" in probe and "Main 10" in probe, "1080p HDR (HLG, 10-bit)")
     # Leave the remembered settings as a person would expect them.
     w.size_box.setCurrentIndex(0)
-    w.target_box.setCurrentText("2:00")
+    w.target_box.setTime(QTime(0, 2, 0))
     w.len_song.setChecked(True)
     w.close()
     print("All window checks passed")

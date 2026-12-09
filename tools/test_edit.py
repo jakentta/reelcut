@@ -119,6 +119,26 @@ def test_hdr_only_fills_with_hdr_footage():
     assert normal.enabled and abs(e.total() - 80) < 0.01
 
 
+def test_picks_length_is_known_before_choosing_it():
+    e = make()
+    e.shots[0].user = False                   # one pick unticked by hand
+    e.shots[1].user = True                    # one extra stretch ticked by hand
+    e.length_mode, e.target = "target", 150
+    edit.fit(e)
+    expected = edit.picks_length(e)           # worked out while another length is chosen
+    e.length_mode = "picks"
+    edit.fit(e)
+    assert abs(e.total() - expected) < 1e-6, (e.total(), expected)
+
+
+def test_any_length_to_the_second():
+    for target in (47, 61, 107, 133):
+        e = make()
+        e.length_mode, e.target = "target", target
+        edit.fit(e)
+        assert abs(e.total() - target) < 0.06, (target, e.total())
+
+
 def test_build_up_puts_the_best_shot_last():
     e = make()
     e.order = "buildup"
