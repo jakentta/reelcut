@@ -1,4 +1,4 @@
-"""The Reelcut window: choose a folder, let the AI find the best moments, check and change the
+"""The Reelcut window: drop in clips, let the AI find the best moments, check and change the
 edit, watch a Preview, and make the 4K video.
 
     python -m reelcut
@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
 
 from . import ai, media, music, paths, picker, pipeline, proxies, render
 from . import edit as edits
-from .widgets import ACCENT, ClipBar, Player, ShotStrip, Timeline, mmss, short_name
+from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, mmss, short_name
 
 log = logging.getLogger("reelcut")
 
@@ -151,13 +151,14 @@ class MainWindow(QMainWindow):
         j = self.jobs.get(name)
         return j is not None and j.isRunning() and not j.cancelled()
 
-    # ------------------------------------------------------------------ page 1: choose a folder
+    # ------------------------------------------------------------------ page 1: choose the clips
     def _start_page(self) -> QWidget:
         page = QWidget()
         outer = QVBoxLayout(page)
         outer.addStretch(1)
         box = QWidget()
-        box.setMaximumWidth(760)
+        box.setMinimumWidth(900)
+        box.setMaximumWidth(1100)
         lay = QVBoxLayout(box)
         title = QLabel("Reelcut")
         title.setStyleSheet(f"font-size:40px; font-weight:bold; color:{ACCENT.name()};")
@@ -166,41 +167,179 @@ class MainWindow(QMainWindow):
                      "Your clips are only read, never changed.")
         sub.setStyleSheet("font-size:15px; color:#c8c8c8;")
         lay.addWidget(sub)
-        lay.addSpacing(18)
-        lay.addWidget(heading("Folder of clips"))
+        lay.addSpacing(14)
+        lay.addWidget(heading("Clips"))
+        self.clip_list = ClipList()
+        self.clip_list.setMinimumHeight(300)
+        self.clip_list.removed.connect(self._remove_clips)
+        lay.addWidget(self.clip_list, 1)
         row = QHBoxLayout()
-        self.folder_edit = QLineEdit(self.settings.value("folder", ""))
-        self.folder_edit.setPlaceholderText("Choose the folder with the clips from one trip or one day")
-        choose = QPushButton("Choose folder…")
-        choose.clicked.connect(self._choose_folder)
-        row.addWidget(self.folder_edit, 1)
-        row.addWidget(choose)
-        lay.addLayout(row)
-        self.subfolders = QCheckBox("Include the folders inside it")
+        add_files = QPushButton("Add clips…")
+        add_files.clicked.connect(self._choose_clips)
+        add_folder = QPushButton("Add a folder…")
+        add_folder.clicked.connect(self._choose_folder)
+        remove = QPushButton("Remove")
+        remove.setToolTip("Take the selected clips off the list (the files are not touched)")
+        remove.clicked.connect(lambda: self._remove_clips(self.clip_list.selected_paths()))
+        clear = QPushButton("Clear")
+        clear.clicked.connect(lambda: self._remove_clips(list(self.clips)))
+        for w in (add_files, add_folder, remove, clear):
+            row.addWidget(w)
+        self.subfolders = QCheckBox("Folders: include the folders inside")
         self.subfolders.setChecked(self.settings.value("subfolders", False, type=bool))
-        lay.addWidget(self.subfolders)
+        self.subfolders.toggled.connect(lambda on: self.settings.setValue("subfolders", on))
+        row.addWidget(self.subfolders)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.clip_summary = QLabel("")
+        self.clip_summary.setWordWrap(True)
+        self.clip_summary.setStyleSheet("color:#c8c8c8;")
+        lay.addWidget(self.clip_summary)
         lay.addSpacing(8)
         lay.addWidget(heading("What do you find interesting?"))
         self.interests = QPlainTextEdit(self.settings.value("interests", pipeline.DEFAULT_INTERESTS))
-        self.interests.setFixedHeight(70)
+        self.interests.setFixedHeight(64)
         self.interests.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.interests.textChanged.connect(lambda: self._seen_timer.start())
         lay.addWidget(self.interests)
         hint = QLabel("Plain words. The AI looks for these. Changing them makes the AI look at the clips again.")
         hint.setStyleSheet("color:#9aa0a8;")
         lay.addWidget(hint)
-        lay.addSpacing(16)
+        lay.addSpacing(12)
         go = QPushButton("Find the best moments")
         go.setObjectName("primary")
         go.clicked.connect(self.start_analysis)
         lay.addWidget(go, 0, Qt.AlignmentFlag.AlignLeft)
-        outer.addWidget(box, 0, Qt.AlignmentFlag.AlignHCenter)
-        outer.addStretch(2)
+        outer.addWidget(box, 8, Qt.AlignmentFlag.AlignHCenter)
+        outer.addStretch(1)
+
+        self.clips: dict[str, media.Clip] = {}
+        self.seen: dict[str, bool] = {}
+        self.skipped_notes: list[str] = []
+        self._adding = 0
+        self._seen_timer = QTimer(self, singleShot=True, interval=800)
+        self._seen_timer.timeout.connect(self._check_seen)
+        self.setAcceptDrops(True)
+        saved = [Path(x) for x in (self.settings.value("clips", []) or []) if x]
+        if saved:
+            QTimer.singleShot(0, lambda: self._add_paths([x for x in saved if x.exists()], quiet=True))
+        self._show_clips()
         return page
 
+    def _choose_clips(self):
+        start = self.settings.value("last_dir", "")
+        exts = " ".join(f"*{e}" for e in sorted(media.VIDEO_EXTENSIONS))
+        files, _ = QFileDialog.getOpenFileNames(self, "Choose clips", start, f"Video clips ({exts})")
+        if files:
+            self.settings.setValue("last_dir", str(Path(files[0]).parent))
+            self._add_paths([Path(f) for f in files])
+
     def _choose_folder(self):
-        d = QFileDialog.getExistingDirectory(self, "Choose the folder of clips", self.folder_edit.text())
+        d = QFileDialog.getExistingDirectory(self, "Choose a folder of clips", self.settings.value("last_dir", ""))
         if d:
-            self.folder_edit.setText(str(Path(d)))
+            self.settings.setValue("last_dir", d)
+            self._add_paths([Path(d)])
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls() and any(u.isLocalFile() for u in e.mimeData().urls()):
+            e.acceptProposedAction()
+            self.clip_list.set_highlight(True)
+
+    def dragLeaveEvent(self, e):
+        self.clip_list.set_highlight(False)
+
+    def dropEvent(self, e):
+        self.clip_list.set_highlight(False)
+        found = [Path(u.toLocalFile()) for u in e.mimeData().urls() if u.isLocalFile()]
+        if not found:
+            return
+        e.acceptProposedAction()
+        if self.pages.currentIndex() == 2 and not self.is_busy("render"):
+            self._back()                       # new clips: back to the list, to look at them
+        if self.pages.currentIndex() == 0:
+            self._add_paths(found)
+
+    def _add_paths(self, found: list[Path], quiet=False):
+        """Adds dropped or chosen clips, and the clips in dropped or chosen folders."""
+        subfolders = self.subfolders.isChecked()
+        interests = self._interests()
+        self._adding += 1
+        self._show_clips()
+
+        def work(job):
+            clips, notes = [], []
+            for p in found:
+                if p.is_dir():
+                    c, skipped = media.find_clips(p, subfolders)
+                    clips += c
+                    notes += skipped
+                elif p.suffix.lower() in media.VIDEO_EXTENSIONS:
+                    try:
+                        clips.append(media.probe(p))
+                    except Exception as ex:   # not a video Reelcut can read
+                        notes.append(f"{p.name}: {ex}")
+                else:
+                    notes.append(f"{p.name}: not a video clip")
+            seen = {str(c.path): pipeline.done_before(c, interests) for c in clips}
+            return clips, notes, seen
+
+        def done(result):
+            clips, notes, seen = result
+            self._adding -= 1
+            for c in clips:
+                self.clips[str(c.path)] = c
+            self.seen.update(seen)
+            self.skipped_notes = notes if not quiet else []
+            self._save_clips()
+            self._show_clips()
+
+        def failed(msg):
+            self._adding -= 1
+            self._show_clips()
+            if msg:
+                self.problem(msg)
+        self.run_job(f"adding-{time.time()}", work, done=done, failed=failed)
+
+    def _remove_clips(self, paths: list[str]):
+        for p in paths:
+            self.clips.pop(p, None)
+        self._save_clips()
+        self._show_clips()
+
+    def _save_clips(self):
+        self.settings.setValue("clips", list(self.clips))
+
+    def _interests(self) -> str:
+        return self.interests.toPlainText().strip() or pipeline.DEFAULT_INTERESTS
+
+    def _check_seen(self):
+        clips, interests = list(self.clips.values()), self._interests()
+
+        def done(seen):
+            self.seen.update(seen)
+            self._show_clips()
+        self.run_job("seen", lambda job: {str(c.path): pipeline.done_before(c, interests) for c in clips}, done=done)
+
+    def _show_clips(self):
+        clips = sorted(self.clips.values(), key=lambda c: (c.recorded, c.name))
+        self.clip_list.set_clips(clips, self.seen)
+        if self._adding:
+            text = "Reading the clips…"
+        elif not clips:
+            text = ""
+        else:
+            total = sum(c.duration for c in clips)
+            new = [c for c in clips if not self.seen.get(str(c.path))]
+            text = f"<b>{len(clips)} clips</b>, {total / 60:.0f} minutes of footage."
+            if len(new) < len(clips):
+                text += f" The AI has seen {len(clips) - len(new)} of them before and won't look at those again."
+            if new:
+                text += (f" For {'the other' if len(new) < len(clips) else 'these'} {len(new)} it needs about "
+                         f"{pipeline.minutes(sum(c.duration for c in new))} on this graphics card.")
+        if self.skipped_notes:
+            text += (f"<br><span style='color:#e0a35f'>Not added: "
+                     f"{'; '.join(self.skipped_notes[:4])}{' …' if len(self.skipped_notes) > 4 else ''}</span>")
+        self.clip_summary.setText(text)
 
     # ------------------------------------------------------------------ page 2: working
     def _work_page(self) -> QWidget:
@@ -241,16 +380,16 @@ class MainWindow(QMainWindow):
         return page
 
     def start_analysis(self):
-        folder = Path(self.folder_edit.text().strip().strip('"'))
-        if not folder.is_dir():
-            QMessageBox.information(self, "Reelcut", "Please choose a folder of clips first.")
+        if self._adding:
             return
-        interests = self.interests.toPlainText().strip() or pipeline.DEFAULT_INTERESTS
-        self.settings.setValue("folder", str(folder))
-        self.settings.setValue("subfolders", self.subfolders.isChecked())
+        clips = sorted(self.clips.values(), key=lambda c: (c.recorded, c.name))
+        if not clips:
+            QMessageBox.information(self, "Reelcut", "Drop some clips or a folder of clips into the window first, "
+                                                      "or use Add clips… or Add a folder….")
+            return
+        interests = self._interests()
         self.settings.setValue("interests", interests)
-        s = pipeline.Settings(interests=interests, style=self.settings.value("style", "balanced"),
-                              subfolders=self.subfolders.isChecked())
+        s = pipeline.Settings(interests=interests, style=self.settings.value("style", "balanced"))
         self.work_title.setText("Reading the clips…")
         self.work_detail.setText("")
         self.work_proxies.setText("")
@@ -260,17 +399,16 @@ class MainWindow(QMainWindow):
         self._t0 = time.time()
 
         def work(job):
-            a = pipeline.analyse_folder(folder, s, say=lambda t: job.progress.emit(("say", t)),
-                                        progress=lambda *p: job.progress.emit(("progress",) + p),
-                                        cancel=job.cancelled, server=self.server)
+            a = pipeline.analyse_clips(clips, s, say=lambda t: job.progress.emit(("say", t)),
+                                       progress=lambda *p: job.progress.emit(("progress",) + p),
+                                       cancel=job.cancelled, server=self.server)
             self.server.stop()      # frees the graphics card; it starts again by itself if needed
             return a
         self.run_job("analysis", work, self._analysis_progress, self._analysis_done, self._analysis_failed)
-        self.start_proxies(folder, s.subfolders)
+        self.start_proxies(clips)
 
-    def start_proxies(self, folder: Path, subfolders: bool):
+    def start_proxies(self, clips: list[media.Clip]):
         def work(job):
-            clips, _ = media.find_clips(folder, subfolders)
             for i, c in enumerate(clips):
                 if job.cancelled():
                     raise media.Cancelled
@@ -329,9 +467,9 @@ class MainWindow(QMainWindow):
         self._new_edit()
         self.player.release()
         self.pages.setCurrentIndex(2)
-        name = a.folder.name
-        self.folder_label.setText(f"<b>{name}</b>  ·  {len(a.clips)} clips  ·  "
-                                  f"{sum(c.duration for c in a.clips) / 60:.0f} minutes of footage")
+        self.folder_label.setText(f"<b>{len(a.clips)} clips</b>  ·  "
+                                  f"{sum(c.duration for c in a.clips) / 60:.0f} minutes of footage  ·  "
+                                  f"the video is saved in {a.folder / 'Output'}")
         self._show_status()
 
     def _show_status(self):
@@ -346,7 +484,7 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(10, 6, 10, 6)
 
         top = QHBoxLayout()
-        back = QPushButton("← Other folder")
+        back = QPushButton("← Change the clips")
         back.clicked.connect(self._back)
         top.addWidget(back)
         self.folder_label = QLabel("")

@@ -13,7 +13,9 @@ the AI model has been downloaded it works without the internet.
 
 ## What it will do
 
-1. You choose a folder of clips (DJI drones, GoPro, DJI Osmo Action and similar).
+1. You drop the clips you want into the window, or a whole folder of them (DJI drones, GoPro,
+   DJI Osmo Action and similar). Only those clips are looked at, and a clip the AI has seen
+   before is never looked at again.
 2. You describe, in plain words, what you find interesting.
 3. Reelcut takes a still every second or so, and the AI scores each one against your
    description. Sharpness, exposure and camera movement are checked too.
@@ -41,6 +43,8 @@ It can also save a cut list that Adobe Premiere Pro opens as a ready-made timeli
 
 - Your clips, stills and videos never leave your computer.
 - The only internet connection is the one-time download of the AI model.
+- The AI model, the stills, the AI's answers and the small preview copies are kept in a
+  `.reelcut` folder in your user folder (`%USERPROFILE%\.reelcut`).
 
 ## Source code and licence
 
@@ -65,7 +69,8 @@ the program.
 ## How it chooses the AI model
 
 Reelcut uses the larger Qwen3-VL 8B model when it fits completely in the graphics card's memory,
-and otherwise the 4B model, which fits in 8 GB with room to spare. Running part of a model on the
+and otherwise the 4B model, which fits in 8 GB with room to spare. A card with less than 10 GB
+goes straight to the 4B model, so the 8B one is never downloaded just to find out it doesn't fit. Running part of a model on the
 main processor instead would make the analysis many times slower. On an RTX 3060 Ti (8 GB) the 4B
 model looks at three stills in about 3 seconds, so 25 minutes of footage takes about 25 minutes.
 
@@ -97,7 +102,7 @@ line. The AI model (3.3 GB) is downloaded the first time.
 
 Options: `--style calm|balanced|upbeat|quick` (shot length), `--target 120` (seconds),
 `--every 1` (seconds between the stills the AI sees), `--only NAME` (some clips only).
-Stills, checks and AI answers are cached in `%LOCALAPPDATA%\Reelcut\cache`, so a second run
+Stills, checks and AI answers are cached in `%USERPROFILE%\.reelcut\cache`, so a second run
 with a different style or length takes seconds.
 
 Start the window (or double-click `Start Reelcut.cmd`):
@@ -106,7 +111,7 @@ Start the window (or double-click `Start Reelcut.cmd`):
 .venv\Scripts\pythonw.exe -m reelcut
 ```
 
-The window does everything below: choose a folder, let the AI find the moments, change the edit
+The window does everything below: drop in clips or folders, let the AI find the moments, change the edit
 (tick, untick, drag, trim, style, length, music), watch the Preview, make the video. While the
 AI works it also makes small 960x540 preview copies of the clips (cached), so the Preview of the
 whole edit is ready in seconds and every change updates it by itself.

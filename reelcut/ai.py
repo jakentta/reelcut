@@ -233,11 +233,30 @@ class ModelChoice:
     note: str = ""
 
 
+# Graphics card memory each model needs to run entirely on the card (the 8B one fits only 88% in
+# 8 GB), so a card that is clearly too small never downloads it just to find that out.
+MIN_GPU_GB = {"qwen3-vl:8b-instruct": 10.0, "qwen3-vl:4b-instruct": 0.0}
+
+
+def gpu_memory_gb() -> float | None:
+    try:
+        out = subprocess.run(["nvidia-smi", "--query-gpu=memory.total", "--format=csv,noheader,nounits"],
+                             capture_output=True, text=True, creationflags=NO_WINDOW, timeout=10)
+        return int(out.stdout.split()[0]) / 1024
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
 def choose_model(server: OllamaServer, sample_images: list[bytes], say=print,
                  download_progress=None) -> ModelChoice:
     """The 8B model if it runs entirely on the graphics card, otherwise the 4B one."""
     have = server.installed()
-    for i, model in enumerate(MODELS):
+    gb = gpu_memory_gb()
+    models = [m for m in MODELS if gb is None or gb >= MIN_GPU_GB[m]] or MODELS[-1:]
+    if models[0] != MODELS[0]:
+        say(f"The graphics card has {gb:.0f} GB of memory, so Reelcut uses the {models[0]} model, "
+            f"which fits in it completely.")
+    for i, model in enumerate(models):
         if model not in have:
             say(f"Downloading the AI model ({MODEL_SIZES_GB[model]:.1f} GB, one time only)...")
             server.download(model, download_progress)
@@ -247,10 +266,10 @@ def choose_model(server: OllamaServer, sample_images: list[bytes], say=print,
         share = server.gpu_share(model) or 0.0
         if share >= 0.999:
             return ModelChoice(model, share)
-        if i + 1 < len(MODELS):
+        if i + 1 < len(models):
             say(f"The {model} model does not fit completely in the graphics card's memory "
                 f"({share:.0%} fits; the rest would run slowly on the processor). "
-                f"Switching to the smaller {MODELS[i + 1]} model, which fits.")
+                f"Switching to the smaller {models[i + 1]} model, which fits.")
             server.unload(model)
         else:
             return ModelChoice(model, share, note=f"Only {share:.0%} of the AI model fits in the graphics "

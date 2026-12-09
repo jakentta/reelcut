@@ -19,7 +19,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtCore import QEventLoop  # noqa: E402
+from PySide6.QtCore import QEventLoop, QMimeData, QPointF, Qt, QUrl  # noqa: E402
+from PySide6.QtGui import QDropEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
 from reelcut import app as rapp  # noqa: E402
@@ -66,9 +67,37 @@ def main() -> int:
         if not cond:
             raise AssertionError(text)
 
-    # Start page
-    w.folder_edit.setText(str(args.folder))
+    def drop(paths):
+        md = QMimeData()
+        md.setUrls([QUrl.fromLocalFile(str(x)) for x in paths])
+        w.dropEvent(QDropEvent(QPointF(50, 50), Qt.DropAction.CopyAction, md, Qt.MouseButton.LeftButton,
+                               Qt.KeyboardModifier.NoModifier))
+
+    # Start page: drop the folder on the window
+    wait(lambda: not w._adding, "remembered clips")
+    w._remove_clips(list(w.clips))
+    shot("0-empty")
+    all_clips, _ = media.find_clips(args.folder)
+    drop([args.folder])
+    wait(lambda: not w._adding, "adding clips")
+    check(len(w.clips) == len(all_clips), f"dropping the folder adds its {len(all_clips)} clips")
+    check(all(w.seen.get(str(c.path)) for c in all_clips), "all of them shown as seen by the AI before")
     shot("1-start")
+
+    # Only some of the clips: only those are looked at
+    keep = [str(c.path) for c in all_clips[:3]]
+    w._remove_clips([x for x in list(w.clips) if x not in keep])
+    w.start_analysis()
+    wait(lambda: w.pages.currentIndex() != 1, "analysis of 3 clips")
+    check(w.analysis is not None and len(w.analysis.clips) == 3, "with 3 clips on the list, only those 3 are used")
+    w._back()
+    drop([all_clips[5].path, all_clips[6].path])
+    wait(lambda: not w._adding, "adding 2 clips")
+    check(len(w.clips) == 5, "dropping two more clips adds them to the list")
+    drop([args.folder])
+    wait(lambda: not w._adding, "adding the folder again")
+    check(len(w.clips) == len(all_clips), "dropping the folder again adds the rest, no doubles")
+
     t = time.time()
     w.start_analysis()
     wait(lambda: w.pages.currentIndex() != 1, "analysis")

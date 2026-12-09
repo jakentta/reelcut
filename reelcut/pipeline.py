@@ -7,6 +7,7 @@ interesting, it takes seconds.
 from __future__ import annotations
 
 import dataclasses
+import functools
 import json
 import subprocess
 import time
@@ -65,6 +66,7 @@ def _remember_model(gpu: str, model: str) -> None:
     _model_file().write_text(json.dumps({"gpu": gpu, "model": model}))
 
 
+@functools.lru_cache(maxsize=1)
 def gpu_name() -> str:
     try:
         out = subprocess.run(["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
@@ -119,18 +121,46 @@ def console_progress():
 
 def analyse_folder(folder: Path, s: Settings, say=print, progress=None, cancel=None,
                    server: ai.OllamaServer | None = None) -> Analysis:
-    """`say(text)` gets plain-English messages; `progress(stage, done, total, seconds_left)` is
-    called while work is going on; `cancel()` returning True stops it (raises media.Cancelled)."""
-    def check_cancel():
-        if cancel and cancel():
-            raise media.Cancelled
-
+    """Every clip in a folder (see analyse_clips)."""
     say(f"Reading the clips in {folder} ...")
     clips, skipped = media.find_clips(folder, s.subfolders)
     if s.only:
         clips = [c for c in clips if s.only in c.name]
     if not clips:
         raise ValueError("No video clips were found in this folder.")
+    return analyse_clips(clips, s, folder, say, progress, cancel, server, skipped)
+
+
+def output_folder(clips: list[media.Clip]) -> Path:
+    """Where the video goes: the clips' folder (the first clip's, if they come from several)."""
+    return clips[0].path.parent
+
+
+def done_before(clip: media.Clip, interests: str, every: float = 1.0, group: int = 3) -> bool:
+    """True when the AI has already looked at this clip for these interests (it won't again)."""
+    model = _remembered_model(gpu_name())
+    if not model:
+        return False
+    sc = ai.Scorer(ai.OllamaServer(), model, interests, every, group)
+    return sc._cache_file(clip).exists() and (paths.cache_dir() / clip.key / "stills" / "index.json").exists()
+
+
+def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = None, say=print, progress=None,
+                  cancel=None, server: ai.OllamaServer | None = None, skipped: list[str] | None = None) -> Analysis:
+    """The whole analysis of the given clips. Only what is not cached is done: a clip the AI has
+    looked at before (for the same interests) is not looked at again.
+
+    `say(text)` gets plain-English messages; `progress(stage, done, total, seconds_left)` is
+    called while work is going on; `cancel()` returning True stops it (raises media.Cancelled)."""
+    def check_cancel():
+        if cancel and cancel():
+            raise media.Cancelled
+
+    if not clips:
+        raise ValueError("There are no clips to look at.")
+    clips = sorted(clips, key=lambda c: (c.recorded, c.name))
+    folder = folder or output_folder(clips)
+    skipped = skipped or []
 
     # 1. Stills (fast, graphics card)
     all_stills: dict[str, stills.Stills] = {}
@@ -164,6 +194,13 @@ def analyse_folder(folder: Path, s: Settings, say=print, progress=None, cancel=N
     if remembered and all_cached(remembered):
         # Done before with the model that suits this graphics card: no need to start the AI.
         choice = ai.ModelChoice(remembered, 1.0, note="(answers from the last run)")
+    elif remembered:
+        # The model was chosen for this graphics card before: use it again, no need to test.
+        server.start()
+        if remembered not in server.installed():
+            say("Downloading the AI model (one time only)...")
+            server.download(remembered, (lambda d, t: progress("download", d, t, None)) if progress else None)
+        choice = ai.ModelChoice(remembered, 1.0)
     elif s.model == "auto":
         server.start()
         sample = [p.read_bytes() for p in all_stills[clips[0].key].files[:s.group]]

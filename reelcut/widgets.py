@@ -9,9 +9,9 @@ from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Sig
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QVideoWidget
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem,
-                               QSlider, QStackedWidget, QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget,
+                               QListWidgetItem, QSlider, QStackedWidget, QStyle, QStyledItemDelegate, QToolButton,
+                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import music
 from .edit import EditShot
@@ -45,6 +45,88 @@ def thumb(path: Path, w: int, h: int) -> QPixmap:
         _pixmaps[key] = pm.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
                                   Qt.TransformationMode.SmoothTransformation) if not pm.isNull() else pm
     return _pixmaps[key]
+
+
+# --- the clips to look at -------------------------------------------------------------------------
+def picture_text(clip) -> str:
+    w, h = clip.width, clip.height
+    size = "4K" if (w, h) == (3840, 2160) else "2.7K" if w == 2688 else f"{h}p" if w * 9 == h * 16 else f"{w}×{h}"
+    hdr = {"hlg": "  ·  HDR (HLG)", "pq": "  ·  HDR (PQ)"}.get(clip.colour, "")
+    return f"{size} {clip.fps:.0f} fps{hdr}"
+
+
+class ClipList(QTreeWidget):
+    """The clips Reelcut will look at. Empty, it invites you to drop clips or folders on it."""
+    removed = Signal(list)          # paths (str) taken off the list with the Delete key
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.highlight = False
+        self.setColumnCount(5)
+        self.setHeaderLabels(["Clip", "Filmed", "Length", "Picture", "AI"])
+        self.setRootIsDecorated(False)
+        self.setUniformRowHeights(True)
+        self.setAlternatingRowColors(True)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.header().setStretchLastSection(False)
+        self.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        for i in range(1, 5):
+            self.header().setSectionResizeMode(i, QHeaderView.ResizeMode.ResizeToContents)
+
+    def set_clips(self, clips, seen: dict[str, bool]):
+        self.clear()
+        for c in clips:
+            done = seen.get(str(c.path))
+            it = QTreeWidgetItem([c.name, c.recorded.strftime("%d %b %Y  %H:%M"), mmss(c.duration),
+                                  picture_text(c), "seen before" if done else "new"])
+            it.setToolTip(0, str(c.path))
+            it.setData(0, Qt.ItemDataRole.UserRole, str(c.path))
+            it.setForeground(4, QColor("#7fb77e") if done else DIM)
+            for col in (1, 2):
+                it.setTextAlignment(col, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            self.addTopLevelItem(it)
+        self.viewport().update()
+
+    def selected_paths(self) -> list[str]:
+        return [it.data(0, Qt.ItemDataRole.UserRole) for it in self.selectedItems()]
+
+    def set_highlight(self, on: bool):
+        self.highlight = on
+        self.viewport().update()
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key.Key_Delete, Qt.Key.Key_Backspace) and self.selectedItems():
+            self.removed.emit(self.selected_paths())
+            return
+        super().keyPressEvent(e)
+
+    def paintEvent(self, e):
+        super().paintEvent(e)
+        if self.topLevelItemCount() and not self.highlight:
+            return
+        p = QPainter(self.viewport())
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        r = QRectF(self.viewport().rect()).adjusted(12, 12, -12, -12)
+        if self.topLevelItemCount():
+            p.setPen(QPen(ACCENT, 2, Qt.PenStyle.DashLine))
+            p.setBrush(QColor(242, 193, 46, 25))
+            p.drawRoundedRect(r, 10, 10)
+            return
+        p.setPen(QPen(ACCENT if self.highlight else QColor("#4a4d52"), 2, Qt.PenStyle.DashLine))
+        p.setBrush(QColor(242, 193, 46, 25) if self.highlight else Qt.BrushStyle.NoBrush)
+        p.drawRoundedRect(r, 10, 10)
+        f = p.font()
+        f.setPointSizeF(f.pointSizeF() * 1.6)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor("#e6e6e6"))
+        p.drawText(r.adjusted(0, -30, 0, -30), Qt.AlignmentFlag.AlignCenter, "Drop clips or folders here")
+        f.setPointSizeF(f.pointSizeF() / 1.6)
+        f.setBold(False)
+        p.setFont(f)
+        p.setPen(DIM)
+        p.drawText(r.adjusted(0, 30, 0, 30), Qt.AlignmentFlag.AlignCenter,
+                   "Only the clips you put here are looked at. Or use Add clips… or Add a folder… below.")
 
 
 # --- the shot strip -----------------------------------------------------------------------------

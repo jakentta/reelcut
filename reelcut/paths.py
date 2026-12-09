@@ -22,11 +22,54 @@ def runtime_dir() -> Path:
     return program_dir() / "runtime"
 
 
+_moved_old = False
+
+
 def data_dir() -> Path:
-    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-    d = Path(base) / APP_NAME
+    """Reelcut's own folder for the AI model, caches, settings and logs: ".reelcut" in the user's
+    folder, like Ollama's ".ollama". Not in AppData: Windows gives programs that are started from
+    inside a packaged app their own private copy of AppData, so the same Reelcut would see a
+    different AI model and caches depending on how it was started. REELCUT_HOME overrides it."""
+    global _moved_old
+    d = Path(os.environ.get("REELCUT_HOME") or Path.home() / ".reelcut")
     d.mkdir(parents=True, exist_ok=True)
+    if not _moved_old:
+        _moved_old = True
+        _move_old_data(d)
     return d
+
+
+def _another_reelcut_running() -> bool:
+    import socket
+    try:
+        with socket.create_connection(("127.0.0.1", OLLAMA_PORT), timeout=0.3):
+            return True
+    except OSError:
+        return False
+
+
+def _move_old_data(new: Path) -> None:
+    """Earlier versions kept everything in %LOCALAPPDATA%\\Reelcut: move it here, once. Files that
+    are here already are kept and the old copies dropped. Not while another Reelcut is open."""
+    base = os.environ.get("LOCALAPPDATA")
+    old = Path(base) / APP_NAME if base else None
+    if old is None or not old.is_dir() or old.resolve() == new.resolve() or _another_reelcut_running():
+        return
+    for root, _dirs, files in os.walk(old):
+        for name in files:
+            src = Path(root) / name
+            dst = new / src.relative_to(old)
+            if dst.exists():
+                continue
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.replace(src, dst)
+            except OSError:
+                try:
+                    shutil.copy2(src, dst)
+                except OSError:
+                    pass
+    shutil.rmtree(old, ignore_errors=True)
 
 
 def _sub(name: str) -> Path:
