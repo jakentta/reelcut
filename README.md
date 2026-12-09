@@ -1,0 +1,55 @@
+# Reelcut
+
+Makes a **highlight video** from a folder of drone and action-camera clips. An AI that runs on
+your own PC looks at the footage, understands what is in it, and keeps only the interesting
+parts: the moments you describe in your own words, such as "lone trees in the canola" or "the
+reveal over the treeline". Take-offs, landings, spins, hovering and empty stretches are left out.
+
+Everything happens on your own computer. Nothing is uploaded, there are no accounts, and once
+the AI model has been downloaded it works without the internet.
+
+> **Reelcut is being built.** There is no download yet. This page will have one when the first
+> version is ready.
+
+## What it will do
+
+1. You choose a folder of clips (DJI drones, GoPro, DJI Osmo Action and similar).
+2. You describe, in plain words, what you find interesting.
+3. Reelcut takes a still every second or so, and the AI scores each one against your
+   description. Sharpness, exposure and camera movement are checked too.
+4. It picks the best moment from each clip, leaves out repeats, and fits them to your music:
+   every cut lands on a beat, and the best shot lands on the song's big moment.
+5. You check the picks, watch a quick low-resolution preview of the whole video, and only then
+   make the final 4K video. Your original clips are never changed or moved.
+
+It can also save a cut list that Adobe Premiere Pro opens as a ready-made timeline.
+
+## What it needs
+
+- Windows 11 (64-bit)
+- An NVIDIA graphics card with 8 GB or more of video memory (for example an RTX 3060 Ti)
+- About 10 GB of free disk space for the AI model and the program
+
+## Privacy
+
+- Your clips, stills and videos never leave your computer.
+- The only internet connection is the one-time download of the AI model.
+
+## Source code and licence
+
+Reelcut is open source under the [MIT licence](LICENSE): you may use, change and share it, also
+in your own programs, as long as the licence text stays with it. Reelcut is written with the help
+of the AI assistant Claude, directed by its owner.
+
+Parts that will come with the program, and their licences:
+
+| Part | What it does | Licence |
+|---|---|---|
+| [Ollama](https://github.com/ollama/ollama) | Runs the AI model on the graphics card | MIT |
+| [Qwen3-VL](https://github.com/QwenLM/Qwen3-VL) | The AI model that looks at the footage (downloaded on first run, not included in the download) | Apache 2.0 |
+| [FFmpeg](https://ffmpeg.org) | Reads and writes video, using the graphics card | LGPL 2.1 or later (the "lgpl" build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds)) |
+| NVIDIA CUDA runtime libraries | Come with Ollama, let it use the graphics card | NVIDIA CUDA licence (may be shared with programs) |
+| [Python](https://www.python.org), [NumPy](https://numpy.org), [OpenCV](https://opencv.org), [Pillow](https://python-pillow.org) | The program itself, image checks | PSF, BSD, Apache 2.0, MIT-CMU |
+
+These licences all allow Reelcut to include them. The full licence texts will be included with
+the program.

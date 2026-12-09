@@ -1,0 +1,49 @@
+# Python environment and caches
+.venv/
+__pycache__/
+*.pyc
+
+# Build output
+build/
+dist/
+*.spec
+
+# Downloaded helper programs (Ollama, ffmpeg) and AI model files: fetched, never uploaded
+runtime/
+models/
+*.gguf
+*.safetensors
+*.zip
+*.7z
+
+# Cached stills, low-resolution preview copies and analysis results
+cache/
+.reelcut/
+
+# Test footage, music and finished videos
+footage/
+Output/
+*.mp4
+*.mov
+*.mkv
+*.lrf
+*.mp3
+*.wav
+*.m4a
+*.flac
+
+# Results of the proof-of-picks test runs (contact sheets, reports)
+picks/
+
+# Logs and local data
+*.log
+
+# Never commit signing keys or secrets
+*.pem
+*.key
+.env
+
+# Private notes and words for the privacy check (kept on this PC only)
+reelcut-brief.md
+CLAUDE.md
+privacy-words.txt
