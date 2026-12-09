@@ -127,7 +127,8 @@ Options: `--resolution 4k|1080p`, `--codec hevc|h264`, `--transition 1` (seconds
 `--colour auto|hdr|normal` (auto = HDR when every shot is HLG), plus the same options as
 `proof_of_picks.py`.
 
-Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`.
+Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
+`tools\test_paths.py`.
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell

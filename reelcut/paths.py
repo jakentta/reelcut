@@ -59,7 +59,7 @@ def _move_old_data(new: Path) -> None:
         for name in files:
             src = Path(root) / name
             dst = new / src.relative_to(old)
-            if dst.exists():
+            if dst.exists() or "-partial" in name:   # half-finished model downloads are dropped
                 continue
             dst.parent.mkdir(parents=True, exist_ok=True)
             try:
