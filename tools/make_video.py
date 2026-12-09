@@ -26,6 +26,8 @@ def main() -> int:
     ap.add_argument("--transition", type=float, default=1.0, help="dissolve length in seconds (0 = hard cuts)")
     ap.add_argument("--resolution", choices=["4k", "1080p"], default="4k")
     ap.add_argument("--codec", choices=["hevc", "h264"], default="hevc")
+    ap.add_argument("--colour", choices=["auto", "hdr", "normal"], default="auto",
+                    help="auto = HDR (HLG) when every shot is HLG footage, otherwise normal colour")
     ap.add_argument("--shots", type=int, default=0, help="only the first N shots (for a quick test)")
     ap.add_argument("--out", type=Path, help="where to save the video (default: Output folder next to the clips)")
     args = ap.parse_args()
@@ -39,11 +41,14 @@ def main() -> int:
     if args.shots:
         shots = shots[:args.shots]
     w, h = (3840, 2160) if args.resolution == "4k" else (1920, 1080)
-    opts = render.RenderOptions(width=w, height=h, transition=args.transition, music=args.music, codec=args.codec)
+    hdr = args.colour == "hdr" or (args.colour == "auto" and render.can_be_hdr(shots))
+    opts = render.RenderOptions(width=w, height=h, transition=args.transition, music=args.music, codec=args.codec,
+                                hdr=hdr)
     out = args.out or render.output_path(args.folder)
     length = render.video_length(shots, opts)
 
-    print(f"\n\nMaking a {args.resolution} video of {len(shots)} shots, {sheet.mmss(length)} long:")
+    colour = "HDR (HLG, 10-bit H.265)" if hdr else "normal colour"
+    print(f"\n\nMaking a {args.resolution} {colour} video of {len(shots)} shots, {sheet.mmss(length)} long:")
     for i, s in enumerate(shots, 1):
         print(f"  {i:2}. {s.clip.name}  {sheet.mmss(s.start)} - {sheet.mmss(s.end)}")
     t0 = time.time()
@@ -58,7 +63,8 @@ def main() -> int:
     print(f"\nDone in {pipeline.minutes(spent)} ({length / spent:.2f}x real time). {size:,.0f} MB")
     print(f"Saved: {out}")
     probe = subprocess.run([str(paths.ffmpeg_tool("ffprobe")), "-v", "error", "-show_entries",
-                            "stream=codec_name,width,height,r_frame_rate,pix_fmt,color_transfer:format=duration,bit_rate",
+                            "stream=codec_name,profile,width,height,r_frame_rate,pix_fmt,color_transfer,"
+                            "color_primaries:format=duration,bit_rate",
                             "-of", "compact=p=0", str(out)], capture_output=True, text=True,
                            creationflags=media.NO_WINDOW)
     print(probe.stdout.strip())

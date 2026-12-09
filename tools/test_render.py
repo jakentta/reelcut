@@ -67,6 +67,34 @@ def test_music_is_cut_and_faded():
     assert cmd[cmd.index("song.mp3") - 3:cmd.index("song.mp3")] == ["-stream_loop", "-1", "-i"]
 
 
+def test_all_hlg_stays_hdr_for_youtube():
+    shots = [render.Shot(clip("a.MP4"), 0, 10), render.Shot(clip("b.MP4", w=1920, h=1080), 20, 30)]
+    assert render.can_be_hdr(shots)
+    cmd, _ = render.build_command(shots, Path("out.mp4"), render.RenderOptions(hdr=True, codec="h264"))
+    g = graph(cmd)
+    assert "zscale" not in g and "yuv420p," not in g          # never converted to normal colour
+    assert "setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv" in g
+    assert g.split(";")[-1].rstrip("[vout]").endswith("format=p010le")
+    # HDR is always 10-bit H.265, even if H.264 was chosen, labelled as HLG / BT.2020.
+    assert cmd[cmd.index("-c:v") + 1] == "hevc_nvenc" and cmd[cmd.index("-profile:v") + 1] == "main10"
+    for flag, value in (("-color_primaries", "bt2020"), ("-color_trc", "arib-std-b67"),
+                        ("-colorspace", "bt2020nc"), ("-color_range", "tv")):
+        assert cmd[cmd.index(flag) + 1] == value, flag
+
+
+def test_mixed_footage_is_normal_colour():
+    shots = [render.Shot(clip("hlg.MP4"), 0, 10), render.Shot(clip("sdr.MP4", transfer="bt709", depth=8), 0, 5)]
+    assert not render.can_be_hdr(shots)
+    try:
+        render.build_command(shots, Path("out.mp4"), render.RenderOptions(hdr=True))
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("expected a ValueError")
+    cmd, _ = render.build_command(shots, Path("out.mp4"), render.RenderOptions())
+    assert cmd[cmd.index("-color_trc") + 1] == "bt709" and cmd[cmd.index("-profile:v") + 1] == "main"
+
+
 def test_shot_shorter_than_dissolve_is_refused():
     try:
         render.build_command([render.Shot(clip(), 0, 5), render.Shot(clip(), 0, 0.8)], Path("o.mp4"),

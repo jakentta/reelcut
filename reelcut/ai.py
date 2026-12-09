@@ -312,6 +312,7 @@ class Scorer:
         if key in cache:
             return Verdict(**cache[key])
         t = time.time()
+        self.server.start()   # does nothing when it is already running
         r = self.server.chat(self.model, [self._image(f) for f in files],
                              self.text(where_text(start, end, clip.duration)))
         try:
@@ -345,6 +346,7 @@ class Scorer:
         f = base / f"same-{hashlib.sha1((self.model + SAME_QUESTION).encode()).hexdigest()[:12]}.json"
         cache = json.loads(f.read_text()) if f.exists() else {}
         if pair not in cache:
+            self.server.start()
             r = self.server.chat(self.model, [a.read_bytes(), b.read_bytes()], SAME_QUESTION,
                                  schema=SAME_SCHEMA, system=None)
             try:

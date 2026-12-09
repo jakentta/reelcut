@@ -8,6 +8,13 @@ One ffmpeg run does it all, so the footage is compressed only once:
   - the music is laid underneath, faded in and out, and cut to the video's length,
   - the result is compressed on the graphics card (NVENC).
 The original clips are only read, never changed; the video goes to a new file.
+
+When every shot comes from HLG (HDR) footage the video can stay HDR: 10-bit H.265 in HLG with
+BT.2020 colours, labelled in the file the way YouTube needs to recognise it as HDR. Otherwise all
+footage is converted to normal colour (BT.709).
+
+The Preview is made the same way from the small preview copies (see proxies.py), at 960x540,
+so it shows exactly the edit the 4K video will have, in a fraction of the time.
 """
 from __future__ import annotations
 
@@ -19,7 +26,7 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
-from . import paths
+from . import paths, proxies
 from .media import NO_WINDOW, Cancelled, Clip
 
 
@@ -43,9 +50,25 @@ class RenderOptions:
     fade_in: float = 1.0
     fade_out: float = 2.0
     music: Path | None = None
-    music_fade_out: float = 3.0
+    music_fade_in: float = 0.5
+    music_fade_out: float = 3.0      # 0 = the song plays to its own end (the video matches it)
     codec: str = "hevc"              # "hevc" (H.265) or "h264"
     quality: int = 19                # lower = better and bigger (NVENC constant quality)
+    preview: bool = False            # made from the small preview copies
+    hdr: bool = False                # keep HLG HDR (every shot must be HLG); always H.265 10-bit
+
+
+def can_be_hdr(shots: list[Shot]) -> bool:
+    """True when every shot is HLG footage, so the video can stay HDR."""
+    return bool(shots) and all(s.clip.colour == "hlg" for s in shots)
+
+
+HDR_TAGS = "color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv"
+
+
+def preview_options(**kw) -> RenderOptions:
+    return RenderOptions(width=proxies.WIDTH, height=proxies.HEIGHT, fps=Fraction(30000, 1001),
+                         codec="h264", quality=27, preview=True, **kw)
 
 
 def output_path(folder: Path, name: str = "Reelcut") -> Path:
@@ -75,18 +98,31 @@ def video_length(shots: list[Shot], opts: RenderOptions) -> float:
     return sum(s.length for s in shots) - opts.transition * max(0, len(shots) - 1)
 
 
+def _source(s: Shot, opts: RenderOptions) -> Path:
+    return proxies.proxy_path(s.clip) if opts.preview else s.clip.path
+
+
 def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction) -> str:
     W, H = opts.width, opts.height
     c = s.clip
+    size = proxies._size(c) if opts.preview else (c.width, c.height)
     chain = []
-    if c.colour == "hlg":
+    if opts.hdr:
+        if c.colour != "hlg":
+            raise ValueError(f"{c.name} is not HLG footage, so the video cannot be HDR.")
+        # Stays HLG. 10-bit 4:4:4 is what the dissolve works in at 10 bits, so convert once here.
+        chain.append("format=yuv444p10le")
+    elif opts.preview:
+        pass   # the preview copies are already in normal colour
+    elif c.colour == "hlg":
         chain.append("zscale=tin=arib-std-b67:pin=bt2020:min=bt2020nc:t=bt709:p=bt709:m=bt709:r=tv"
                      ":dither=error_diffusion")
     elif c.colour == "pq":
         chain.append("zscale=tin=smpte2084:pin=bt2020:min=bt2020nc:t=linear:npl=203,format=gbrpf32le,"
                      "zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv:dither=error_diffusion")
-    chain.append("format=yuv420p")
-    if (c.width, c.height) != (W, H):
+    if not opts.hdr:
+        chain.append("format=yuv420p")
+    if size != (W, H):
         # Fill the frame (a clip of another shape is cropped in the middle).
         chain.append(f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}")
     chain += [f"fps={fps.numerator}/{fps.denominator}", "setsar=1", "settb=AVTB", "setpts=PTS-STARTPTS"]
@@ -96,6 +132,8 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction) -> str:
 def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[list[str], float]:
     if not shots:
         raise ValueError("There are no shots to put in the video.")
+    if opts.hdr and opts.preview:
+        raise ValueError("The preview is always in normal colour.")
     T = opts.transition if len(shots) > 1 else 0.0
     if T and min(s.length for s in shots) <= T:
         raise ValueError("A shot is shorter than the dissolve between shots.")
@@ -105,7 +143,9 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
     cmd = [str(paths.ffmpeg_tool("ffmpeg")), "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1",
            "-nostats", "-loglevel", "error"]
     for s in shots:
-        cmd += ["-hwaccel", "cuda", "-ss", f"{s.start:.3f}", "-t", f"{s.length:.3f}", "-i", str(s.clip.path)]
+        if not opts.preview:
+            cmd += ["-hwaccel", "cuda"]
+        cmd += ["-ss", f"{s.start:.3f}", "-t", f"{s.length:.3f}", "-i", str(_source(s, opts))]
     music_index = None
     if opts.music:
         music_index = len(shots)
@@ -127,23 +167,38 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
         fades.append(f"fade=t=in:st=0:d={opts.fade_in:.3f}")
     if opts.fade_out:
         fades.append(f"fade=t=out:st={length - opts.fade_out:.3f}:d={opts.fade_out:.3f}")
-    parts.append(f"[{last}]{','.join(fades + ['format=yuv420p'])}[vout]")
+    final = [f"setparams={HDR_TAGS}", "format=p010le"] if opts.hdr else ["format=yuv420p"]
+    parts.append(f"[{last}]{','.join(fades + final)}[vout]")
     if music_index is not None:
-        fo = min(opts.music_fade_out, length / 3)
-        parts.append(f"[{music_index}:a]atrim=0:{length:.3f},asetpts=PTS-STARTPTS,"
-                     f"afade=t=in:st=0:d=0.5,afade=t=out:st={length - fo:.3f}:d={fo:.3f}[aout]")
+        chain = [f"atrim=0:{length:.3f}", "asetpts=PTS-STARTPTS"]
+        if opts.music_fade_in:
+            chain.append(f"afade=t=in:st=0:d={opts.music_fade_in:.3f}")
+        if opts.music_fade_out:
+            fo = min(opts.music_fade_out, length / 3)
+            chain.append(f"afade=t=out:st={length - fo:.3f}:d={fo:.3f}")
+        parts.append(f"[{music_index}:a]{','.join(chain)}[aout]")
 
     cmd += ["-filter_complex", ";".join(parts), "-map", "[vout]"]
     if music_index is not None:
-        cmd += ["-map", "[aout]", "-c:a", "aac", "-b:a", "256k"]
-    if opts.codec == "h264":
+        cmd += ["-map", "[aout]", "-c:a", "aac", "-b:a", "128k" if opts.preview else "256k"]
+    if opts.hdr:
+        # H.264 cannot be 10-bit on the graphics card, so HDR is always H.265 (YouTube takes it).
+        cmd += ["-c:v", "hevc_nvenc", "-profile:v", "main10", "-tag:v", "hvc1"]
+    elif opts.codec == "h264":
         cmd += ["-c:v", "h264_nvenc", "-profile:v", "high"]
     else:
         cmd += ["-c:v", "hevc_nvenc", "-profile:v", "main", "-tag:v", "hvc1"]
-    cmd += ["-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", str(opts.quality), "-b:v", "0",
-            "-spatial-aq", "1", "-temporal-aq", "1",
-            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
-            "-r", f"{fps.numerator}/{fps.denominator}", "-t", f"{length:.3f}", "-movflags", "+faststart",
+    if opts.preview:
+        # Fast, with a keyframe every half second so the player can jump anywhere at once.
+        cmd += ["-preset", "p1", "-rc", "vbr", "-cq", str(opts.quality), "-b:v", "0", "-g", "15", "-bf", "0"]
+    else:
+        cmd += ["-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", str(opts.quality), "-b:v", "0",
+                "-spatial-aq", "1", "-temporal-aq", "1"]
+    if opts.hdr:
+        cmd += ["-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc"]
+    else:
+        cmd += ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
+    cmd += ["-color_range", "tv", "-r", f"{fps.numerator}/{fps.denominator}", "-t", f"{length:.3f}", "-movflags", "+faststart",
             str(out)]
     return cmd, length
 

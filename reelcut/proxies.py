@@ -1,0 +1,100 @@
+"""Small low-resolution copies of every clip, only for previewing (brief section 6.7).
+
+Made on the graphics card while the AI looks at the footage, cached, and used for the hover
+previews of the picks and for the Preview of the whole edit. The final video always comes from
+the original clips. The copies are 960x540 at 30 frames per second, already in normal colour,
+with a keyframe every half second so the player can jump anywhere instantly.
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+import threading
+from collections import defaultdict
+from pathlib import Path
+
+from . import paths
+from .media import NO_WINDOW, Cancelled, Clip
+from .stills import colour_filter
+
+WIDTH, HEIGHT = 960, 540
+FPS = "30000/1001"
+VERSION = 1
+
+
+def proxy_path(clip: Clip) -> Path:
+    return paths.cache_dir() / clip.key / f"preview-v{VERSION}.mp4"
+
+
+def ready(clip: Clip) -> bool:
+    return proxy_path(clip).exists()
+
+
+def _size(clip: Clip) -> tuple[int, int]:
+    if clip.width * HEIGHT >= clip.height * WIDTH:          # wider than 16:9 (or exactly)
+        return WIDTH, max(2, round(WIDTH * clip.height / clip.width / 2) * 2)
+    return max(2, round(HEIGHT * clip.width / clip.height / 2) * 2), HEIGHT
+
+
+def _command(clip: Clip, out: Path, gpu: bool) -> list[str]:
+    w, h = _size(clip)
+    sw = "p010le" if clip.bit_depth > 8 else "nv12"
+    chain = [f"fps={FPS}"]
+    if gpu:
+        chain += [f"scale_cuda={w}:{h}", "hwdownload", f"format={sw}"]
+    else:
+        chain.append(f"scale={w}:{h}:flags=bicubic")
+    if colour_filter(clip):
+        chain.append(colour_filter(clip))
+    chain.append("format=yuv420p")
+    cmd = [str(paths.ffmpeg_tool("ffmpeg")), "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
+           "-progress", "pipe:1", "-nostats"]
+    if gpu:
+        cmd += ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"]
+    cmd += ["-i", str(clip.path), "-map", "0:v:0", "-map", "0:a:0?", "-vf", ",".join(chain),
+            "-c:v", "h264_nvenc" if gpu else "libopenh264", "-b:v", "2500k",
+            "-g", "15", "-bf", "0", "-c:a", "aac", "-b:a", "96k", "-ac", "2",
+            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+            "-movflags", "+faststart", str(out)]
+    if gpu:
+        i = cmd.index("-b:v")
+        cmd[i:i] = ["-preset", "p1", "-rc", "vbr"]
+    return cmd
+
+
+_TIME = re.compile(r"out_time_us=(\d+)")
+_locks: dict[str, threading.Lock] = defaultdict(threading.Lock)
+
+
+def make(clip: Clip, progress=None, cancel=None) -> Path:
+    """The preview copy of one clip, from the cache when it was made before."""
+    out = proxy_path(clip)
+    if out.exists():
+        return out
+    with _locks[clip.key]:   # the preview may ask for a copy the background job is making
+        if out.exists():
+            return out
+        return _make(clip, out, progress, cancel)
+
+
+def _make(clip: Clip, out: Path, progress, cancel) -> Path:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(".part.mp4")
+    for gpu in (True, False):
+        proc = subprocess.Popen(_command(clip, tmp, gpu), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                text=True, creationflags=NO_WINDOW)
+        for line in proc.stdout:
+            m = _TIME.match(line.strip())
+            if m and progress:
+                progress(min(1.0, int(m.group(1)) / 1e6 / max(clip.duration, 0.1)))
+            if cancel and cancel():
+                proc.kill()
+                proc.wait()
+                tmp.unlink(missing_ok=True)
+                raise Cancelled
+        proc.wait()
+        if proc.returncode == 0 and tmp.exists():
+            tmp.replace(out)
+            return out
+        tmp.unlink(missing_ok=True)
+    raise RuntimeError(f"Could not make the preview copy of {clip.name}.")

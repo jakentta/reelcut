@@ -22,6 +22,13 @@ the AI model has been downloaded it works without the internet.
 5. You check the picks, watch a quick low-resolution preview of the whole video, and only then
    make the final 4K video. Your original clips are never changed or moved.
 
+You choose how long the video is: all the good moments, a set length (for example 2 minutes),
+or exactly as long as your song. Shots are added, dropped, lengthened or shortened to fit, and
+when the song is longer than the video it fades out or stops at the end, as you prefer.
+
+When every shot is HLG (HDR) footage, the video stays HDR: 10-bit H.265 in HLG, labelled so
+that YouTube recognises it as HDR. Otherwise everything is converted to normal colour.
+
 It can also save a cut list that Adobe Premiere Pro opens as a ready-made timeline.
 
 ## What it needs
@@ -50,6 +57,7 @@ Parts that will come with the program, and their licences:
 | [FFmpeg](https://ffmpeg.org) | Reads and writes video, using the graphics card | LGPL 2.1 or later (the "lgpl" build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds)) |
 | NVIDIA CUDA runtime libraries | Come with Ollama, let it use the graphics card | NVIDIA CUDA licence (may be shared with programs) |
 | [Python](https://www.python.org), [NumPy](https://numpy.org), [OpenCV](https://opencv.org), [Pillow](https://python-pillow.org) | The program itself, image checks | PSF, BSD, Apache 2.0, MIT-CMU |
+| [Qt for Python (PySide6)](https://www.qt.io/qt-for-python) | The window and the video player | LGPL 3 |
 
 These licences all allow Reelcut to include them. The full licence texts will be included with
 the program.
@@ -92,7 +100,18 @@ Options: `--style calm|balanced|upbeat|quick` (shot length), `--target 120` (sec
 Stills, checks and AI answers are cached in `%LOCALAPPDATA%\Reelcut\cache`, so a second run
 with a different style or length takes seconds.
 
-Make the video from the picks: cut from the original clips, joined with dissolves, with music,
+Start the window (or double-click `Start Reelcut.cmd`):
+
+```powershell
+.venv\Scripts\pythonw.exe -m reelcut
+```
+
+The window does everything below: choose a folder, let the AI find the moments, change the edit
+(tick, untick, drag, trim, style, length, music), watch the Preview, make the video. While the
+AI works it also makes small 960x540 preview copies of the clips (cached), so the Preview of the
+whole edit is ready in seconds and every change updates it by itself.
+
+Without the window, make the video from the picks: cut from the original clips, joined with dissolves, with music,
 fading in and out. It goes to a new `Output` folder next to the clips; the clips are never changed.
 
 ```powershell
@@ -100,6 +119,12 @@ fading in and out. It goes to a new `Output` folder next to the clips; the clips
 ```
 
 Options: `--resolution 4k|1080p`, `--codec hevc|h264`, `--transition 1` (seconds, 0 = cuts),
-plus the same options as `proof_of_picks.py`. HLG footage is converted to normal colour.
+`--colour auto|hdr|normal` (auto = HDR when every shot is HLG), plus the same options as
+`proof_of_picks.py`.
 
-Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`.
+Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`.
+The window test drives the window unseen on a real folder and saves pictures of it:
+
+```powershell
+.venv\Scripts\python.exe tools\test_window.py "D:\Videos\Flight" --music "D:\Music\song.mp3" --out pictures
+```

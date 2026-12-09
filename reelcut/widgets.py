@@ -1,0 +1,678 @@
+"""The parts of the window that Qt does not have ready-made: the shot strip, the timeline with the
+song's waveform, the bar for nudging a shot's start and end, and the video player."""
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtMultimediaWidgets import QVideoWidget
+from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QLabel, QListView, QListWidget, QListWidgetItem,
+                               QSlider, QStackedWidget, QStyle, QStyledItemDelegate, QToolButton, QVBoxLayout,
+                               QWidget)
+
+from . import music
+from .edit import EditShot
+
+ACCENT = QColor("#f2c12e")        # canola yellow
+DIM = QColor("#8a8f98")
+PANEL = QColor("#26282c")
+PANEL_2 = QColor("#30333a")
+
+
+def mmss(t: float, tenths: bool = False) -> str:
+    t = max(0.0, t)
+    if tenths:
+        return f"{int(t // 60)}:{t % 60:04.1f}"
+    t = round(t)
+    return f"{int(t // 60)}:{int(t % 60):02d}"
+
+
+def short_name(clip) -> str:
+    m = re.search(r"_(\d{4})(?:_|$)", clip.path.stem)
+    return m.group(1) if m else clip.path.stem[:14]
+
+
+_pixmaps: dict[Path, QPixmap] = {}
+
+
+def thumb(path: Path, w: int, h: int) -> QPixmap:
+    key = (path, w, h)
+    if key not in _pixmaps:
+        pm = QPixmap(str(path))
+        _pixmaps[key] = pm.scaled(w, h, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                                  Qt.TransformationMode.SmoothTransformation) if not pm.isNull() else pm
+    return _pixmaps[key]
+
+
+# --- the shot strip -----------------------------------------------------------------------------
+THUMB_W, THUMB_H = 192, 108
+TILE_W, TILE_H = THUMB_W + 16, THUMB_H + 92
+
+
+class ShotDelegate(QStyledItemDelegate):
+    toggled = Signal(object)
+
+    def __init__(self, strip: "ShotStrip"):
+        super().__init__(strip)
+        self.strip = strip
+
+    def sizeHint(self, option, index):
+        return QSize(TILE_W, TILE_H)
+
+    @staticmethod
+    def check_rect(r) -> QRectF:
+        return QRectF(r.x() + 14, r.y() + 14, 24, 24)
+
+    def paint(self, p: QPainter, option, index):
+        shot: EditShot = index.data(Qt.ItemDataRole.UserRole)
+        if shot is None:
+            return
+        r = option.rect.adjusted(3, 3, -3, -3)
+        p.save()
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        selected = bool(option.state & QStyle.StateFlag.State_Selected)
+        hover = bool(option.state & QStyle.StateFlag.State_MouseOver)
+        p.setPen(QPen(ACCENT, 2) if selected else Qt.PenStyle.NoPen)
+        p.setBrush(PANEL_2 if (hover or selected) else PANEL)
+        p.drawRoundedRect(QRectF(r), 8, 8)
+
+        tr = QRectF(r.x() + 5, r.y() + 5, THUMB_W, THUMB_H)
+        path = QPainterPath()
+        path.addRoundedRect(tr, 6, 6)
+        p.setClipPath(path)
+        p.setOpacity(1.0 if shot.enabled else 0.35)
+        pm = thumb(shot.still, THUMB_W, THUMB_H)
+        if not pm.isNull():
+            p.drawPixmap(tr.toRect(), pm, QRectF((pm.width() - THUMB_W) / 2, (pm.height() - THUMB_H) / 2,
+                                                  THUMB_W, THUMB_H).toRect())
+        p.setClipping(False)
+        p.setOpacity(1.0)
+
+        # Tick box
+        cr = self.check_rect(r)
+        p.setPen(QPen(QColor("#111"), 1.5))
+        p.setBrush(ACCENT if shot.enabled else QColor(20, 20, 20, 170))
+        p.drawRoundedRect(cr, 5, 5)
+        if shot.enabled:
+            p.setPen(QPen(QColor("#111"), 2.6, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+            p.drawPolyline([QPointF(cr.x() + 6, cr.y() + 12.5), QPointF(cr.x() + 10.5, cr.y() + 17),
+                            QPointF(cr.x() + 18.5, cr.y() + 7.5)])
+
+        # Shot number in the video
+        number = self.strip.numbers.get(id(shot))
+        if number:
+            nr = QRectF(tr.right() - 34, tr.y() + 8, 28, 22)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 170))
+            p.drawRoundedRect(nr, 11, 11)
+            p.setPen(QColor("white"))
+            f = p.font()
+            f.setBold(True)
+            p.setFont(f)
+            p.drawText(nr, Qt.AlignmentFlag.AlignCenter, str(number))
+        # Length, bottom right of the picture
+        lr = QRectF(tr.right() - 52, tr.bottom() - 24, 46, 19)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 170))
+        p.drawRoundedRect(lr, 5, 5)
+        p.setPen(QColor("white"))
+        f = QFont(option.font)
+        f.setPointSizeF(f.pointSizeF() * 0.9)
+        p.setFont(f)
+        p.drawText(lr, Qt.AlignmentFlag.AlignCenter, f"{shot.length:.1f} s")
+
+        # Text under the picture
+        x, y, w = r.x() + 8, tr.bottom() + 6, r.width() - 16
+        f = QFont(option.font)
+        f.setBold(True)
+        p.setFont(f)
+        p.setPen(QColor("white") if shot.enabled else DIM)
+        line1 = f"{short_name(shot.clip)}  ·  {mmss(shot.start)}"
+        p.drawText(QRectF(x, y, w, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, line1)
+        p.setPen(ACCENT if shot.enabled else DIM)
+        p.drawText(QRectF(x, y, w, 18), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                   f"{shot.score:.1f}")
+        f.setBold(False)
+        p.setFont(f)
+        fm = QFontMetrics(f)
+        p.setPen(QColor("#d6d6d6") if shot.enabled else DIM)
+        lines = _wrap(shot.description or "(no description)", fm, w, 2)
+        for i, line in enumerate(lines):
+            p.drawText(QRectF(x, y + 20 + i * (fm.height()), w, fm.height()),
+                       Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, line)
+        tag = self.strip.tag(shot)
+        if tag:
+            f2 = QFont(f)
+            f2.setPointSizeF(f.pointSizeF() * 0.85)
+            f2.setItalic(True)
+            p.setFont(f2)
+            p.setPen(DIM)
+            p.drawText(QRectF(x, r.bottom() - 20, w, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                       QFontMetrics(f2).elidedText(tag, Qt.TextElideMode.ElideRight, int(w)))
+        p.restore()
+
+    def editorEvent(self, event, model, option, index):
+        if (event.type() == QEvent.Type.MouseButtonRelease
+                and self.check_rect(option.rect.adjusted(3, 3, -3, -3)).adjusted(-4, -4, 4, 4)
+                .contains(event.position())):
+            self.toggled.emit(index.data(Qt.ItemDataRole.UserRole))
+            return True
+        if (event.type() == QEvent.Type.MouseButtonPress
+                and self.check_rect(option.rect.adjusted(3, 3, -3, -3)).adjusted(-4, -4, 4, 4)
+                .contains(event.position())):
+            return True
+        return super().editorEvent(event, model, option, index)
+
+
+def _wrap(text: str, fm: QFontMetrics, width: float, max_lines: int) -> list[str]:
+    words, lines, cur = text.split(), [], ""
+    for wd in words:
+        trial = f"{cur} {wd}".strip()
+        if fm.horizontalAdvance(trial) <= width or not cur:
+            cur = trial
+        else:
+            lines.append(cur)
+            cur = wd
+            if len(lines) == max_lines:
+                break
+    if len(lines) < max_lines and cur:
+        lines.append(cur)
+    elif len(lines) == max_lines:
+        rest = " ".join(words[len(" ".join(lines).split()):])
+        if rest:
+            lines[-1] = fm.elidedText(lines[-1] + " " + rest, Qt.TextElideMode.ElideRight, int(width))
+    return lines
+
+
+class ShotStrip(QListWidget):
+    """The shots as a row of pictures: tick or untick them, drag them into another order,
+    hover over one to play it, click one to select it."""
+    toggled = Signal(object)        # EditShot
+    reordered = Signal(list)        # EditShots in their new order
+    hovered = Signal(object)        # EditShot, after the mouse rests on it a moment
+    chosen = Signal(object)         # EditShot clicked
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.numbers: dict[int, int] = {}
+        self.tags: dict[int, str] = {}
+        self.setViewMode(QListView.ViewMode.ListMode)
+        self.setFlow(QListView.Flow.LeftToRight)
+        self.setWrapping(False)
+        self.setUniformItemSizes(True)
+        self.setSpacing(2)
+        self.setHorizontalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.setDefaultDropAction(Qt.DropAction.MoveAction)
+        self.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.setMouseTracking(True)
+        self.setFixedHeight(TILE_H + 26)
+        self.delegate = ShotDelegate(self)
+        self.delegate.toggled.connect(self.toggled)
+        self.setItemDelegate(self.delegate)
+        self._hover_timer = QTimer(self, singleShot=True, interval=350)
+        self._hover_timer.timeout.connect(self._hover_fire)
+        self._hover_item = None
+        self.entered.connect(self._entered)
+        self.itemClicked.connect(lambda it: self.chosen.emit(it.data(Qt.ItemDataRole.UserRole)))
+
+    def tag(self, shot) -> str:
+        return self.tags.get(id(shot), "")
+
+    def set_shots(self, shots: list[EditShot], numbers: dict[int, int], tags: dict[int, str], selected=None):
+        self.numbers, self.tags = numbers, tags
+        bar = self.horizontalScrollBar().value()
+        self.blockSignals(True)
+        self.clear()
+        for s in shots:
+            it = QListWidgetItem()
+            it.setData(Qt.ItemDataRole.UserRole, s)
+            it.setSizeHint(QSize(TILE_W, TILE_H))
+            it.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsDragEnabled)
+            self.addItem(it)
+            if s is selected:
+                it.setSelected(True)
+        self.blockSignals(False)
+        self.horizontalScrollBar().setValue(bar)
+
+    def shots(self) -> list[EditShot]:
+        return [self.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.count())]
+
+    def select(self, shot):
+        for i in range(self.count()):
+            it = self.item(i)
+            if it.data(Qt.ItemDataRole.UserRole) is shot:
+                self.setCurrentItem(it)
+                self.scrollToItem(it)
+                return
+
+    def dropEvent(self, event):
+        super().dropEvent(event)
+        self.reordered.emit(self.shots())
+
+    def wheelEvent(self, e):
+        d = e.angleDelta()
+        if abs(d.y()) > abs(d.x()):
+            bar = self.horizontalScrollBar()
+            bar.setValue(bar.value() - d.y())
+            e.accept()
+        else:
+            super().wheelEvent(e)
+
+    def _entered(self, index):
+        self._hover_item = index.data(Qt.ItemDataRole.UserRole)
+        self._hover_timer.start()
+
+    def leaveEvent(self, e):
+        self._hover_timer.stop()
+        self._hover_item = None
+        super().leaveEvent(e)
+
+    def _hover_fire(self):
+        if self._hover_item is not None:
+            self.hovered.emit(self._hover_item)
+
+
+# --- the timeline: shots and the song's waveform --------------------------------------------------
+class Timeline(QWidget):
+    """The whole video from start to end: where each shot sits, with the song's waveform under it."""
+    seek = Signal(float)
+    picked = Signal(object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.spans: list[tuple[float, float, int, EditShot]] = []
+        self.total = 0.0
+        self.song: music.Song | None = None
+        self.song_end = "fade"
+        self.playhead: float | None = None
+        self.selected = None
+        self.setMinimumHeight(86)
+        self.setMouseTracking(True)
+
+    def set_edit(self, spans, total, song, song_end):
+        self.spans, self.total, self.song, self.song_end = spans, total, song, song_end
+        self.update()
+
+    def set_playhead(self, t):
+        self.playhead = t
+        self.update()
+
+    def axis(self) -> float:
+        a = self.total
+        if self.song and self.song.duration > a:
+            a = self.song.duration
+        return max(a, 1.0)
+
+    def _x(self, t: float) -> float:
+        return 10 + (self.width() - 20) * t / self.axis()
+
+    def _t(self, x: float) -> float:
+        return (x - 10) / max(1, self.width() - 20) * self.axis()
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        W, H = self.width(), self.height()
+        p.fillRect(self.rect(), QColor("#1d1f22"))
+        lane = QRectF(0, 18, W, 26)
+        wave = QRectF(0, 48, W, H - 52)
+        # Time marks
+        f = p.font()
+        f.setPointSizeF(f.pointSizeF() * 0.85)
+        p.setFont(f)
+        step = next(s for s in (5, 10, 15, 30, 60, 120, 300) if self.axis() / s <= 12)
+        t = 0.0
+        while t <= self.axis() + 0.01:
+            x = self._x(t)
+            p.setPen(QColor("#3a3d44"))
+            p.drawLine(QPointF(x, 14), QPointF(x, H))
+            p.setPen(DIM)
+            p.drawText(QRectF(x + 3, 0, 60, 14), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, mmss(t))
+            t += step
+        # Shots
+        for i, (a, b, n, shot) in enumerate(self.spans):
+            rr = QRectF(self._x(a), lane.y(), self._x(b) - self._x(a), lane.height())
+            colour = QColor("#4b6fa8") if i % 2 == 0 else QColor("#3d5a88")
+            if shot is self.selected:
+                colour = ACCENT.darker(115)
+            p.setPen(QPen(QColor("#15171a"), 1))
+            p.setBrush(colour)
+            p.drawRoundedRect(rr, 3, 3)
+            p.setPen(QColor("#111") if shot is self.selected else QColor("white"))
+            if rr.width() > 14:
+                p.drawText(rr, Qt.AlignmentFlag.AlignCenter, str(n))
+        # The video's end
+        if self.total:
+            x = self._x(self.total)
+            p.fillRect(QRectF(x, wave.y(), W - x, wave.height()), QColor(0, 0, 0, 0))
+        # The song's waveform
+        if self.song is not None and len(self.song.peaks):
+            peaks, dur = self.song.peaks, self.song.duration
+            mid = wave.center().y()
+            half = wave.height() / 2 - 2
+            x0, x1 = int(self._x(0)), int(self._x(self.axis()))
+            for x in range(x0, x1, 2):
+                t = self._t(x)
+                in_video = t <= self.total
+                if t >= dur:
+                    if not in_video:
+                        break
+                    t = t % dur          # the song starts again
+                v = float(peaks[min(len(peaks) - 1, int(t / music.STEP))])
+                if in_video and self.song_end == "fade" and self.total - self._t(x) < 3 and self.song.duration > self.total:
+                    v *= max(0.0, (self.total - self._t(x)) / 3)
+                p.setPen(QPen(QColor("#7fb77e") if in_video else QColor("#4a4d52"), 1.4))
+                p.drawLine(QPointF(x, mid - v * half), QPointF(x, mid + v * half))
+            if dur < self.total:
+                k = 1
+                while dur * k < self.total:
+                    x = self._x(dur * k)
+                    p.setPen(QPen(QColor("#e07a5f"), 1.5, Qt.PenStyle.DashLine))
+                    p.drawLine(QPointF(x, wave.y()), QPointF(x, wave.bottom()))
+                    k += 1
+        else:
+            p.setPen(DIM)
+            p.drawText(wave, Qt.AlignmentFlag.AlignCenter, "No music chosen")
+        if self.total and self.axis() > self.total + 0.05:
+            x = self._x(self.total)
+            p.setPen(QPen(QColor("#e07a5f"), 2))
+            p.drawLine(QPointF(x, lane.y()), QPointF(x, H))
+        if self.playhead is not None:
+            x = self._x(self.playhead)
+            p.setPen(QPen(ACCENT, 2))
+            p.drawLine(QPointF(x, 12), QPointF(x, H))
+
+    def mousePressEvent(self, e):
+        t = min(max(0.0, self._t(e.position().x())), self.total)
+        self.seek.emit(t)
+        for a, b, n, shot in self.spans:
+            if a <= t < b:
+                self.picked.emit(shot)
+                break
+
+
+# --- nudging a shot's start and end ---------------------------------------------------------------
+class ClipBar(QWidget):
+    """One clip from start to end, with the AI's score along it. The chosen shot is the yellow
+    stretch: drag its edges to change where it starts and ends, or drag the middle to move it."""
+    changed = Signal(float, float)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.shot: EditShot | None = None
+        self.others: list[tuple[float, float]] = []
+        self.min_len = 1.0
+        self.max_len = 30.0
+        self.a = self.b = 0.0
+        self.drag = None
+        self.setMinimumHeight(64)
+        self.setMouseTracking(True)
+
+    def set_shot(self, shot, others, min_len, max_len):
+        self.shot, self.others, self.min_len, self.max_len = shot, others, min_len, max_len
+        if shot:
+            self.a, self.b = shot.start, shot.end
+        self.update()
+
+    def _x(self, t):
+        return 8 + (self.width() - 16) * t / max(self.shot.clip.duration, 0.1)
+
+    def _t(self, x):
+        return (x - 8) / max(1, self.width() - 16) * self.shot.clip.duration
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.fillRect(self.rect(), QColor("#1d1f22"))
+        if not self.shot:
+            p.setPen(DIM)
+            p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Click a shot to change where it starts and ends")
+            return
+        H = self.height()
+        top, bottom = 6, H - 16
+        # The AI's score along the clip
+        s = self.shot
+        if len(s.times):
+            path = QPainterPath(QPointF(self._x(0), bottom))
+            for t, v in zip(s.times, s.scores):
+                path.lineTo(self._x(float(t)), bottom - (bottom - top) * float(v) / 10)
+            path.lineTo(self._x(s.clip.duration), bottom)
+            path.closeSubpath()
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(127, 183, 126, 110))
+            p.drawPath(path)
+        for a, b in self.others:
+            p.fillRect(QRectF(self._x(a), top, self._x(b) - self._x(a), bottom - top), QColor(120, 140, 180, 90))
+        rr = QRectF(self._x(self.a), top, self._x(self.b) - self._x(self.a), bottom - top)
+        p.setPen(QPen(ACCENT, 2))
+        p.setBrush(QColor(242, 193, 46, 60))
+        p.drawRect(rr)
+        p.setBrush(ACCENT)
+        for x in (rr.left(), rr.right()):
+            p.drawRoundedRect(QRectF(x - 4, top + (bottom - top) / 2 - 12, 8, 24), 3, 3)
+        f = p.font()
+        f.setPointSizeF(f.pointSizeF() * 0.85)
+        p.setFont(f)
+        p.setPen(DIM)
+        p.drawText(QRectF(0, H - 15, self.width(), 14), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                   "  0:00")
+        p.drawText(QRectF(0, H - 15, self.width() - 6, 14), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                   mmss(s.clip.duration))
+
+    def _hit(self, x):
+        if abs(x - self._x(self.a)) <= 7:
+            return "start"
+        if abs(x - self._x(self.b)) <= 7:
+            return "end"
+        if self._x(self.a) < x < self._x(self.b):
+            return "move"
+        return None
+
+    def mousePressEvent(self, e):
+        if not self.shot:
+            return
+        self.drag = (self._hit(e.position().x()), self._t(e.position().x()), self.a, self.b)
+
+    def mouseMoveEvent(self, e):
+        if not self.shot:
+            return
+        x = e.position().x()
+        if not self.drag or not self.drag[0]:
+            hit = self._hit(x)
+            self.setCursor(Qt.CursorShape.SizeHorCursor if hit in ("start", "end") else
+                           Qt.CursorShape.OpenHandCursor if hit == "move" else Qt.CursorShape.ArrowCursor)
+            return
+        kind, t0, a0, b0 = self.drag
+        t, dur = self._t(x), self.shot.clip.duration
+        if kind == "start":
+            self.a = min(max(0.0, t, b0 - self.max_len), b0 - self.min_len)
+        elif kind == "end":
+            self.b = max(min(dur, t, a0 + self.max_len), a0 + self.min_len)
+        else:
+            d = min(max(t - t0, -a0), dur - b0)
+            self.a, self.b = a0 + d, b0 + d
+        self.a, self.b = round(self.a, 1), round(self.b, 1)
+        self.update()
+
+    def mouseReleaseEvent(self, e):
+        if self.drag and self.drag[0] and self.shot and (self.a, self.b) != (self.drag[2], self.drag[3]):
+            self.changed.emit(self.a, self.b)
+        self.drag = None
+
+
+# --- the player ------------------------------------------------------------------------------------
+class Player(QWidget):
+    """Plays either the Preview of the whole edit or one shot (from its clip's preview copy)."""
+    position = Signal(float)        # seconds into the Preview (None when showing one shot)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.media = QMediaPlayer(self)
+        self.audio = QAudioOutput(self)
+        self.media.setAudioOutput(self.audio)
+        self.stack = QStackedWidget()
+        self.hint = QLabel("Press Preview to watch the whole video.\n"
+                           "Hover over a shot below to see just that shot.")
+        self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.hint.setStyleSheet("background:#000; color:#9aa0a8; font-size:15px;")
+        self.video = QVideoWidget()
+        self.video.setStyleSheet("background:#000;")
+        self.media.setVideoOutput(self.video)
+        self.stack.addWidget(self.hint)
+        self.stack.addWidget(self.video)
+
+        def button(icon, tip, slot):
+            b = QToolButton()
+            b.setIcon(self.style().standardIcon(icon))
+            b.setToolTip(tip)
+            b.setIconSize(QSize(22, 22))
+            b.clicked.connect(slot)
+            return b
+        self.prev_btn = button(QStyle.StandardPixmap.SP_MediaSkipBackward, "Previous shot", self.prev_shot)
+        self.play_btn = button(QStyle.StandardPixmap.SP_MediaPlay, "Play / pause (space)", self.toggle)
+        self.next_btn = button(QStyle.StandardPixmap.SP_MediaSkipForward, "Next shot", self.next_shot)
+        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider.sliderMoved.connect(self._slider_moved)
+        self.slider.sliderPressed.connect(lambda: setattr(self, "_dragging", True))
+        self.slider.sliderReleased.connect(self._slider_released)
+        self.time = QLabel("0:00 / 0:00")
+        self.time.setMinimumWidth(110)
+        self.caption = QLabel("")
+        self.caption.setStyleSheet("color:#9aa0a8;")
+        controls = QHBoxLayout()
+        for w in (self.prev_btn, self.play_btn, self.next_btn):
+            controls.addWidget(w)
+        controls.addWidget(self.slider, 1)
+        controls.addWidget(self.time)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.addWidget(self.stack, 1)
+        lay.addWidget(self.caption)
+        lay.addLayout(controls)
+
+        self.mode = None            # "preview" or "shot"
+        self.marks: list[float] = []
+        self.window_ = (0.0, 0.0)   # the shot's start and end, in "shot" mode
+        self.source: Path | None = None
+        self._dragging = False
+        self._pending = None
+        self.media.positionChanged.connect(self._position)
+        self.media.durationChanged.connect(self._duration)
+        self.media.playbackStateChanged.connect(self._state)
+        self.media.mediaStatusChanged.connect(self._status)
+
+    # Loading
+    def show_preview(self, path: Path, marks: list[float], at: float = 0.0, play: bool = True):
+        self.mode = "preview"
+        self.marks = marks
+        self.caption.setText("Preview of the whole video (small copy; the real video is made from the originals)")
+        self._load(path, at, play)
+
+    def show_shot(self, path: Path, start: float, end: float, caption: str):
+        if self.mode == "preview" and self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            return False      # don't take over while the whole Preview is playing
+        self.mode = "shot"
+        self.window_ = (start, end)
+        self.marks = []
+        self.caption.setText(caption)
+        self._load(path, start, True)
+        return True
+
+    def _load(self, path: Path, at: float, play: bool):
+        self.stack.setCurrentWidget(self.video)
+        if self.source != path:
+            # Stop first: switching files while playing leaves Qt's player stuck at the start.
+            self.media.stop()
+            self.source = path
+            self._pending = (at, play)
+            self.media.setSource(QUrl.fromLocalFile(str(path)))
+        else:
+            self.media.setPosition(int(at * 1000))
+            if play:
+                self.media.play()
+        self._duration(self.media.duration())
+
+    def _status(self, status):
+        if self._pending and status in (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia):
+            pending, self._pending = self._pending, None
+            # Not from inside Qt's own signal: doing it there can leave the player stuck.
+            QTimer.singleShot(0, lambda: self._start_at(*pending))
+
+    def _start_at(self, at: float, play: bool):
+        self.media.setPosition(int(at * 1000))
+        if play:
+            self.media.play()
+
+    def release(self):
+        """Lets go of the file being shown (so it can be replaced)."""
+        self.media.stop()
+        self.media.setSource(QUrl())
+        self.source = None
+        self.mode = None
+        self.stack.setCurrentWidget(self.hint)
+
+    # Controls
+    def toggle(self):
+        if self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self.media.pause()
+        elif self.source is not None:
+            self.media.play()
+
+    def seek(self, t: float):
+        if self.mode == "preview":
+            self.media.setPosition(int(t * 1000))
+
+    def prev_shot(self):
+        pos = self.media.position() / 1000
+        if self.mode == "preview":
+            earlier = [m for m in self.marks if m < pos - 0.6]
+            self.media.setPosition(int((earlier[-1] if earlier else 0) * 1000))
+        else:
+            self.media.setPosition(int(self.window_[0] * 1000))
+
+    def next_shot(self):
+        pos = self.media.position() / 1000
+        if self.mode == "preview":
+            later = [m for m in self.marks if m > pos + 0.05]
+            if later:
+                self.media.setPosition(int(later[0] * 1000))
+
+    def _slider_moved(self, v):
+        self.media.setPosition(v + (int(self.window_[0] * 1000) if self.mode == "shot" else 0))
+
+    def _slider_released(self):
+        self._dragging = False
+        self._slider_moved(self.slider.value())
+
+    def _duration(self, d):
+        if self.mode == "shot":
+            a, b = self.window_
+            self.slider.setRange(0, int((b - a) * 1000))
+        else:
+            self.slider.setRange(0, max(0, d))
+
+    def _position(self, ms):
+        t = ms / 1000
+        if self.mode == "shot":
+            a, b = self.window_
+            if t >= b - 0.03 or t < a - 0.5:
+                self.media.setPosition(int(a * 1000))     # play the shot over and over
+                return
+            if not self._dragging:
+                self.slider.setValue(int((t - a) * 1000))
+            self.time.setText(f"{mmss(t - a, True)} / {mmss(b - a, True)}")
+        else:
+            if not self._dragging:
+                self.slider.setValue(ms)
+            self.time.setText(f"{mmss(t)} / {mmss(self.media.duration() / 1000)}")
+            self.position.emit(t)
+
+    def _state(self, st):
+        icon = (QStyle.StandardPixmap.SP_MediaPause if st == QMediaPlayer.PlaybackState.PlayingState
+                else QStyle.StandardPixmap.SP_MediaPlay)
+        self.play_btn.setIcon(self.style().standardIcon(icon))

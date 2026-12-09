@@ -1,0 +1,180 @@
+"""Drives the Reelcut window without showing it, on a real folder, and saves pictures of it.
+
+    python tools/test_window.py "D:\\Videos\\Flight" --music "D:\\Music\\song.mp3" --out pictures
+
+Checks: the analysis runs (from the cache when it was done before), every length setting gives
+the right length, ticking/unticking/reordering/trimming keep it, a style change picks again,
+the Preview is made and plays, and a short 1080p video is made (into --out, not next to the clips).
+"""
+from __future__ import annotations
+
+import argparse
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from PySide6.QtCore import QEventLoop  # noqa: E402
+from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
+
+from reelcut import app as rapp  # noqa: E402
+from reelcut import media, paths, render  # noqa: E402
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("folder", type=Path)
+    ap.add_argument("--music", type=Path, required=True)
+    ap.add_argument("--out", type=Path, required=True)
+    args = ap.parse_args()
+    args.out.mkdir(parents=True, exist_ok=True)
+
+    rapp.setup_logging()
+    qapp = QApplication(sys.argv)
+    rapp.dark(qapp)
+    problems: list[str] = []
+    rapp.MainWindow.problem = lambda self, msg: problems.append(msg)
+    QMessageBox.exec = lambda self: 0                       # the "video is ready" box
+    render_out = args.out / "window-test.mp4"
+    render.output_path = lambda folder, name="Reelcut": render_out
+    w = rapp.MainWindow()
+    w.resize(1600, 1000)
+    w.show()
+
+    def wait(cond, what, timeout=900):
+        t = time.time()
+        while not cond():
+            qapp.processEvents(QEventLoop.ProcessEventsFlag.AllEvents, 50)
+            time.sleep(0.01)
+            if problems:
+                raise AssertionError(f"{what}: {problems}")
+            if time.time() - t > timeout:
+                raise TimeoutError(what)
+        for _ in range(20):
+            qapp.processEvents()
+
+    def shot(name):
+        w.grab().save(str(args.out / f"{name}.png"))
+
+    def check(cond, text):
+        print(("ok   " if cond else "FAIL ") + text)
+        if not cond:
+            raise AssertionError(text)
+
+    # Start page
+    w.folder_edit.setText(str(args.folder))
+    shot("1-start")
+    t = time.time()
+    w.start_analysis()
+    wait(lambda: w.pages.currentIndex() != 1, "analysis")
+    check(w.pages.currentIndex() == 2 and w.edit is not None, f"analysis done in {time.time() - t:.0f} s")
+    e = w.edit
+
+    # Lengths
+    w.len_picks.setChecked(True)
+    wait(lambda: True, "")
+    check(len(e.active()) == sum(1 for s in e.shots if s.kind == "pick"),
+          f"all good moments: {len(e.active())} shots, {e.total():.1f} s")
+    w.target_box.setCurrentText("2:00")
+    w.len_target.setChecked(True)
+    wait(lambda: True, "")
+    check(abs(e.total() - 120) < 0.06, f"set length 2:00 -> {e.total():.2f} s")
+    w._load_song(args.music, switch_to_song=True)
+    wait(lambda: w.song is not None, "music")
+    w.len_song.setChecked(True)
+    wait(lambda: True, "")
+    song = w.song.duration
+    check(abs(e.total() - song) < 0.06, f"match the song ({song:.2f} s) -> {e.total():.2f} s")
+    check(w.colour_box.isEnabled() and w._hdr(), "all shots HLG -> HDR offered and chosen")
+    shot("2-review-song")
+
+    # Hand changes keep the length
+    first = e.active()[0]
+    w._toggle_shot(first)
+    check(not first.enabled and abs(e.total() - song) < 0.06, f"untick a shot -> still {e.total():.2f} s")
+    w._toggle_shot(first)
+    check(first.enabled, "tick it again")
+    shown = w.strip.shots()
+    w._reordered(list(reversed(shown)))
+    check(e.order == "custom" and e.active()[0] is [s for s in reversed(shown) if s.enabled][0],
+          "drag to reorder -> my own order")
+    w.order_box.setCurrentIndex(w.order_box.findData("time"))
+    wait(lambda: True, "")
+    s = e.active()[2]
+    w._select(s)
+    w._trimmed(round(s.start + 0.5, 1), round(s.start + 3.5, 1))
+    check(s.locked and abs(s.length - 3.0) < 1e-6 and abs(e.total() - song) < 0.06,
+          f"trim a shot to 3.0 s -> others adjust, still {e.total():.2f} s")
+    shot("3-trimmed")
+    w._untrim()
+    check(not s.locked, "let Reelcut decide again")
+
+    # Hovering plays one shot from its preview copy
+    wait(lambda: not w.is_busy("proxies"), "preview copies", timeout=1800)
+    w._play_shot(e.active()[1], force=True)
+    wait(lambda: w.player.media.position() > 300, "shot plays", timeout=30)
+    check(w.player.mode == "shot", f"hover plays the shot ({w.player.media.position() / 1000:.1f} s in)")
+
+    # Preview
+    t = time.time()
+    w.make_preview(autoplay=True)
+    wait(lambda: w.player.mode == "preview" and w.player.media.duration() > 0, "preview")
+    made = time.time() - t
+    dur = w.player.media.duration() / 1000
+    check(abs(dur - e.total()) < 0.3, f"preview made in {made:.1f} s, {dur:.1f} s long")
+    wait(lambda: w.player.media.position() > 1500, "preview plays", timeout=30)
+    w.player.next_shot()
+    wait(lambda: True, "")
+    marks = e.starts()
+    check(abs(w.player.media.position() / 1000 - marks[1]) < 0.6, "next shot jumps to shot 2")
+    shot("4-preview")
+
+    # A change updates the Preview by itself
+    n = w.preview_n
+    w._toggle_shot(e.active()[0])
+    wait(lambda: w.preview_n > n and not w.is_busy("preview") and w.player.media.duration() > 0, "auto preview")
+    check(w.preview_n > n, "unticking a shot updates the Preview by itself")
+
+    # Style change: picks again without the AI looking at everything again
+    t = time.time()
+    w.style_box.setCurrentIndex(w.style_box.findData("upbeat"))
+    wait(lambda: not w.is_busy("repick"), "repick")
+    e = w.edit
+    check(all(sh.length <= 4.0 + 1e-6 for sh in e.active()) and abs(e.total() - song) < 0.06,
+          f"upbeat style: {len(e.active())} shots of 2-4 s, {e.total():.2f} s, in {time.time() - t:.0f} s")
+    w.style_box.setCurrentIndex(w.style_box.findData("balanced"))
+    wait(lambda: not w.is_busy("repick"), "repick back")
+    shot("5-balanced-again")
+
+    # A short real video: 0:20, 1080p HDR
+    w.target_box.setCurrentText("0:20")
+    w.len_target.setChecked(True)
+    w.size_box.setCurrentIndex(1)
+    wait(lambda: True, "")
+    t = time.time()
+    w.make_video()
+    shot("6-making")
+    wait(lambda: not w.is_busy("render"), "render")
+    check(render_out.exists(), f"video made in {time.time() - t:.0f} s: {render_out.stat().st_size / 1e6:.0f} MB")
+    probe = subprocess.run([str(paths.ffmpeg_tool("ffprobe")), "-v", "error", "-select_streams", "v:0",
+                            "-show_entries", "stream=width,height,profile,color_transfer:format=duration",
+                            "-of", "compact=p=0", str(render_out)], capture_output=True, text=True,
+                           creationflags=media.NO_WINDOW).stdout.strip()
+    print("     ", probe)
+    check("width=1920" in probe and "arib-std-b67" in probe and "Main 10" in probe, "1080p HDR (HLG, 10-bit)")
+    # Leave the remembered settings as a person would expect them.
+    w.size_box.setCurrentIndex(0)
+    w.target_box.setCurrentText("2:00")
+    w.len_song.setChecked(True)
+    w.close()
+    print("All window checks passed")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -176,15 +176,41 @@ def pick_moments(res: ClipResult, stills: Stills, style: str = "balanced") -> No
             if picture_similarity(_signature(still_at(first)), _signature(still_at(second))) < 0.8:
                 found.append(second)
     for _, raw, start, end in sorted(found, key=lambda f: f[2]):
-        inside = [i for i, t in enumerate(res.times) if start <= t < end]
-        best_i = max(inside, key=lambda i: res.scores[i])
-        v = _describe(res, start, end)
-        notes = sorted({n for i in inside for n in res.tech[i].notes})
-        res.moments.append(Moment(
-            clip=clip, start=round(start, 2), end=round(end, 2), score=round(raw, 2),
-            description=v.description if v else "", problems=v.problems if v else [], notes=notes,
-            best_still=stills.files[best_i],
-            stills=[stills.files[inside[0]], stills.files[inside[len(inside) // 2]], stills.files[inside[-1]]]))
+        res.moments.append(make_moment(res, stills, start, end, raw))
+
+
+def make_moment(res: ClipResult, stills: Stills, start: float, end: float, raw: float) -> Moment:
+    inside = [i for i, t in enumerate(res.times) if start <= t < end] or [stills.nearest((start + end) / 2)]
+    best_i = max(inside, key=lambda i: res.scores[i])
+    v = _describe(res, start, end)
+    notes = sorted({n for i in inside for n in res.tech[i].notes})
+    return Moment(
+        clip=res.clip, start=round(start, 2), end=round(end, 2), score=round(raw, 2),
+        description=v.description if v else "", problems=v.problems if v else [], notes=notes,
+        best_still=stills.files[best_i],
+        stills=[stills.files[inside[0]], stills.files[inside[len(inside) // 2]], stills.files[inside[-1]]])
+
+
+EXTRA_MIN_SCORE = 4.0
+
+
+def more_moments(res: ClipResult, stills: Stills, style: str, taken: list[tuple[float, float]],
+                 max_n: int = 3) -> list[Moment]:
+    """Further good stretches of a clip, apart from the ones already taken. Used only when a
+    longer video needs more footage than the main picks give."""
+    if res.skipped or res.clip.duration < STYLES[style][0]:
+        return []
+    lo, hi = STYLES[style]
+    times, scores = np.array(res.times), np.array(res.scores)
+    blocked = [(a - 3, b + 3) for a, b in taken]
+    out = []
+    for _ in range(max_n):
+        w = _best_window(times, scores, res.clip.duration, lo, hi, blocked)
+        if w is None or w[1] < EXTRA_MIN_SCORE:
+            break
+        out.append(make_moment(res, stills, w[2], w[3], w[1]))
+        blocked.append((w[2] - 3, w[3] + 3))
+    return out
 
 
 # --- leaving out repeats ------------------------------------------------------------------------

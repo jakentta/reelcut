@@ -6,12 +6,14 @@ interesting, it takes seconds.
 """
 from __future__ import annotations
 
+import dataclasses
+import json
 import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import ai, media, picker, stills, technical
+from . import ai, media, paths, picker, stills, technical
 
 DEFAULT_INTERESTS = ("lone trees in the canola, the town from above, roads cutting through yellow fields, "
                      "the reveal over the treeline")
@@ -45,6 +47,22 @@ class Analysis:
 
     def stills_for(self, clip: media.Clip) -> stills.Stills:
         return self.stills[clip.key]
+
+
+def _model_file() -> Path:
+    return paths.data_dir() / "model.json"
+
+
+def _remembered_model(gpu: str) -> str | None:
+    try:
+        data = json.loads(_model_file().read_text())
+        return data["model"] if data.get("gpu") == gpu else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _remember_model(gpu: str, model: str) -> None:
+    _model_file().write_text(json.dumps({"gpu": gpu, "model": model}))
 
 
 def gpu_name() -> str:
@@ -83,6 +101,7 @@ def settings_from(args) -> Settings:
 def console_progress():
     """A progress printer for the command line."""
     names = {"stills": "Pulling stills", "checks": "Checking sharpness and movement",
+             "download": "Downloading the AI model (MB)",
              "ai": "The AI is looking at the stills", "repeats": "Asking the AI which picks show the same thing"}
     state = {"stage": None}
 
@@ -133,17 +152,27 @@ def analyse_folder(folder: Path, s: Settings, say=print, progress=None, cancel=N
     # 3. The AI
     gpu = gpu_name()
     server = server or ai.OllamaServer()
-    server.start()
-    sample = [p.read_bytes() for p in all_stills[clips[0].key].files[:s.group]]
-    if s.model == "auto":
-        choice = ai.choose_model(server, sample, say=say)
-    else:
-        server.chat(s.model, sample, "Describe this in one sentence. Answer in JSON.")
-        choice = ai.ModelChoice(s.model, server.gpu_share(s.model) or 0.0)
-    scorer = ai.Scorer(server, choice.model, s.interests, s.every, s.group)
-
     plans = {c.key: picker.plan_groups(c, all_stills[c.key], s.every, s.group) for c in clips}
     keys = {c.key: [f"{all_stills[c.key].times[g.indices[0]]:.3f}" for g in plans[c.key]] for c in clips}
+
+    def all_cached(model: str) -> bool:
+        sc = ai.Scorer(server, model, s.interests, s.every, s.group)
+        return all(k in sc.load(c) for c in clips for k in keys[c.key])
+
+    choice = None
+    remembered = _remembered_model(gpu) if s.model == "auto" else None
+    if remembered and all_cached(remembered):
+        # Done before with the model that suits this graphics card: no need to start the AI.
+        choice = ai.ModelChoice(remembered, 1.0, note="(answers from the last run)")
+    elif s.model == "auto":
+        server.start()
+        sample = [p.read_bytes() for p in all_stills[clips[0].key].files[:s.group]]
+        choice = ai.choose_model(server, sample, say=say,
+                                 download_progress=(lambda d, t: progress("download", d, t, None)) if progress else None)
+        _remember_model(gpu, choice.model)
+    else:
+        choice = ai.ModelChoice(s.model, 1.0)
+    scorer = ai.Scorer(server, choice.model, s.interests, s.every, s.group)
     todo = sum(1 for c in clips for k in keys[c.key] if k not in scorer.load(c))
     done, t0 = 0, time.time()
     for c in clips:
@@ -159,18 +188,38 @@ def analyse_folder(folder: Path, s: Settings, say=print, progress=None, cancel=N
                     progress("ai", done, todo, (time.time() - t0) / done * (todo - done))
 
     # 4. Picking
-    results = []
-    for c in clips:
-        res = picker.score_clip(c, all_stills[c.key], checks[c.key], verdicts[c.key], plans[c.key])
-        picker.pick_moments(res, all_stills[c.key], s.style)
-        results.append(res)
-    moments = [m for r in results for m in r.moments]
+    results = [picker.score_clip(c, all_stills[c.key], checks[c.key], verdicts[c.key], plans[c.key])
+               for c in clips]
+    a = Analysis(folder, s, clips, skipped, all_stills, results, [], [], choice, scorer, gpu)
+    _pick(a, progress, check_cancel)
+    return a
 
-    def same(a, b):
+
+def _pick(a: Analysis, progress=None, check_cancel=lambda: None) -> None:
+    for res in a.results:
+        res.moments, res.skipped = [], ""
+        picker.pick_moments(res, a.stills[res.clip.key], a.settings.style)
+    a.moments = [m for r in a.results for m in r.moments]
+
+    def same(x, y):
         check_cancel()
-        return scorer.same_subject(a.best_still, b.best_still)
-    picker.mark_repeats(moments, same=same,
+        return a.scorer.same_subject(x.best_still, y.best_still)
+    picker.mark_repeats(a.moments, same=same,
                         progress=(lambda n, total: progress("repeats", n, total, None)) if progress else None)
-    chosen = picker.fit_length(moments, s.target) if s.target else [m for m in moments if m.repeat_of is None]
-    chosen.sort(key=lambda m: (m.clip.recorded, m.start))
-    return Analysis(folder, s, clips, skipped, all_stills, results, moments, chosen, choice, scorer, gpu)
+    s = a.settings
+    a.chosen = (picker.fit_length(a.moments, s.target) if s.target
+                else [m for m in a.moments if m.repeat_of is None])
+    a.chosen.sort(key=lambda m: (m.clip.recorded, m.start))
+
+
+def repick(a: Analysis, style: str, progress=None, cancel=None) -> Analysis:
+    """The same analysis picked again for another edit style (shot length). Needs no AI apart
+    from, perhaps, a few "is this the same thing?" questions about new pairs of picks."""
+    def check_cancel():
+        if cancel and cancel():
+            raise media.Cancelled
+    results = [dataclasses.replace(r, moments=[], skipped="") for r in a.results]
+    b = dataclasses.replace(a, settings=dataclasses.replace(a.settings, style=style), results=results,
+                            moments=[], chosen=[])
+    _pick(b, progress, check_cancel)
+    return b

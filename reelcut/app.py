@@ -1,0 +1,1100 @@
+"""The Reelcut window: choose a folder, let the AI find the best moments, check and change the
+edit, watch a Preview, and make the 4K video.
+
+    python -m reelcut
+"""
+from __future__ import annotations
+
+import logging
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from PySide6.QtCore import QSettings, Qt, QThread, QTimer, Signal
+from PySide6.QtGui import QColor, QKeySequence, QPalette, QShortcut
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame, QGroupBox,
+                               QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox, QPlainTextEdit,
+                               QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSplitter,
+                               QStackedWidget, QVBoxLayout, QWidget)
+
+from . import ai, media, music, paths, picker, pipeline, proxies, render
+from . import edit as edits
+from .widgets import ACCENT, ClipBar, Player, ShotStrip, Timeline, mmss, short_name
+
+log = logging.getLogger("reelcut")
+
+STYLE_NAMES = {"calm": "Calm", "balanced": "Balanced", "upbeat": "Upbeat", "quick": "Quick"}
+ORDERS = [("time", "In the order they were filmed"), ("buildup", "Build up to the best shot"),
+          ("custom", "My own order (drag the shots)")]
+STAGES = {
+    "stills": (0.00, 0.06, "Pulling stills from the clips"),
+    "checks": (0.06, 0.10, "Checking sharpness and camera movement"),
+    "download": (0.10, 0.10, "Downloading the AI model (only the first time)"),
+    "ai": (0.10, 0.95, "The AI is looking at the footage"),
+    "repeats": (0.95, 1.00, "Checking which moments show the same thing"),
+}
+
+
+class Job(QThread):
+    """Runs slow work away from the window, so the window never freezes."""
+    progress = Signal(object)
+    done = Signal(object)
+    failed = Signal(str)        # "" when it was stopped
+
+    def __init__(self, fn, parent=None):
+        super().__init__(parent)
+        self.fn = fn
+        self._stop = threading.Event()
+
+    def cancel(self):
+        self._stop.set()
+
+    def cancelled(self) -> bool:
+        return self._stop.is_set()
+
+    def run(self):
+        try:
+            result = self.fn(self)
+        except media.Cancelled:
+            self.failed.emit("")
+        except Exception as e:   # shown to the user, details in the log
+            log.exception("work failed")
+            self.failed.emit(str(e) or e.__class__.__name__)
+        else:
+            self.done.emit(result)
+
+
+def parse_length(text: str) -> float | None:
+    text = text.strip().lower().replace("minutes", "").replace("minute", "").replace("min", "").strip()
+    try:
+        if ":" in text:
+            m, s = text.split(":", 1)
+            v = int(m or 0) * 60 + float(s or 0)
+        else:
+            v = float(text.replace(",", ".")) * 60
+    except ValueError:
+        return None
+    return v if 10 <= v <= 3600 else None
+
+
+def heading(text: str) -> QLabel:
+    lab = QLabel(text.upper())
+    lab.setStyleSheet("color:#9aa0a8; font-weight:bold; letter-spacing:1px; margin-top:6px;")
+    return lab
+
+
+class MainWindow(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("Reelcut")
+        self.settings = QSettings("Reelcut", "Reelcut")
+        self.server = ai.OllamaServer()
+        self.analysis: pipeline.Analysis | None = None
+        self.edit: edits.Edit | None = None
+        self.song: music.Song | None = None
+        self.selected: edits.EditShot | None = None
+        self.jobs: dict[str, Job] = {}
+        self._running: set[Job] = set()
+        self.preview_n = 0
+        self.preview_wanted = False
+        self.preview_dir = paths.cache_dir() / "preview"
+        self.preview_dir.mkdir(parents=True, exist_ok=True)
+        for old in self.preview_dir.glob("*.mp4"):
+            old.unlink(missing_ok=True)
+        self.gpu = re.sub(r", (\d+) MiB$", lambda m: f" ({round(int(m.group(1)) / 1024)} GB)", pipeline.gpu_name())
+
+        self.pages = QStackedWidget()
+        self.setCentralWidget(self.pages)
+        self.pages.addWidget(self._start_page())
+        self.pages.addWidget(self._work_page())
+        self.pages.addWidget(self._review_page())
+        self.status = QLabel()
+        self.statusBar().addPermanentWidget(self.status)
+        self.status.setText(f"Graphics card: {self.gpu}  ·  everything runs on this PC")
+        self.preview_timer = QTimer(self, singleShot=True, interval=700)
+        self.preview_timer.timeout.connect(lambda: self.make_preview(autoplay=False))
+        QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._space)
+        self.resize(1500, 950)
+
+    # ------------------------------------------------------------------ jobs
+    def run_job(self, name: str, fn, progress=None, done=None, failed=None) -> Job:
+        old = self.jobs.get(name)
+        if old is not None and old.isRunning():
+            old.cancel()
+        job = Job(fn, self)
+        if progress:
+            job.progress.connect(progress)
+        if done:
+            job.done.connect(done)
+        job.failed.connect(lambda msg: self._job_failed(name, msg, failed))
+        job.finished.connect(lambda: self._running.discard(job))
+        self._running.add(job)
+        self.jobs[name] = job
+        job.start()
+        return job
+
+    def _job_failed(self, name, msg, handler):
+        if handler:
+            handler(msg)
+        elif msg:
+            self.problem(msg)
+
+    def problem(self, msg: str):
+        QMessageBox.warning(self, "Reelcut", f"{msg}\n\nMore details are in the log file:\n"
+                                             f"{paths.logs_dir() / 'reelcut.log'}")
+
+    def is_busy(self, name: str) -> bool:
+        j = self.jobs.get(name)
+        return j is not None and j.isRunning() and not j.cancelled()
+
+    # ------------------------------------------------------------------ page 1: choose a folder
+    def _start_page(self) -> QWidget:
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.addStretch(1)
+        box = QWidget()
+        box.setMaximumWidth(760)
+        lay = QVBoxLayout(box)
+        title = QLabel("Reelcut")
+        title.setStyleSheet(f"font-size:40px; font-weight:bold; color:{ACCENT.name()};")
+        lay.addWidget(title)
+        sub = QLabel("Finds the best moments in your drone and action-camera clips and makes a video from them.\n"
+                     "Your clips are only read, never changed.")
+        sub.setStyleSheet("font-size:15px; color:#c8c8c8;")
+        lay.addWidget(sub)
+        lay.addSpacing(18)
+        lay.addWidget(heading("Folder of clips"))
+        row = QHBoxLayout()
+        self.folder_edit = QLineEdit(self.settings.value("folder", ""))
+        self.folder_edit.setPlaceholderText("Choose the folder with the clips from one trip or one day")
+        choose = QPushButton("Choose folder…")
+        choose.clicked.connect(self._choose_folder)
+        row.addWidget(self.folder_edit, 1)
+        row.addWidget(choose)
+        lay.addLayout(row)
+        self.subfolders = QCheckBox("Include the folders inside it")
+        self.subfolders.setChecked(self.settings.value("subfolders", False, type=bool))
+        lay.addWidget(self.subfolders)
+        lay.addSpacing(8)
+        lay.addWidget(heading("What do you find interesting?"))
+        self.interests = QPlainTextEdit(self.settings.value("interests", pipeline.DEFAULT_INTERESTS))
+        self.interests.setFixedHeight(70)
+        self.interests.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        lay.addWidget(self.interests)
+        hint = QLabel("Plain words. The AI looks for these. Changing them makes the AI look at the clips again.")
+        hint.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(hint)
+        lay.addSpacing(16)
+        go = QPushButton("Find the best moments")
+        go.setObjectName("primary")
+        go.clicked.connect(self.start_analysis)
+        lay.addWidget(go, 0, Qt.AlignmentFlag.AlignLeft)
+        outer.addWidget(box, 0, Qt.AlignmentFlag.AlignHCenter)
+        outer.addStretch(2)
+        return page
+
+    def _choose_folder(self):
+        d = QFileDialog.getExistingDirectory(self, "Choose the folder of clips", self.folder_edit.text())
+        if d:
+            self.folder_edit.setText(str(Path(d)))
+
+    # ------------------------------------------------------------------ page 2: working
+    def _work_page(self) -> QWidget:
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.addStretch(1)
+        box = QWidget()
+        box.setFixedWidth(720)
+        lay = QVBoxLayout(box)
+        self.work_title = QLabel("Getting started…")
+        self.work_title.setStyleSheet("font-size:22px; font-weight:bold;")
+        lay.addWidget(self.work_title)
+        self.work_bar = QProgressBar()
+        self.work_bar.setRange(0, 1000)
+        self.work_bar.setTextVisible(False)
+        self.work_bar.setFixedHeight(14)
+        lay.addWidget(self.work_bar)
+        self.work_detail = QLabel("")
+        self.work_detail.setStyleSheet("font-size:14px; color:#c8c8c8;")
+        lay.addWidget(self.work_detail)
+        self.work_proxies = QLabel("")
+        self.work_proxies.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(self.work_proxies)
+        self.work_note = QLabel("")
+        self.work_note.setWordWrap(True)
+        self.work_note.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(self.work_note)
+        lay.addSpacing(10)
+        stop = QPushButton("Stop")
+        stop.clicked.connect(self.stop_analysis)
+        lay.addWidget(stop, 0, Qt.AlignmentFlag.AlignLeft)
+        lay.addSpacing(10)
+        tip = QLabel("You can stop at any time: next time Reelcut carries on where it stopped.")
+        tip.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(tip)
+        outer.addWidget(box, 0, Qt.AlignmentFlag.AlignHCenter)
+        outer.addStretch(2)
+        return page
+
+    def start_analysis(self):
+        folder = Path(self.folder_edit.text().strip().strip('"'))
+        if not folder.is_dir():
+            QMessageBox.information(self, "Reelcut", "Please choose a folder of clips first.")
+            return
+        interests = self.interests.toPlainText().strip() or pipeline.DEFAULT_INTERESTS
+        self.settings.setValue("folder", str(folder))
+        self.settings.setValue("subfolders", self.subfolders.isChecked())
+        self.settings.setValue("interests", interests)
+        s = pipeline.Settings(interests=interests, style=self.settings.value("style", "balanced"),
+                              subfolders=self.subfolders.isChecked())
+        self.work_title.setText("Reading the clips…")
+        self.work_detail.setText("")
+        self.work_proxies.setText("")
+        self.work_note.setText(f"Everything runs on this PC, on the {self.gpu}.")
+        self.work_bar.setValue(0)
+        self.pages.setCurrentIndex(1)
+        self._t0 = time.time()
+
+        def work(job):
+            a = pipeline.analyse_folder(folder, s, say=lambda t: job.progress.emit(("say", t)),
+                                        progress=lambda *p: job.progress.emit(("progress",) + p),
+                                        cancel=job.cancelled, server=self.server)
+            self.server.stop()      # frees the graphics card; it starts again by itself if needed
+            return a
+        self.run_job("analysis", work, self._analysis_progress, self._analysis_done, self._analysis_failed)
+        self.start_proxies(folder, s.subfolders)
+
+    def start_proxies(self, folder: Path, subfolders: bool):
+        def work(job):
+            clips, _ = media.find_clips(folder, subfolders)
+            for i, c in enumerate(clips):
+                if job.cancelled():
+                    raise media.Cancelled
+                job.progress.emit((i, len(clips)))
+                proxies.make(c, cancel=job.cancelled)
+            job.progress.emit((len(clips), len(clips)))
+        self.run_job("proxies", work, self._proxy_progress, failed=lambda msg: log.warning("proxies: %s", msg))
+
+    def _proxy_progress(self, p):
+        i, n = p
+        text = ("Small preview copies of the clips: all made" if i >= n else
+                f"Making small preview copies of the clips at the same time: {i + 1} of {n}")
+        self.work_proxies.setText(text)
+        if self.pages.currentIndex() == 2 and i < n:
+            self.status.setText(f"Making preview copies of the clips: {i + 1} of {n}  ·  {self.gpu}")
+        elif self.pages.currentIndex() == 2:
+            self._show_status()
+
+    def _analysis_progress(self, p):
+        if p[0] == "say":
+            text = p[1].strip()
+            if text:
+                self.work_detail.setText(text)
+            return
+        _, stage, done, total, left = p
+        lo, hi, name = STAGES.get(stage, (0, 0, stage))
+        self.work_title.setText(name + "…")
+        if stage == "download":
+            self.work_detail.setText(f"{done / 1e6:,.0f} of {total / 1e6:,.0f} MB")
+            frac = lo
+        else:
+            frac = lo + (hi - lo) * (done / total if total else 1)
+            count = done if stage in ("ai", "repeats") else done + 1
+            unit = {"stills": "clip", "checks": "clip", "ai": "look", "repeats": "pair"}.get(stage, "")
+            text = f"{count:,} of {total:,}" + (f" {unit}s" if unit else "")
+            if left is not None:
+                text += f"  ·  about {pipeline.minutes(left)} left"
+            self.work_detail.setText(text)
+        self.work_bar.setValue(int(frac * 1000))
+
+    def stop_analysis(self):
+        for name in ("analysis", "proxies", "repick"):
+            j = self.jobs.get(name)
+            if j:
+                j.cancel()
+        self.pages.setCurrentIndex(0 if self.analysis is None else 2)
+
+    def _analysis_failed(self, msg):
+        self.pages.setCurrentIndex(0)
+        if msg:
+            self.problem(msg)
+
+    def _analysis_done(self, a: pipeline.Analysis):
+        self.analysis = a
+        self.selected = None
+        self._new_edit()
+        self.player.release()
+        self.pages.setCurrentIndex(2)
+        name = a.folder.name
+        self.folder_label.setText(f"<b>{name}</b>  ·  {len(a.clips)} clips  ·  "
+                                  f"{sum(c.duration for c in a.clips) / 60:.0f} minutes of footage")
+        self._show_status()
+
+    def _show_status(self):
+        a = self.analysis
+        model = a.model.model.split(":")[1].replace("-instruct", "").upper() if a else ""
+        self.status.setText(f"AI: Qwen3-VL {model} on the {self.gpu}  ·  everything runs on this PC")
+
+    # ------------------------------------------------------------------ page 3: review
+    def _review_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(10, 6, 10, 6)
+
+        top = QHBoxLayout()
+        back = QPushButton("← Other folder")
+        back.clicked.connect(self._back)
+        top.addWidget(back)
+        self.folder_label = QLabel("")
+        top.addWidget(self.folder_label, 1)
+        lay.addLayout(top)
+
+        split = QSplitter(Qt.Orientation.Horizontal)
+        self.player = Player()
+        self.player.position.connect(lambda t: self.timeline.set_playhead(t))
+        split.addWidget(self.player)
+        split.addWidget(self._options_panel())
+        split.setStretchFactor(0, 1)
+        split.setStretchFactor(1, 0)
+        split.setSizes([1100, 380])
+        lay.addWidget(split, 1)
+
+        row = QHBoxLayout()
+        row.addWidget(heading("Shots"))
+        hint = QLabel("Tick or untick · drag to change the order · hover to play · click to change its start and end")
+        hint.setStyleSheet("color:#9aa0a8;")
+        row.addWidget(hint, 1)
+        self.show_all = QCheckBox("Show all good footage")
+        self.show_all.setToolTip("Also show further good stretches of the clips that are not in the video")
+        self.show_all.toggled.connect(lambda _: self.refresh())
+        row.addWidget(self.show_all)
+        lay.addLayout(row)
+        self.strip = ShotStrip()
+        self.strip.toggled.connect(self._toggle_shot)
+        self.strip.reordered.connect(self._reordered)
+        self.strip.hovered.connect(lambda s: self._play_shot(s, force=False))
+        self.strip.chosen.connect(lambda s: self._select(s, play=True))
+        lay.addWidget(self.strip)
+        self.timeline = Timeline()
+        self.timeline.seek.connect(self.player.seek)
+        self.timeline.picked.connect(lambda s: self._select(s, play=self.player.mode != "preview"))
+        lay.addWidget(self.timeline)
+
+        trim = QHBoxLayout()
+        self.trim_label = QLabel("")
+        self.trim_label.setMinimumWidth(300)
+        self.trim_label.setWordWrap(True)
+        trim.addWidget(self.trim_label)
+        self.clipbar = ClipBar()
+        self.clipbar.changed.connect(self._trimmed)
+        trim.addWidget(self.clipbar, 1)
+        self.untrim = QPushButton("Let Reelcut decide")
+        self.untrim.setToolTip("Undo your change to this shot's start and end")
+        self.untrim.clicked.connect(self._untrim)
+        trim.addWidget(self.untrim)
+        lay.addLayout(trim)
+        return page
+
+    def _options_panel(self) -> QWidget:
+        panel = QWidget()
+        lay = QVBoxLayout(panel)
+        lay.setContentsMargins(10, 0, 4, 0)
+
+        # Length
+        lay.addWidget(heading("Length of the video"))
+        self.len_group = QButtonGroup(self)
+        self.len_picks = QRadioButton("All the good moments")
+        self.len_target = QRadioButton("Set the length:")
+        self.len_song = QRadioButton("Match the song")
+        row = QHBoxLayout()
+        row.addWidget(self.len_target)
+        self.target_box = QComboBox()
+        self.target_box.setEditable(True)
+        self.target_box.addItems(["1:00", "1:30", "2:00", "3:00", "5:00"])
+        self.target_box.setCurrentText(self.settings.value("target", "2:00"))
+        self.target_box.setToolTip("Minutes and seconds, for example 2:30")
+        self.target_box.currentTextChanged.connect(lambda _: self._length_changed())
+        row.addWidget(self.target_box)
+        row.addStretch(1)
+        for i, b in enumerate((self.len_picks, self.len_target, self.len_song)):
+            self.len_group.addButton(b, i)
+        lay.addWidget(self.len_picks)
+        lay.addLayout(row)
+        lay.addWidget(self.len_song)
+        mode = self.settings.value("length_mode", "picks")
+        {"picks": self.len_picks, "target": self.len_target, "song": self.len_song}.get(mode, self.len_picks).setChecked(True)
+        self.len_group.idToggled.connect(lambda i, on: on and self._length_changed())
+        self.length_info = QLabel("")
+        self.length_info.setWordWrap(True)
+        lay.addWidget(self.length_info)
+
+        # Music
+        lay.addWidget(heading("Music"))
+        row = QHBoxLayout()
+        pick_music = QPushButton("Choose music…")
+        pick_music.clicked.connect(self._choose_music)
+        self.no_music = QPushButton("No music")
+        self.no_music.clicked.connect(lambda: self._set_song(None))
+        row.addWidget(pick_music)
+        row.addWidget(self.no_music)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.music_label = QLabel("No music")
+        self.music_label.setWordWrap(True)
+        lay.addWidget(self.music_label)
+        self.end_label = QLabel("When the song is longer than the video:")
+        lay.addWidget(self.end_label)
+        self.end_group = QButtonGroup(self)
+        self.end_fade = QRadioButton("Fade the music out at the end")
+        self.end_cut = QRadioButton("Stop the music at the end")
+        self.end_group.addButton(self.end_fade, 0)
+        self.end_group.addButton(self.end_cut, 1)
+        (self.end_cut if self.settings.value("music_end", "fade") == "cut" else self.end_fade).setChecked(True)
+        self.end_group.idToggled.connect(lambda i, on: on and self._music_end_changed())
+        lay.addWidget(self.end_fade)
+        lay.addWidget(self.end_cut)
+        self.music_note = QLabel("")
+        self.music_note.setWordWrap(True)
+        self.music_note.setStyleSheet("color:#e0a35f;")
+        lay.addWidget(self.music_note)
+
+        # Shots
+        lay.addWidget(heading("Shots"))
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Style:"))
+        self.style_box = QComboBox()
+        for key, (lo, hi) in picker.STYLES.items():
+            self.style_box.addItem(f"{STYLE_NAMES[key]}  ({lo:g}–{hi:g} s shots)", key)
+        self.style_box.setCurrentIndex(max(0, self.style_box.findData(self.settings.value("style", "balanced"))))
+        self.style_box.currentIndexChanged.connect(lambda _: self._style_changed())
+        row.addWidget(self.style_box, 1)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Order:"))
+        self.order_box = QComboBox()
+        for key, name in ORDERS:
+            self.order_box.addItem(name, key)
+        self.order_box.setCurrentIndex(max(0, self.order_box.findData(self.settings.value("order", "time"))))
+        self.order_box.currentIndexChanged.connect(lambda _: self._order_changed())
+        row.addWidget(self.order_box, 1)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Dissolve:"))
+        self.dissolve = QSlider(Qt.Orientation.Horizontal)
+        self.dissolve.setRange(0, 30)
+        self.dissolve.setValue(int(round(float(self.settings.value("transition", 1.0)) * 10)))
+        self.dissolve_label = QLabel()
+        self.dissolve_label.setMinimumWidth(70)
+        self.dissolve.valueChanged.connect(lambda _: self._dissolve_changed())
+        row.addWidget(self.dissolve, 1)
+        row.addWidget(self.dissolve_label)
+        lay.addLayout(row)
+
+        # Output
+        lay.addWidget(heading("Video"))
+        row = QHBoxLayout()
+        self.size_box = QComboBox()
+        self.size_box.addItem("4K (3840 × 2160)", (3840, 2160))
+        self.size_box.addItem("1080p (1920 × 1080)", (1920, 1080))
+        self.size_box.setCurrentIndex(int(self.settings.value("size", 0)))
+        self.size_box.currentIndexChanged.connect(self._output_changed)
+        self.codec_box = QComboBox()
+        self.codec_box.addItem("H.265 (smaller file)", "hevc")
+        self.codec_box.addItem("H.264 (plays everywhere)", "h264")
+        self.codec_box.setCurrentIndex(int(self.settings.value("codec", 0)))
+        self.codec_box.currentIndexChanged.connect(self._output_changed)
+        row.addWidget(self.size_box)
+        row.addWidget(self.codec_box)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Colour:"))
+        self.colour_box = QComboBox()
+        self.colour_box.addItem("HDR (HLG), like the clips", "hdr")
+        self.colour_box.addItem("Normal colour (SDR)", "normal")
+        self.colour_box.setCurrentIndex(max(0, self.colour_box.findData(self.settings.value("colour", "hdr"))))
+        self.colour_box.currentIndexChanged.connect(self._colour_changed)
+        row.addWidget(self.colour_box, 1)
+        lay.addLayout(row)
+        self.colour_note = QLabel("")
+        self.colour_note.setWordWrap(True)
+        self.colour_note.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(self.colour_note)
+        out_note = QLabel("Saved in an “Output” folder next to the clips. Nothing is ever overwritten.")
+        out_note.setWordWrap(True)
+        out_note.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(out_note)
+
+        lay.addStretch(1)
+
+        # The buttons stay in view below the options, whatever the window's height.
+        bottom = QWidget()
+        lay = QVBoxLayout(bottom)
+        lay.setContentsMargins(10, 8, 4, 0)
+        self.preview_btn = QPushButton("Preview")
+        self.preview_btn.setToolTip("Makes the whole video quickly from small copies and plays it here")
+        self.preview_btn.clicked.connect(lambda: self.make_preview(autoplay=True))
+        self.make_btn = QPushButton("Make 4K video")
+        self.make_btn.setObjectName("primary")
+        self.make_btn.clicked.connect(self.make_video)
+        row = QHBoxLayout()
+        row.addWidget(self.preview_btn, 1)
+        row.addWidget(self.make_btn, 1)
+        lay.addLayout(row)
+        self.busy_label = QLabel("")
+        self.busy_label.setWordWrap(True)
+        lay.addWidget(self.busy_label)
+        row = QHBoxLayout()
+        self.busy_bar = QProgressBar()
+        self.busy_bar.setRange(0, 1000)
+        self.busy_bar.setTextVisible(False)
+        self.busy_bar.setFixedHeight(10)
+        self.busy_stop = QPushButton("Stop")
+        self.busy_stop.clicked.connect(self._stop_busy)
+        row.addWidget(self.busy_bar, 1)
+        row.addWidget(self.busy_stop)
+        lay.addLayout(row)
+        self._busy(None)
+        self._output_changed()
+        self._dissolve_label()
+
+        scroll = QScrollArea()
+        scroll.setWidget(panel)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        for box in panel.findChildren(QComboBox):
+            box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+            box.setMinimumContentsLength(8)
+        side = QWidget()
+        side.setMinimumWidth(380)
+        side.setMaximumWidth(520)
+        col = QVBoxLayout(side)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.addWidget(scroll, 1)
+        col.addWidget(bottom)
+        return side
+
+    # ------------------------------------------------------------------ the edit
+    def _style(self) -> str:
+        return self.style_box.currentData()
+
+    def _transition(self) -> float:
+        lo = picker.STYLES[self._style()][0]
+        return min(self.dissolve.value() / 10, lo / 2)
+
+    def _length_mode(self) -> str:
+        return ("target", "song")[self.len_group.checkedId() - 1] if self.len_group.checkedId() > 0 else "picks"
+
+    def _new_edit(self):
+        a = self.analysis
+        self.edit = edits.from_analysis(a, style=self._style(), transition=self._transition())
+        self.edit.order = self.order_box.currentData()
+        if self.edit.order == "custom":
+            self.edit.order = "time"
+            self._set_order_box("time")
+        if self.song is None and self.settings.value("music", ""):
+            p = Path(self.settings.value("music"))
+            if p.exists():
+                self._load_song(p)
+        self.refit()
+
+    def refit(self):
+        e = self.edit
+        if e is None:
+            return
+        e.transition = self._transition()
+        e.length_mode = self._length_mode()
+        t = parse_length(self.target_box.currentText())
+        if t:
+            e.target = t
+        e.music_length = self.song.duration if self.song else None
+        e.music_end = "cut" if self.end_cut.isChecked() else "fade"
+        e.hdr_only = self._picks_hdr() and self.settings.value("colour", "hdr") == "hdr"
+        edits.fit(e)
+        self.refresh()
+
+    def refresh(self):
+        e = self.edit
+        if e is None:
+            return
+        active = e.active()
+        numbers = {id(s): i + 1 for i, s in enumerate(active)}
+        tags = {}
+        for s in e.shots:
+            if s.user is False:
+                tags[id(s)] = "Left out by you"
+            elif s.locked:
+                tags[id(s)] = "Start and end set by you"
+            elif s.user is True:
+                tags[id(s)] = "Kept in by you"
+            elif s.kind == "repeat":
+                n = numbers.get(id(s.repeat_of)) if s.repeat_of else None
+                tags[id(s)] = f"Shows the same as shot {n}" if n else "Shows the same as another shot"
+            elif s.kind == "extra":
+                tags[id(s)] = "More good footage from this clip"
+            elif s.problems:
+                tags[id(s)] = "Note: " + ", ".join(s.problems)
+        shown = e.shots if self.show_all.isChecked() else e.visible()
+        self.strip.set_shots(shown, numbers, tags, self.selected)
+        starts = e.starts()
+        spans = [(st, st + s.length, i + 1, s) for i, (st, s) in enumerate(zip(starts, active))]
+        total = e.total()
+        self.timeline.selected = self.selected
+        self.timeline.set_edit(spans, total, self.song, e.music_end)
+
+        # The length line
+        n_extra = sum(1 for s in active if s.kind == "extra")
+        n_rep = sum(1 for s in active if s.kind == "repeat")
+        text = f"<b>Video: {mmss(total)}</b>  ·  {len(active)} shots"
+        more = []
+        if n_extra:
+            more.append(f"{n_extra} from further good footage")
+        if n_rep:
+            more.append(f"{n_rep} showing something already in it")
+        if more:
+            text += f"<br><span style='color:#9aa0a8'>To fill the length: {', '.join(more)}.</span>"
+        if e.shortfall:
+            text += (f"<br><span style='color:#e0a35f'>There is not enough good footage for "
+                     f"{mmss(e.wanted_length())}; the video will be {mmss(total)}.</span>")
+        if self.len_target.isChecked() and parse_length(self.target_box.currentText()) is None:
+            text += "<br><span style='color:#e0a35f'>Type the length as minutes:seconds, e.g. 2:30.</span>"
+        self.length_info.setText(text)
+
+        # Music lines
+        self.len_song.setEnabled(self.song is not None)
+        self.len_song.setText(f"Match the song ({mmss(self.song.duration)})" if self.song else
+                              "Match the song (choose music first)")
+        self.no_music.setEnabled(self.song is not None)
+        longer = bool(self.song is not None and self.song.duration > total + 0.05 and e.length_mode != "song")
+        for w in (self.end_label, self.end_fade, self.end_cut):
+            w.setEnabled(longer)
+        note = ""
+        if self.song and self.song.duration < total - 0.05:
+            note = (f"The song is shorter than the video, so it starts again from the beginning at "
+                    f"{mmss(self.song.duration)}. Choose “Match the song” to fit the video to it.")
+        elif self.song and e.length_mode == "song" and not e.shortfall:
+            note = ""
+        self.music_note.setText(note)
+        self._colour_state()
+        self._update_trim()
+        if self.player.mode == "preview" or self.preview_wanted:
+            self.preview_timer.start()          # keep the Preview up to date
+
+    def _set_order_box(self, key):
+        self.order_box.blockSignals(True)
+        self.order_box.setCurrentIndex(self.order_box.findData(key))
+        self.order_box.blockSignals(False)
+
+    def _length_changed(self):
+        self.settings.setValue("length_mode", self._length_mode())
+        if parse_length(self.target_box.currentText()):
+            self.settings.setValue("target", self.target_box.currentText())
+        self.refit()
+
+    def _music_end_changed(self):
+        self.settings.setValue("music_end", "cut" if self.end_cut.isChecked() else "fade")
+        self.refit()
+
+    def _dissolve_label(self):
+        t = self._transition()
+        self.dissolve_label.setText("Hard cuts" if t == 0 else f"{t:.1f} s")
+
+    def _dissolve_changed(self):
+        self.settings.setValue("transition", self.dissolve.value() / 10)
+        self._dissolve_label()
+        self.refit()
+
+    def _order_changed(self):
+        key = self.order_box.currentData()
+        self.settings.setValue("order", key)
+        if self.edit:
+            self.edit.order = key
+            if key == "time":
+                edits.apply_order(self.edit)
+            self.refit()
+
+    def _output_changed(self, *_):
+        self.settings.setValue("size", self.size_box.currentIndex())
+        self.settings.setValue("codec", self.codec_box.currentIndex())
+        self.make_btn.setText("Make 4K video" if self.size_box.currentIndex() == 0 else "Make 1080p video")
+        self._colour_state()
+
+    def _picks_hdr(self) -> bool:
+        """True when every moment the AI picked is HLG (HDR) footage."""
+        e = self.edit
+        picks = [x for x in e.shots if x.kind == "pick"] if e else []
+        return bool(picks) and all(x.clip.colour == "hlg" for x in picks)
+
+    def _hdr(self) -> bool:
+        """The video stays HDR when HDR is chosen and every shot in it is HLG footage."""
+        e = self.edit
+        return (e is not None and self._picks_hdr() and self.settings.value("colour", "hdr") == "hdr"
+                and render.can_be_hdr([render.Shot(x.clip, x.start, x.end) for x in e.active()]))
+
+    def _colour_changed(self, *_):
+        self.settings.setValue("colour", self.colour_box.currentData())
+        self.refit()
+
+    def _colour_state(self):
+        e = self.edit
+        if e is None:
+            return
+        offered = self._picks_hdr()
+        self.colour_box.blockSignals(True)
+        self.colour_box.setEnabled(offered)
+        key = self.settings.value("colour", "hdr") if offered else "normal"
+        self.colour_box.setCurrentIndex(max(0, self.colour_box.findData(key)))
+        self.colour_box.blockSignals(False)
+        hdr = self._hdr()
+        self.codec_box.setEnabled(not hdr)
+        normal = sorted({short_name(x.clip) for x in e.shots if x.clip.colour != "hlg"})
+        ticked = sorted({short_name(x.clip) for x in e.active() if x.clip.colour != "hlg"})
+        if hdr:
+            text = ("10-bit H.265 in HLG, labelled so YouTube shows it as HDR. "
+                    "(The Preview here is in normal colour.)")
+            if normal:
+                text += (f" Footage in normal colour ({', '.join(normal)}) is used only if you tick it, "
+                         f"which would make the video normal colour.")
+            self.colour_note.setText(text)
+        elif not offered:
+            self.colour_note.setText("Some of the picked shots are not HDR (HLG) footage, "
+                                     "so the video is in normal colour.")
+        elif key == "hdr" and ticked:
+            self.colour_note.setText(f"You ticked footage in normal colour ({', '.join(ticked)}), so the video "
+                                     f"will be in normal colour. Untick it to keep the video HDR.")
+        else:
+            self.colour_note.setText("Converted to normal colour: looks the same on every screen.")
+
+    def _style_changed(self):
+        style = self._style()
+        self.settings.setValue("style", style)
+        self._dissolve_label()
+        if self.analysis is None:
+            return
+        self._busy(f"Picking the moments again for the {STYLE_NAMES[style]} style…", stop=False)
+        a = self.analysis
+
+        def work(job):
+            b = pipeline.repick(a, style, progress=lambda *p: job.progress.emit(p), cancel=job.cancelled)
+            self.server.stop()
+            return b
+
+        def progress(p):
+            stage, done, total, _ = p
+            if stage == "repeats" and total:
+                self.busy_label.setText(f"Checking which moments show the same thing: {done} of {total}")
+                self.busy_bar.setValue(int(1000 * done / total))
+
+        def done(b):
+            self._busy(None)
+            self.analysis = b
+            self.selected = None
+            self._new_edit()
+
+        def failed(msg):
+            self._busy(None)
+            if msg:
+                self.problem(msg)
+        self.run_job("repick", work, progress, done, failed)
+
+    def _toggle_shot(self, shot):
+        shot.user = not shot.enabled
+        self.refit()
+
+    def _reordered(self, shown):
+        e = self.edit
+        ids = {id(s) for s in shown}
+        e.shots = list(shown) + [s for s in e.shots if id(s) not in ids]
+        e.order = "custom"
+        self._set_order_box("custom")
+        self.settings.setValue("order", "custom")
+        self.refit()
+
+    def _select(self, shot, play=False):
+        self.selected = shot
+        self.strip.select(shot)
+        self.timeline.selected = shot
+        self.timeline.update()
+        self._update_trim()
+        if play:
+            self._play_shot(shot, force=True)
+
+    def _update_trim(self):
+        s = self.selected
+        e = self.edit
+        if s is None or e is None or s not in e.shots:
+            self.clipbar.set_shot(None, [], 1, 1)
+            self.trim_label.setText("")
+            self.untrim.setEnabled(False)
+            return
+        others = [(o.start, o.end) for o in e.active() if o.clip is s.clip and o is not s]
+        self.clipbar.set_shot(s, others, max(1.0, e.transition + 0.5), s.clip.duration)
+        state = "in the video" if s.enabled else "not in the video"
+        self.trim_label.setText(f"<b>{short_name(s.clip)}</b>  {mmss(s.start, True)} – {mmss(s.end, True)}  "
+                                f"({s.length:.1f} s, {state})<br>"
+                                f"<span style='color:#9aa0a8'>{s.description}</span>")
+        self.untrim.setEnabled(s.locked)
+
+    def _trimmed(self, a, b):
+        s = self.selected
+        if s is None:
+            return
+        s.start, s.end, s.locked = a, b, True
+        if s.user is None:
+            s.user = True
+        self.refit()
+        self._play_shot(s, force=True)
+
+    def _untrim(self):
+        if self.selected:
+            self.selected.locked = False
+            self.refit()
+
+    def _play_shot(self, shot, force=False):
+        if not proxies.ready(shot.clip):
+            self.player.caption.setText(f"The preview copy of {short_name(shot.clip)} is still being made…")
+            return
+        if force and self.player.mode == "preview":
+            self.player.media.pause()
+            self.player.mode = None
+        state = "in the video" if shot.enabled else "not in the video"
+        self.player.show_shot(proxies.proxy_path(shot.clip), shot.start, shot.end,
+                              f"Shot from {short_name(shot.clip)}, {mmss(shot.start, True)} – "
+                              f"{mmss(shot.end, True)} ({state})")
+
+    # ------------------------------------------------------------------ music
+    def _choose_music(self):
+        start = self.settings.value("music", "") or str(Path.home() / "Music")
+        f, _ = QFileDialog.getOpenFileName(self, "Choose a music file", str(Path(start).parent if start else ""),
+                                           "Music (*.mp3 *.wav *.m4a *.flac *.aac *.ogg)")
+        if f:
+            self._load_song(Path(f), switch_to_song=self.song is None)
+
+    def _load_song(self, path: Path, switch_to_song=False):
+        self.music_label.setText(f"Reading {path.name}…")
+
+        def done(song):
+            self._set_song(song)
+            if switch_to_song and not self.len_target.isChecked():
+                self.len_song.setChecked(True)
+        self.run_job("music", lambda job: music.load(path), done=done,
+                     failed=lambda msg: (self.music_label.setText("No music"), msg and self.problem(msg)))
+
+    def _set_song(self, song):
+        self.song = song
+        self.settings.setValue("music", str(song.path) if song else "")
+        if song:
+            self.music_label.setText(f"<b>{song.name}</b>  ·  {mmss(song.duration)}")
+        else:
+            self.music_label.setText("No music")
+            if self.len_song.isChecked():
+                self.len_picks.setChecked(True)
+        self.refit()
+
+    def _music_options(self) -> dict:
+        e = self.edit
+        if not self.song:
+            return {"music": None}
+        if e.length_mode == "song" and not e.shortfall:
+            return {"music": self.song.path, "music_fade_in": 0.0, "music_fade_out": 0.0}
+        cut = e.music_end == "cut" and self.song.duration > e.total()
+        return {"music": self.song.path, "music_fade_in": 0.5, "music_fade_out": 0.15 if cut else 3.0}
+
+    # ------------------------------------------------------------------ preview and the real video
+    def _busy(self, text, stop=True):
+        on = text is not None
+        self.busy_label.setText(text or "")
+        self.busy_label.setVisible(on)
+        self.busy_bar.setVisible(on)
+        self.busy_bar.setValue(0)
+        self.busy_stop.setVisible(on and stop)
+        self.make_btn.setEnabled(not on)
+        for w in (self.style_box,):
+            w.setEnabled(not on)
+
+    def _stop_busy(self):
+        for name in ("render", "repick"):
+            j = self.jobs.get(name)
+            if j and j.isRunning():
+                j.cancel()
+
+    def make_preview(self, autoplay=True):
+        e = self.edit
+        if e is None or not e.active() or self.is_busy("render"):
+            return
+        self.preview_wanted = True
+        shots = [render.Shot(s.clip, s.start, s.end) for s in e.active()]
+        opts = render.preview_options(transition=e.transition, **self._music_options())
+        marks = e.starts()
+        self.preview_n += 1
+        out = self.preview_dir / f"preview-{self.preview_n}.mp4"
+        was_preview = self.player.mode == "preview"
+        at = self.player.media.position() / 1000 if was_preview else 0.0
+        playing = was_preview and self.player.media.isPlaying()
+        self.preview_btn.setText("Making the preview…")
+
+        def work(job):
+            need = list({s.clip.key: s.clip for s in shots}.values())
+            missing = [c for c in need if not proxies.ready(c)]
+            for i, c in enumerate(missing):
+                job.progress.emit(("copies", i, len(missing)))
+                proxies.make(c, cancel=job.cancelled)
+            render.render(shots, out, opts, progress=lambda f: job.progress.emit(("render", f)),
+                          cancel=job.cancelled)
+            return out
+
+        def progress(p):
+            if p[0] == "copies":
+                self.preview_btn.setText(f"Making preview copies {p[1] + 1}/{p[2]}…")
+            else:
+                self.preview_btn.setText(f"Making the preview… {p[1]:.0%}")
+
+        def done(path):
+            self.preview_btn.setText("Preview")
+            if autoplay or was_preview:
+                self.player.show_preview(path, marks, at=min(at, e.total() - 0.5) if was_preview else 0.0,
+                                         play=autoplay or playing)
+            for old in self.preview_dir.glob("preview-*.mp4"):
+                if old != path:
+                    try:
+                        old.unlink()
+                    except OSError:
+                        pass
+
+        def failed(msg):
+            if self.jobs.get("preview") is None or not self.jobs["preview"].isRunning():
+                self.preview_btn.setText("Preview")
+            if msg:
+                self.problem(msg)
+        self.run_job("preview", work, progress, done, failed)
+
+    def make_video(self):
+        e = self.edit
+        if e is None or not e.active():
+            QMessageBox.information(self, "Reelcut", "There are no shots ticked.")
+            return
+        w, h = self.size_box.currentData()
+        out = render.output_path(self.analysis.folder)
+        shots = [render.Shot(s.clip, s.start, s.end) for s in e.active()]
+        hdr = self._hdr()
+        opts = render.RenderOptions(width=w, height=h, transition=e.transition, codec=self.codec_box.currentData(),
+                                    hdr=hdr, **self._music_options())
+        length = render.video_length(shots, opts)
+        self.player.media.pause()
+        name = ("4K" if w == 3840 else "1080p") + (" HDR" if hdr else "")
+        self._busy(f"Making the {name} video from the original clips…")
+        t0 = time.time()
+
+        def work(job):
+            self.server.stop()     # all of the graphics card for the video
+            render.render(shots, out, opts, progress=job.progress.emit, cancel=job.cancelled)
+            return out
+
+        def progress(f):
+            self.busy_bar.setValue(int(f * 1000))
+            spent = time.time() - t0
+            left = f" · about {pipeline.minutes(spent / f * (1 - f))} left" if f > 0.03 else ""
+            self.busy_label.setText(f"Making the {name} video ({mmss(length)}): {f:.0%}{left}")
+
+        def done(path):
+            self._busy(None)
+            spent = time.time() - t0
+            size = path.stat().st_size / 1e6
+            box = QMessageBox(self)
+            box.setWindowTitle("Reelcut")
+            box.setText(f"<b>The video is ready.</b><br><br>{path.name}<br>{mmss(length)} · {size:,.0f} MB · "
+                        f"made in {pipeline.minutes(spent)}<br><br>Saved in {path.parent}")
+            play = box.addButton("Play it", QMessageBox.ButtonRole.AcceptRole)
+            show = box.addButton("Show in folder", QMessageBox.ButtonRole.ActionRole)
+            box.addButton("Close", QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is play:
+                os.startfile(path)
+            elif box.clickedButton() is show:
+                subprocess.Popen(["explorer", "/select,", str(path)])
+
+        def failed(msg):
+            self._busy(None)
+            if msg:
+                self.problem(msg)
+            else:
+                self.statusBar().showMessage("Stopped. Nothing was saved.", 8000)
+        self.run_job("render", work, progress, done, failed)
+
+    # ------------------------------------------------------------------ misc
+    def _space(self):
+        if self.pages.currentIndex() == 2:
+            self.player.toggle()
+
+    def _back(self):
+        self.player.release()
+        self.pages.setCurrentIndex(0)
+
+    def closeEvent(self, ev):
+        if self.is_busy("render"):
+            r = QMessageBox.question(self, "Reelcut", "The video is still being made. Stop and close?")
+            if r != QMessageBox.StandardButton.Yes:
+                ev.ignore()
+                return
+        for j in list(self._running):
+            j.cancel()
+        for j in list(self._running):
+            j.wait(5000)
+        self.player.release()
+        self.server.stop()
+        super().closeEvent(ev)
+
+
+def dark(app: QApplication):
+    app.setStyle("Fusion")
+    p = QPalette()
+    bg, base, text = QColor(32, 34, 37), QColor(24, 26, 28), QColor(230, 230, 230)
+    for role, colour in ((QPalette.ColorRole.Window, bg), (QPalette.ColorRole.WindowText, text),
+                         (QPalette.ColorRole.Base, base), (QPalette.ColorRole.AlternateBase, bg),
+                         (QPalette.ColorRole.ToolTipBase, base), (QPalette.ColorRole.ToolTipText, text),
+                         (QPalette.ColorRole.Text, text), (QPalette.ColorRole.Button, QColor(48, 51, 57)),
+                         (QPalette.ColorRole.ButtonText, text), (QPalette.ColorRole.Highlight, ACCENT),
+                         (QPalette.ColorRole.HighlightedText, QColor(17, 17, 17)),
+                         (QPalette.ColorRole.Link, ACCENT)):
+        p.setColor(role, colour)
+    for role in (QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText, QPalette.ColorRole.WindowText):
+        p.setColor(QPalette.ColorGroup.Disabled, role, QColor(110, 113, 118))
+    app.setPalette(p)
+    app.setStyleSheet(f"""
+        QWidget {{ font-size: 13px; }}
+        QPushButton {{ padding: 7px 14px; border-radius: 5px; background: #30333a; border: 1px solid #44474e; }}
+        QPushButton:hover {{ background: #3a3e46; }}
+        QPushButton:disabled {{ color: #6e7176; }}
+        QPushButton#primary {{ background: {ACCENT.name()}; color: #111; font-weight: bold; border: none;
+                               padding: 10px 20px; font-size: 14px; }}
+        QPushButton#primary:hover {{ background: #f7cf55; }}
+        QPushButton#primary:disabled {{ background: #6b5a24; color: #333; }}
+        QProgressBar {{ background: #1b1d20; border: none; border-radius: 5px; }}
+        QProgressBar::chunk {{ background: {ACCENT.name()}; border-radius: 5px; }}
+        QListWidget {{ background: #1b1d20; border: none; }}
+        QComboBox, QLineEdit, QPlainTextEdit {{ padding: 4px; }}
+    """)
+
+
+def setup_logging():
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+                        handlers=[logging.FileHandler(paths.logs_dir() / "reelcut.log", encoding="utf-8")])
+
+    def hook(kind, value, tb):
+        log.error("unexpected problem", exc_info=(kind, value, tb))
+        sys.__excepthook__(kind, value, tb)
+    sys.excepthook = hook
+
+
+def main() -> int:
+    setup_logging()
+    app = QApplication(sys.argv)
+    app.setApplicationName("Reelcut")
+    dark(app)
+    win = MainWindow()
+    win.show()
+    return app.exec()
