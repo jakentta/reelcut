@@ -1,0 +1,84 @@
+"""Tests for how the video is put together (the ffmpeg command), without making a video.
+
+    python tools/test_render.py
+"""
+import re
+import sys
+from datetime import datetime
+from fractions import Fraction
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from reelcut import render  # noqa: E402
+from reelcut.media import Clip  # noqa: E402
+
+
+def clip(name="a.MP4", fps=60000 / 1001, w=3840, h=2160, transfer="arib-std-b67", depth=10) -> Clip:
+    return Clip(path=Path(name), duration=120, width=w, height=h, fps=fps, codec="hevc",
+                pix_fmt="yuv420p10le" if depth > 8 else "yuv420p", bit_depth=depth, transfer=transfer,
+                primaries="bt2020", matrix="bt2020nc", camera="DJI Mini4 Pro",
+                recorded=datetime(2026, 9, 12), size=1, mtime_ns=1)
+
+
+def graph(cmd):
+    return cmd[cmd.index("-filter_complex") + 1]
+
+
+def test_dissolve_offsets_and_length():
+    shots = [render.Shot(clip(), 10, 16), render.Shot(clip(), 30, 38), render.Shot(clip(), 50, 55)]
+    opts = render.RenderOptions(transition=1.0)
+    cmd, length = render.build_command(shots, Path("out.mp4"), opts)
+    assert abs(length - (6 + 8 + 5 - 2)) < 1e-9
+    offsets = [float(x) for x in re.findall(r"xfade=transition=fade:duration=1.000:offset=([\d.]+)", graph(cmd))]
+    # Each dissolve starts one second before the end of everything so far.
+    assert offsets == [5.0, 12.0], offsets
+    assert "fade=t=out:st=15.000:d=2.000" in graph(cmd)
+    assert cmd[cmd.index("-t", cmd.index("-filter_complex")) + 1] == "17.000"
+
+
+def test_inputs_are_cut_from_the_originals():
+    shots = [render.Shot(clip("x.MP4"), 12.5, 18.5), render.Shot(clip("y.MP4"), 3, 9)]
+    cmd, _ = render.build_command(shots, Path("out.mp4"), render.RenderOptions())
+    inputs = [cmd[i + 1] for i, a in enumerate(cmd) if a == "-i"]
+    assert inputs == ["x.MP4", "y.MP4"]
+    assert cmd[cmd.index("-ss") + 1] == "12.500" and cmd[cmd.index("-t") + 1] == "6.000"
+
+
+def test_colour_size_and_frame_rate():
+    shots = [render.Shot(clip("hlg.MP4"), 0, 12),
+             render.Shot(clip("sdr.MP4", fps=30000 / 1001, transfer="bt709", depth=8), 0, 5),
+             render.Shot(clip("small.MP4", fps=30000 / 1001, w=1920, h=1080, transfer="bt709", depth=8), 0, 5)]
+    cmd, _ = render.build_command(shots, Path("out.mp4"), render.RenderOptions())
+    parts = graph(cmd).split(";")
+    assert "arib-std-b67" in parts[0] and "arib-std-b67" not in parts[1]
+    resized = [bool(re.search(r"(?<!z)scale=3840:2160", p)) for p in parts[:3]]
+    assert resized == [False, False, True], resized   # only the 1080p clip is enlarged
+    # Most of the video's time is 59.94 fps, so the whole video is.
+    assert all("fps=60000/1001" in p for p in parts[:3])
+    assert render._frame_rate(shots, render.RenderOptions()) == Fraction(60000, 1001)
+
+
+def test_music_is_cut_and_faded():
+    shots = [render.Shot(clip(), 0, 10), render.Shot(clip(), 20, 30)]
+    cmd, length = render.build_command(shots, Path("out.mp4"), render.RenderOptions(music=Path("song.mp3")))
+    g = graph(cmd)
+    assert f"atrim=0:{length:.3f}" in g and "afade=t=out" in g
+    assert cmd[cmd.index("song.mp3") - 3:cmd.index("song.mp3")] == ["-stream_loop", "-1", "-i"]
+
+
+def test_shot_shorter_than_dissolve_is_refused():
+    try:
+        render.build_command([render.Shot(clip(), 0, 5), render.Shot(clip(), 0, 0.8)], Path("o.mp4"),
+                             render.RenderOptions(transition=1.0))
+    except ValueError:
+        return
+    raise AssertionError("expected a ValueError")
+
+
+if __name__ == "__main__":
+    tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
+    for t in tests:
+        t()
+        print("ok ", t.__name__)
+    print(f"All {len(tests)} tests passed")

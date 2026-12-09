@@ -1,0 +1,177 @@
+"""Making the video: cuts the picked moments from the original clips and joins them.
+
+One ffmpeg run does it all, so the footage is compressed only once:
+  - each moment is read straight from its original file (decoded on the graphics card),
+  - HLG footage is converted to normal colour, everything is brought to the same size and
+    frame rate,
+  - neighbouring shots are joined with a dissolve, the video fades in from black and out to black,
+  - the music is laid underneath, faded in and out, and cut to the video's length,
+  - the result is compressed on the graphics card (NVENC).
+The original clips are only read, never changed; the video goes to a new file.
+"""
+from __future__ import annotations
+
+import re
+import subprocess
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime
+from fractions import Fraction
+from pathlib import Path
+
+from . import paths
+from .media import NO_WINDOW, Cancelled, Clip
+
+
+@dataclass
+class Shot:
+    clip: Clip
+    start: float
+    end: float
+
+    @property
+    def length(self) -> float:
+        return self.end - self.start
+
+
+@dataclass
+class RenderOptions:
+    width: int = 3840
+    height: int = 2160
+    fps: Fraction | None = None      # None = the frame rate most of the shots have
+    transition: float = 1.0          # dissolve length in seconds; 0 = hard cuts
+    fade_in: float = 1.0
+    fade_out: float = 2.0
+    music: Path | None = None
+    music_fade_out: float = 3.0
+    codec: str = "hevc"              # "hevc" (H.265) or "h264"
+    quality: int = 19                # lower = better and bigger (NVENC constant quality)
+
+
+def output_path(folder: Path, name: str = "Reelcut") -> Path:
+    """A new file in an Output folder next to the clips; never overwrites anything."""
+    out = folder / "Output"
+    out.mkdir(exist_ok=True)
+    stem = f"{name} {datetime.now():%Y-%m-%d %H-%M}"
+    p = out / f"{stem}.mp4"
+    n = 2
+    while p.exists():
+        p = out / f"{stem} ({n}).mp4"
+        n += 1
+    return p
+
+
+def _frame_rate(shots: list[Shot], opts: RenderOptions) -> Fraction:
+    if opts.fps:
+        return opts.fps
+    # The frame rate covering most of the video's time; ties go to the higher one.
+    weight = Counter()
+    for s in shots:
+        weight[Fraction(s.clip.fps).limit_denominator(1001)] += s.length
+    return max(weight, key=lambda f: (weight[f], f))
+
+
+def video_length(shots: list[Shot], opts: RenderOptions) -> float:
+    return sum(s.length for s in shots) - opts.transition * max(0, len(shots) - 1)
+
+
+def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction) -> str:
+    W, H = opts.width, opts.height
+    c = s.clip
+    chain = []
+    if c.colour == "hlg":
+        chain.append("zscale=tin=arib-std-b67:pin=bt2020:min=bt2020nc:t=bt709:p=bt709:m=bt709:r=tv"
+                     ":dither=error_diffusion")
+    elif c.colour == "pq":
+        chain.append("zscale=tin=smpte2084:pin=bt2020:min=bt2020nc:t=linear:npl=203,format=gbrpf32le,"
+                     "zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv:dither=error_diffusion")
+    chain.append("format=yuv420p")
+    if (c.width, c.height) != (W, H):
+        # Fill the frame (a clip of another shape is cropped in the middle).
+        chain.append(f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}")
+    chain += [f"fps={fps.numerator}/{fps.denominator}", "setsar=1", "settb=AVTB", "setpts=PTS-STARTPTS"]
+    return f"[{i}:v]{','.join(chain)}[v{i}]"
+
+
+def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[list[str], float]:
+    if not shots:
+        raise ValueError("There are no shots to put in the video.")
+    T = opts.transition if len(shots) > 1 else 0.0
+    if T and min(s.length for s in shots) <= T:
+        raise ValueError("A shot is shorter than the dissolve between shots.")
+    fps = _frame_rate(shots, opts)
+    length = sum(s.length for s in shots) - T * (len(shots) - 1)
+
+    cmd = [str(paths.ffmpeg_tool("ffmpeg")), "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1",
+           "-nostats", "-loglevel", "error"]
+    for s in shots:
+        cmd += ["-hwaccel", "cuda", "-ss", f"{s.start:.3f}", "-t", f"{s.length:.3f}", "-i", str(s.clip.path)]
+    music_index = None
+    if opts.music:
+        music_index = len(shots)
+        cmd += ["-stream_loop", "-1", "-i", str(opts.music)]
+
+    parts = [_shot_filter(i, s, opts, fps) for i, s in enumerate(shots)]
+    last, acc = "v0", shots[0].length
+    for i in range(1, len(shots)):
+        label = f"x{i}"
+        if T:
+            parts.append(f"[{last}][v{i}]xfade=transition=fade:duration={T:.3f}:offset={acc - T:.3f}[{label}]")
+            acc += shots[i].length - T
+        else:
+            parts.append(f"[{last}][v{i}]concat=n=2:v=1:a=0[{label}]")
+            acc += shots[i].length
+        last = label
+    fades = []
+    if opts.fade_in:
+        fades.append(f"fade=t=in:st=0:d={opts.fade_in:.3f}")
+    if opts.fade_out:
+        fades.append(f"fade=t=out:st={length - opts.fade_out:.3f}:d={opts.fade_out:.3f}")
+    parts.append(f"[{last}]{','.join(fades + ['format=yuv420p'])}[vout]")
+    if music_index is not None:
+        fo = min(opts.music_fade_out, length / 3)
+        parts.append(f"[{music_index}:a]atrim=0:{length:.3f},asetpts=PTS-STARTPTS,"
+                     f"afade=t=in:st=0:d=0.5,afade=t=out:st={length - fo:.3f}:d={fo:.3f}[aout]")
+
+    cmd += ["-filter_complex", ";".join(parts), "-map", "[vout]"]
+    if music_index is not None:
+        cmd += ["-map", "[aout]", "-c:a", "aac", "-b:a", "256k"]
+    if opts.codec == "h264":
+        cmd += ["-c:v", "h264_nvenc", "-profile:v", "high"]
+    else:
+        cmd += ["-c:v", "hevc_nvenc", "-profile:v", "main", "-tag:v", "hvc1"]
+    cmd += ["-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", str(opts.quality), "-b:v", "0",
+            "-spatial-aq", "1", "-temporal-aq", "1",
+            "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv",
+            "-r", f"{fps.numerator}/{fps.denominator}", "-t", f"{length:.3f}", "-movflags", "+faststart",
+            str(out)]
+    return cmd, length
+
+
+_TIME = re.compile(r"out_time_us=(\d+)")
+
+
+def render(shots: list[Shot], out: Path, opts: RenderOptions, progress=None, cancel=None) -> Path:
+    """Makes the video. `progress(fraction)` is called as it goes; `cancel()` stops it."""
+    cmd, length = build_command(shots, out, opts)
+    log = paths.logs_dir() / "render.log"
+    with open(log, "w", encoding="utf-8") as errors:
+        errors.write(subprocess.list2cmdline(cmd) + "\n\n")
+        errors.flush()
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=errors, text=True,
+                                creationflags=NO_WINDOW)
+        for line in proc.stdout:
+            m = _TIME.match(line.strip())
+            if m and progress:
+                progress(min(1.0, int(m.group(1)) / 1e6 / length))
+            if cancel and cancel():
+                proc.kill()
+                proc.wait()
+                out.unlink(missing_ok=True)
+                raise Cancelled
+        proc.wait()
+    if proc.returncode != 0:
+        out.unlink(missing_ok=True)
+        tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]
+        raise RuntimeError("Making the video failed: " + " / ".join(tail))
+    return out

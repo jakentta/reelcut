@@ -92,4 +92,14 @@ Options: `--style calm|balanced|upbeat|quick` (shot length), `--target 120` (sec
 Stills, checks and AI answers are cached in `%LOCALAPPDATA%\Reelcut\cache`, so a second run
 with a different style or length takes seconds.
 
-Tests (no clips or AI needed): `tools\test_picker.py`.
+Make the video from the picks: cut from the original clips, joined with dissolves, with music,
+fading in and out. It goes to a new `Output` folder next to the clips; the clips are never changed.
+
+```powershell
+.venv\Scripts\python.exe tools\make_video.py "D:\Videos\Flight" --music "D:\Music\song.mp3"
+```
+
+Options: `--resolution 4k|1080p`, `--codec hevc|h264`, `--transition 1` (seconds, 0 = cuts),
+plus the same options as `proof_of_picks.py`. HLG footage is converted to normal colour.
+
+Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`.
