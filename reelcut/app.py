@@ -1845,7 +1845,8 @@ class MainWindow(QMainWindow):
                 text += ("<br><span style='color:#9aa0a8'>Free music by Kevin MacLeod: the credit it needs "
                          "is saved next to the video.</span>")
             elif library.needs_no_credit(song.path):
-                text += "<br><span style='color:#9aa0a8'>Free music from FreePD: it needs no credit.</span>"
+                origin = library._note(song.path).get("from") or library.FREEPD_NAME
+                text += f"<br><span style='color:#9aa0a8'>Public-domain music from {origin}: it needs no credit.</span>"
             self.music_label.setText(text)
         else:
             self.music_label.setText("No music")

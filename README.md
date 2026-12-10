@@ -35,7 +35,8 @@ No music to hand? "Find free music…" suggests songs that suit the video: the A
 from the shots and the style sets the pace. Every song offered is free to use on YouTube, also on
 videos that earn money. You choose from:
 
-- music that needs no credit at all: about 160 songs from FreePD.com (public domain), or
+- music that needs no credit at all: about 320 songs, from FreePD.com and from two composers who
+  give their music away (Komiku and Loyalty Freak Music), all public domain, or
 - a bigger choice, about 800 songs from Kevin MacLeod's library (incompetech.com), which need a
   credit in the video's description. Reelcut saves the credit next to the video.
 
@@ -71,7 +72,7 @@ It can also save a cut list that Adobe Premiere Pro opens as a ready-made timeli
 - Your clips, stills and videos never leave your computer.
 - Reelcut goes online only to download, once, the AI model and the small speech finder, and,
   when you click "Find free music…", to read the free music library's list and download the song
-  you choose (from incompetech.com, or FreePD's music from archive.org). Nothing about your clips is sent anywhere.
+  you choose (from incompetech.com, or the no-credit music from archive.org). Nothing about your clips is sent anywhere.
 - The AI model, the stills, the AI's answers and the small preview copies are kept in a
   `.reelcut` folder in your user folder (`%USERPROFILE%\.reelcut`).
 
@@ -118,6 +119,16 @@ The free music is not part of Reelcut: a song is downloaded only when you choose
   FreePD's own pages, leaves out any whose file is tagged with a licence that asks for credit,
   and checks every download against the file's known MD5. `tools\build_freepd_index.py` made the
   list (`reelcut\freepd.json`).
+- Music by [Komiku](https://freemusicarchive.org/music/Komiku/) and
+  [Loyalty Freak Music](https://freemusicarchive.org/music/Loyalty_Freak_Music/): each song's own
+  page at the Free Music Archive says it is "licensed under a CC0 1.0 Universal License" (public
+  domain, no credit needed); Reelcut keeps the address of that page with every song. The files
+  come from copies at the Internet Archive that match the artist's own files (same name, same
+  size), and every download is checked against its known MD5. Songs shorter than 45 seconds and
+  holiday or horror songs are left out. `tools\build_cc0_index.py` made the list
+  (`reelcut\cc0.json`). One thing to know: some of Komiku's songs have been wrongly claimed on
+  YouTube by others in the past; the note Reelcut saves next to the video shows where the song
+  came from and its licence, which is what is needed to dispute such a claim.
 - Music from [incompetech.com](https://incompetech.com) is by Kevin MacLeod, under
   [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/), which asks for
   the credit Reelcut writes out.
@@ -255,8 +266,12 @@ shows) which feel the music should have, from Bright, Uplifting, Calming, Epic a
 ranks the songs by that feel and by length, so a song doesn't have to start again. Two kinds are
 offered, and Reelcut remembers which you looked at last:
 
-- "Needs no credit": FreePD's songs (about 160 that suit a flying video). Their feel comes from
-  FreePD's category and the mood pictures FreePD gave each song. When the video is made, a note
+- "Needs no credit": FreePD's songs (about 160 that suit a flying video) and about 160 by Komiku
+  and Loyalty Freak Music. FreePD's feels come from its categories and the mood pictures FreePD
+  gave each song; the artists' songs get theirs from the words the artists used (the song's
+  title counts most, then the album and the kinds of music it is listed under), with how lively
+  the song sounds deciding between them (`tools\music_feels.py`). Every song's tempo was measured
+  from its sound, so these are also ranked by a tempo that goes with the style. When the video is made, a note
   of where the music came from is saved as "… - music.txt" next to it, in case YouTube ever shows
   a claim on the music (it can happen even with public-domain music, when someone has wrongly
   registered it).

@@ -1,0 +1,3560 @@
+{
+ "about": "Public-domain (CC0) music that needs no credit. Built by tools/build_cc0_index.py.",
+ "licence": "CC0 1.0 Universal (public domain): is licensed under a CC0 1.0 Universal License, on each song's own page at the Free Music Archive (licence_page)",
+ "artists": {
+  "Komiku": "https://freemusicarchive.org/music/Komiku",
+  "Loyalty Freak Music": "https://freemusicarchive.org/music/Loyalty_Freak_Music"
+ },
+ "files": "https://archive.org/download/",
+ "feel_check": "Word rules, on the 388 of Kevin MacLeod's 802 suitable pieces whose title or genre has such words: the first feel is one of his own in 60 % (always guessing his commonest, Grooving: 39 %), one of the three in 80 %. Liveliness from the sound: r = 0.54 on 154 of his pieces.",
+ "built": "2026-12-11",
+ "pieces": [
+  {
+   "title": "Barque sur le lac",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_04_-_Barque_sur_le_lac.mp3",
+   "length": 205.95,
+   "md5": "87fe0670a2c340efb1ef02fb4c16026b",
+   "size": 8397749,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_04_Barque_sur_le_lac/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 90,
+   "lively": 0.532
+  },
+  {
+   "title": "Bleu",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_13_-_Bleu.mp3",
+   "length": 210.99,
+   "md5": "fbcbb5f3f5378f8beb66094652fab5fc",
+   "size": 8599414,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_13_Bleu/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 129,
+   "lively": 0.433
+  },
+  {
+   "title": "Champ de tournesol",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_03_-_Champ_de_tournesol.mp3",
+   "length": 117.97,
+   "md5": "071da160fc0c22126f042886004381d2",
+   "size": 4878533,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_03_Champ_de_tournesol/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 79,
+   "lively": 0.535
+  },
+  {
+   "title": "De l'herbe sous les pieds",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_09_-_De_lherbe_sous_les_pieds.mp3",
+   "length": 243.96,
+   "md5": "900a84f50b3bd12722351e216535b9ba",
+   "size": 9918076,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_09_De_lherbe_sous_les_pieds/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 127,
+   "lively": 0.47
+  },
+  {
+   "title": "Fouler l'horizon",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_01_-_Fouler_lhorizon.mp3",
+   "length": 107.78,
+   "md5": "be69f6a536f54d014d6f22185da20d8d",
+   "size": 4471023,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_01_Fouler_lhorizon/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 130,
+   "lively": 0.556
+  },
+  {
+   "title": "L'orage et l'aventure",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_15_-_Lorage_et_laventure.mp3",
+   "length": 189.49,
+   "md5": "2ad2558ac274e3e72b2dce4101d275e4",
+   "size": 7739463,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_15_Lorage_et_laventure/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 100,
+   "lively": 0.558
+  },
+  {
+   "title": "La Citadelle",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_05_-_La_Citadelle.mp3",
+   "length": 161.93,
+   "md5": "d89eed53c16b4ee30ed19fe244d1aef2",
+   "size": 6637096,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_05_La_Citadelle/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 130,
+   "lively": 0.532
+  },
+  {
+   "title": "La montagne",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_07_-_La_montagne.mp3",
+   "length": 218.25,
+   "md5": "e58488cae2747845194babce0e5cdf06",
+   "size": 8889896,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_07_La_montagne/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 130,
+   "lively": 0.633
+  },
+  {
+   "title": "La ville aux ponts suspendus",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_06_-_La_ville_aux_ponts_suspendus.mp3",
+   "length": 248.95,
+   "md5": "d2980dc571808bf8a9032dd882b95046",
+   "size": 10117651,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_06_La_ville_aux_ponts_suspendus/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 130,
+   "lively": 0.52
+  },
+  {
+   "title": "Le Grand Village",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_02_-_Le_Grand_Village.mp3",
+   "length": 104.07,
+   "md5": "242e07d694c8d567f7f76b07ab9232dd",
+   "size": 4322647,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_02_Le_Grand_Village/",
+   "feels": [
+    "Uplifting",
+    "Epic",
+    "Relaxed"
+   ],
+   "bpm": 130,
+   "lively": 0.555
+  },
+  {
+   "title": "Pirates libertaires",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_12_-_Pirates_libertaires.mp3",
+   "length": 197.43,
+   "md5": "a109292361e47d4823f3e0556b3f5d2c",
+   "size": 8057112,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_12_Pirates_libertaires/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 86,
+   "lively": 0.568
+  },
+  {
+   "title": "Quelques rues sombres",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_10_-_Quelques_rues_sombres.mp3",
+   "length": 129.93,
+   "md5": "20c7f66085e1e85ac9825dde3ce75e05",
+   "size": 5357096,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_10_Quelques_rues_sombres/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 108,
+   "lively": 0.622
+  },
+  {
+   "title": "Un coin loin du monde",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_14_-_Un_coin_loin_du_monde.mp3",
+   "length": 210.42,
+   "md5": "dbfe685c5d6b0b6aba43aa52a7051a1e",
+   "size": 8576427,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_14_Un_coin_loin_du_monde/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 116,
+   "lively": 0.645
+  },
+  {
+   "title": "Un désert",
+   "artist": "Komiku",
+   "album": "It's time for adventure !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komikuitstimeforadventure/Komiku_-_08_-_Un_dsert.mp3",
+   "length": 245.58,
+   "md5": "1d236ca8189be81a85a8b82d85fee6e4",
+   "size": 9982859,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure_/Komiku_-_Its_time_for_adventure_-_08_Un_dsert/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 111,
+   "lively": 0.566
+  },
+  {
+   "title": "Balance",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_01_-_Balance.mp3",
+   "length": 206.03,
+   "md5": "66f34dd80d9824ce61e2355c58fc626d",
+   "size": 8398836,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_01_Balance/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 120,
+   "lively": 0.448
+  },
+  {
+   "title": "Battle Theme",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_03_-_Battle_Theme.mp3",
+   "length": 165.36,
+   "md5": "39e1e8a74aeb51fa7d9bb58c7db37be6",
+   "size": 6771930,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_03_Battle_Theme/",
+   "feels": [
+    "Action",
+    "Intense",
+    "Uplifting"
+   ],
+   "bpm": 83,
+   "lively": 1.0
+  },
+  {
+   "title": "Chill Out Theme",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_02_-_Chill_Out_Theme.mp3",
+   "length": 187.66,
+   "md5": "6bcab6b43a71b282a067f716b266b7fc",
+   "size": 7664273,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_02_Chill_Out_Theme/",
+   "feels": [
+    "Relaxed",
+    "Calming",
+    "Uplifting"
+   ],
+   "bpm": 117,
+   "lively": 0.473
+  },
+  {
+   "title": "Down the river",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_05_-_Down_the_river.mp3",
+   "length": 114.55,
+   "md5": "c0fc6584eb7406e56e2cd6d85b4ebc2b",
+   "size": 4739603,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_05_Down_the_river/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 84,
+   "lively": 0.617
+  },
+  {
+   "title": "Dreaming of you",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_08_-_Dreaming_of_you.mp3",
+   "length": 171.26,
+   "md5": "78acf5850a660cc15a0616493cd3ddbe",
+   "size": 7008077,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_08_Dreaming_of_you/",
+   "feels": [
+    "Mystical",
+    "Calming",
+    "Uplifting"
+   ],
+   "bpm": 96,
+   "lively": 0.518
+  },
+  {
+   "title": "Fight, run, breath deeply",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_13_-_Fight_run_breath_deeply.mp3",
+   "length": 187.79,
+   "md5": "37ed5216baecfb98c36feea5d8cbe4d2",
+   "size": 7669497,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_13_Fight_run_breath_deeply/",
+   "feels": [
+    "Action",
+    "Calming",
+    "Intense"
+   ],
+   "bpm": 162,
+   "lively": 0.686
+  },
+  {
+   "title": "Filthy",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_06_-_Filthy.mp3",
+   "length": 97.04,
+   "md5": "10ca5db8b34e0b185dc544f692a828d0",
+   "size": 4039522,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_06_Filthy/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 120,
+   "lively": 0.413
+  },
+  {
+   "title": "Frozen Jungle",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_07_-_Frozen_Jungle.mp3",
+   "length": 210.49,
+   "md5": "2991e6bc74d5cfe4bbb2aa0f93f04996",
+   "size": 8577513,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_07_Frozen_Jungle/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 110,
+   "lively": 0.455
+  },
+  {
+   "title": "Remember this shadow",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_11_-_Remember_this_shadow.mp3",
+   "length": 213.16,
+   "md5": "99634b79dd6ad36b6da5d4bd0fa2f948",
+   "size": 8684093,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_11_Remember_this_shadow/",
+   "feels": [
+    "Dark",
+    "Intense",
+    "Uplifting"
+   ],
+   "bpm": 85,
+   "lively": 0.493
+  },
+  {
+   "title": "Sad walk with sad melodica",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_14_-_Sad_walk_with_sad_melodica.mp3",
+   "length": 191.32,
+   "md5": "d79bdaa95a580a461d0cbc081343d350",
+   "size": 7810558,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_14_Sad_walk_with_sad_melodica/",
+   "feels": [
+    "Somber",
+    "Calming",
+    "Uplifting"
+   ],
+   "bpm": 136,
+   "lively": 0.51
+  },
+  {
+   "title": "Something to save",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_10_-_Something_to_save.mp3",
+   "length": 210.83,
+   "md5": "fb27ee9dc8069677a49207d1e808134c",
+   "size": 8591097,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_10_Something_to_save/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 119,
+   "lively": 0.461
+  },
+  {
+   "title": "Tension",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_12_-_Tension.mp3",
+   "length": 201.04,
+   "md5": "cf5a3d247fc9249eccdb24249c61f4f5",
+   "size": 8199260,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_12_Tension/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 119,
+   "lively": 0.502
+  },
+  {
+   "title": "This one is tough",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_09_-_This_one_is_tough.mp3",
+   "length": 178.78,
+   "md5": "ece025bbc96a1c5d02c0cb2e180f5ce1",
+   "size": 7309007,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_09_This_one_is_tough/",
+   "feels": [
+    "Uplifting",
+    "Epic",
+    "Relaxed"
+   ],
+   "bpm": 100,
+   "lively": 0.953
+  },
+  {
+   "title": "Time",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_04_-_Time.mp3",
+   "length": 182.7,
+   "md5": "53b94864da542538ce976a7c48949816",
+   "size": 7465742,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_04_Time/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 110,
+   "lively": 0.517
+  },
+  {
+   "title": "Victory",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 2",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-ItsTimeForAdventureVol2/Komiku_-_15_-_Victory.mp3",
+   "length": 235.05,
+   "md5": "6f4c8067cd2e162e7517170d972ffcf8",
+   "size": 9559717,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_2/Komiku_-_Its_time_for_adventure_vol_2_-_15_Victory/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 100,
+   "lively": 0.442
+  },
+  {
+   "title": "A good bass for gambling",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 3",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku01ChildhoodScene/Komiku_-_06_-_A_good_bass_for_gambling.mp3",
+   "length": 156.03,
+   "md5": "b2fca54f19abcc01b7d57b0f119c9478",
+   "size": 6494133,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_3/Komiku_-_Its_time_for_adventure_vol_3_-_06_A_good_bass_for_gambling/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 120,
+   "lively": 0.526
+  },
+  {
+   "title": "Big person, tiny cities (world map's theme)",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 3",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku01ChildhoodScene/Komiku_-_03_-_Big_person_tiny_cities_world_maps_theme.mp3",
+   "length": 297.12,
+   "md5": "bb5add8c34d86b5aa72a4e94be044cb6",
+   "size": 12137627,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_3/Komiku_-_Its_time_for_adventure_vol_3_-_03_Big_person_tiny_cities_world_maps_theme/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 120,
+   "lively": 0.464
+  },
+  {
+   "title": "Childhood scene",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 3",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku01ChildhoodScene/Komiku_-_01_-_Childhood_scene.mp3",
+   "length": 139.96,
+   "md5": "d9843da36efdd0348f2de83fb0a03367",
+   "size": 5851521,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_3/Komiku_-_Its_time_for_adventure_vol_3_-_01_Childhood_scene/",
+   "feels": [
+    "Somber",
+    "Calming",
+    "Uplifting"
+   ],
+   "bpm": 129,
+   "lively": 0.477
+  },
+  {
+   "title": "Decisive battle with the childhood friend",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 3",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku01ChildhoodScene/Komiku_-_08_-_Decisive_battle_with_the_childhood_friend.mp3",
+   "length": 212.58,
+   "md5": "1d78bef07776ace5f42c72debedd1fa1",
+   "size": 8756337,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_3/Komiku_-_Its_time_for_adventure_vol_3_-_08_Decisive_battle_with_the_childhood_friend/",
+   "feels": [
+    "Action",
+    "Uplifting",
+    "Bright"
+   ],
+   "bpm": 117,
+   "lively": 1.0
+  },
+  {
+   "title": "How to evade a place with no wall",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 3",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku01ChildhoodScene/Komiku_-_05_-_How_to_evade_a_place_with_no_wall.mp3",
+   "length": 281.05,
+   "md5": "b5adfed9e1d32115a5d26945180feb64",
+   "size": 11495015,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_3/Komiku_-_Its_time_for_adventure_vol_3_-_05_How_to_evade_a_place_with_no_wall/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 120,
+   "lively": 0.454
+  },
+  {
+   "title": "Save me from my prison, heroic principal character",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 3",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku01ChildhoodScene/Komiku_-_04_-_Save_me_from_my_prison_heroic_principal_character.mp3",
+   "length": 228.28,
+   "md5": "5cbb72dff24dcee814c1343833b762f8",
+   "size": 9384321,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_3/Komiku_-_Its_time_for_adventure_vol_3_-_04_Save_me_from_my_prison_heroic_principal_character/",
+   "feels": [
+    "Uplifting",
+    "Epic",
+    "Relaxed"
+   ],
+   "bpm": 65,
+   "lively": 0.453
+  },
+  {
+   "title": "The first person crossing the bridge since a century",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 3",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku01ChildhoodScene/Komiku_-_02_-_The_first_person_crossing_the_bridge_since_a_century.mp3",
+   "length": 210.05,
+   "md5": "0bc5597b903d9807cc8adb29b8317b35",
+   "size": 8654982,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_3/Komiku_-_Its_time_for_adventure_vol_3_-_02_The_first_person_crossing_the_bridge_since_a_century/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 108,
+   "lively": 0.441
+  },
+  {
+   "title": "The place that never get old",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 3",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku01ChildhoodScene/Komiku_-_07_-_The_place_that_never_get_old.mp3",
+   "length": 185.55,
+   "md5": "7610ffe87f343656be661f6bc7cd1a3c",
+   "size": 7674868,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_3/Komiku_-_Its_time_for_adventure_vol_3_-_07_The_place_that_never_get_old/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 81,
+   "lively": 0.562
+  },
+  {
+   "title": "You, yourself and the main character",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 3",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku01ChildhoodScene/Komiku_-_09_-_You_yourself_and_the_main_character.mp3",
+   "length": 314.2,
+   "md5": "2f92c740bee0d1cb89d91196d88e96bf",
+   "size": 12820990,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_3/Komiku_-_Its_time_for_adventure_vol_3_-_09_You_yourself_and_the_main_character/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 112,
+   "lively": 0.378
+  },
+  {
+   "title": "Every myths are true stories",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_02_-_Every_myths_are_true_stories.mp3",
+   "length": 213.71,
+   "md5": "3659796ac276664dd4cc928c838f982a",
+   "size": 8742900,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_02_Every_myths_are_true_stories/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 107,
+   "lively": 0.5
+  },
+  {
+   "title": "Fight the apocalypse, but before a quick nap",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_08_-_Fight_the_apocalypse_but_before_a_quick_nap.mp3",
+   "length": 196.23,
+   "md5": "81b1e919dce01728390f28e9ee95a652",
+   "size": 8043863,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_08_Fight_the_apocalypse_but_before_a_quick_nap/",
+   "feels": [
+    "Action",
+    "Intense",
+    "Uplifting"
+   ],
+   "bpm": 147,
+   "lively": 0.357
+  },
+  {
+   "title": "I got 99 broadswords but this one isn't one (store's theme)",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_04_-_I_got_99_broadswords_but_this_one_isnt_one_stores_theme.mp3",
+   "length": 141.35,
+   "md5": "0efeef16296751945e15f77f5ab9bf8c",
+   "size": 5848532,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_04_I_got_99_broadswords_but_this_one_isnt_one_stores_theme/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 130,
+   "lively": 0.519
+  },
+  {
+   "title": "My hobby, destroy the universe, why ? (Evil character's theme)",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_10_-_My_hobby_destroy_the_universe_why__Evil_characters_theme.mp3",
+   "length": 166.53,
+   "md5": "c4f879259b2e2506af1155dde7d22f51",
+   "size": 6855814,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_10_My_hobby_destroy_the_universe_why_-_Evil_characters_theme/",
+   "feels": [
+    "Dark",
+    "Intense",
+    "Uplifting"
+   ],
+   "bpm": 109,
+   "lively": 0.531
+  },
+  {
+   "title": "Nothing will grow here",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_13_-_Nothing_will_grow_here.mp3",
+   "length": 226.48,
+   "md5": "de068d024b03af6ec34b75fcfe9cf726",
+   "size": 9253855,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_13_Nothing_will_grow_here/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 132,
+   "lively": 0.516
+  },
+  {
+   "title": "Opening",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_01_-_Opening.mp3",
+   "length": 121.5,
+   "md5": "bf181d00fb9e924324acfb0724a041aa",
+   "size": 5054410,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_01_Opening/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 130,
+   "lively": 0.602
+  },
+  {
+   "title": "Run ! That boss was a bearing wall !",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_09_-_Run__That_boss_was_a_bearing_wall_.mp3",
+   "length": 189.1,
+   "md5": "8c59ab872e509f7f14002f19ccbb4345",
+   "size": 7758606,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_09_Run__That_boss_was_a_bearing_wall_/",
+   "feels": [
+    "Action",
+    "Intense",
+    "Uplifting"
+   ],
+   "bpm": 90,
+   "lively": 0.913
+  },
+  {
+   "title": "Someday I'll like you but before let me rest in my solitude (Lonely character's theme)",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_06_-_Someday_Ill_like_you_but_before_let_me_rest_in_my_solitude_Lonely_characters_theme.mp3",
+   "length": 168.86,
+   "md5": "953e19b68f78d4c58cae8550931f8a21",
+   "size": 6948810,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_06_Someday_Ill_like_you_but_before_let_me_rest_in_my_solitude_Lonely_characters_theme/",
+   "feels": [
+    "Somber",
+    "Calming",
+    "Uplifting"
+   ],
+   "bpm": 80,
+   "lively": 0.466
+  },
+  {
+   "title": "Sorry, I'm maybe available in an other minor quest ! (Bonus Character's theme)",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_05_-_Sorry_Im_maybe_available_in_an_other_minor_quest__Bonus_Characters_theme.mp3",
+   "length": 184.58,
+   "md5": "75ab550b43bbc8dc1607a8fcb1cefd17",
+   "size": 7577839,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_05_Sorry_Im_maybe_available_in_an_other_minor_quest__Bonus_Characters_theme/",
+   "feels": [
+    "Uplifting",
+    "Epic",
+    "Relaxed"
+   ],
+   "bpm": 85,
+   "lively": 0.732
+  },
+  {
+   "title": "STOP TALKING AND MOVING !! (Game's Mascott's theme)",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_07_-_STOP_TALKING_AND_MOVING__Games_Mascotts_theme.mp3",
+   "length": 116.9,
+   "md5": "559bbfbaab4b62d4cfe36b7f18e036f2",
+   "size": 4870508,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_07_STOP_TALKING_AND_MOVING__Games_Mascotts_theme/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 130,
+   "lively": 0.568
+  },
+  {
+   "title": "The Ultimate Threat",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_14_-_The_Ultimate_Threat.mp3",
+   "length": 289.04,
+   "md5": "69b02253afb10090060398dce2ad4f17",
+   "size": 11756386,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_14_The_Ultimate_Threat/",
+   "feels": [
+    "Dark",
+    "Intense",
+    "Uplifting"
+   ],
+   "bpm": 67,
+   "lively": 0.465
+  },
+  {
+   "title": "The Upside Down World",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_12_-_The_Upside_Down_World.mp3",
+   "length": 193.04,
+   "md5": "38c5a865517b88b32ddcf998b7b06b08",
+   "size": 7916386,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_12_The_Upside_Down_World/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 119,
+   "lively": 0.538
+  },
+  {
+   "title": "Wake up, heroic figure",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_11_-_Wake_up_heroic_figure.mp3",
+   "length": 177.03,
+   "md5": "fdb828b59d20a5959c8ccc08a49362aa",
+   "size": 7275863,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_11_Wake_up_heroic_figure/",
+   "feels": [
+    "Uplifting",
+    "Epic",
+    "Relaxed"
+   ],
+   "bpm": 120,
+   "lively": 0.324
+  },
+  {
+   "title": "Where you hear the prayer (McGuffin theme)",
+   "artist": "Komiku",
+   "album": "It's time for adventure ! vol 4",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Experimental"
+   ],
+   "file": "Komiku-Its_Time_For_Adventure_Vol4/Komiku_-_03_-_Where_you_hear_the_prayer_McGuffin_theme.mp3",
+   "length": 117.37,
+   "md5": "2d38f0de8e0c46c944c8e9890dd4254f",
+   "size": 4889316,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Its_time_for_adventure__vol_4/Komiku_-_Its_time_for_adventure_vol_4_-_03_Where_you_hear_the_prayer_McGuffin_theme/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Epic"
+   ],
+   "bpm": 109,
+   "lively": 0.525
+  },
+  {
+   "title": "Cat City",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_15_-_Cat_City.mp3",
+   "length": 128.03,
+   "md5": "ae3821230b676653c1f39fb04dd0e6ef",
+   "size": 5233714,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_15_Cat_City/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 60,
+   "lively": 0.408
+  },
+  {
+   "title": "Cat Race Challenge",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_19_-_Cat_Race_Challenge.mp3",
+   "length": 64.03,
+   "md5": "8c92e323349b8f75f8fb8f8d728d2b68",
+   "size": 2673714,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_19_Cat_Race_Challenge/",
+   "feels": [
+    "Action",
+    "Intense",
+    "Uplifting"
+   ],
+   "bpm": 76,
+   "lively": 1.0
+  },
+  {
+   "title": "Cave of time",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_52_-_Cave_of_time.mp3",
+   "length": 165.85,
+   "md5": "ce8fd8b0e7e677be1524496a82390fc2",
+   "size": 6761063,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_52_Cave_of_time/",
+   "feels": [
+    "Uplifting",
+    "Bouncy",
+    "Relaxed"
+   ],
+   "bpm": 110,
+   "lively": 0.583
+  },
+  {
+   "title": "Chocolate Valley",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_51_-_Chocolate_Valley.mp3",
+   "length": 122.23,
+   "md5": "bb9c8bf4d8e35ebc4ec02930de6fbc13",
+   "size": 5016083,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_51_Chocolate_Valley/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 110,
+   "lively": 0.322
+  },
+  {
+   "title": "Disco Cat",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_16_-_Disco_Cat.mp3",
+   "length": 60.97,
+   "md5": "3d157fc3bad8cf6e4248aa0b99e99066",
+   "size": 2551461,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_16_Disco_Cat/",
+   "feels": [
+    "Bouncy",
+    "Grooving",
+    "Driving"
+   ],
+   "bpm": 129,
+   "lively": 0.985
+  },
+  {
+   "title": "Escaping like Indiana Jones",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_54_-_Escaping_like_Indiana_Jones.mp3",
+   "length": 96.03,
+   "md5": "90fad0e1160a992934d3067f8c0cf55b",
+   "size": 3968050,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_54_Escaping_like_Indiana_Jones/",
+   "feels": [
+    "Uplifting",
+    "Bouncy",
+    "Relaxed"
+   ],
+   "bpm": 110,
+   "lively": 0.574
+  },
+  {
+   "title": "Escaping the Collapsing Universe",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_30_-_Escaping_the_Collapsing_Universe.mp3",
+   "length": 67.24,
+   "md5": "ffb8e3e737e011e6e138e871cdeaf5b2",
+   "size": 2802237,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_30_Escaping_the_Collapsing_Universe/",
+   "feels": [
+    "Uplifting",
+    "Bouncy",
+    "Relaxed"
+   ],
+   "bpm": 100,
+   "lively": 0.625
+  },
+  {
+   "title": "Fracture of the universe will happen soon",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_14_-_Fracture_of_the_universe_will_happen_soon.mp3",
+   "length": 92.45,
+   "md5": "a03debc8b3289634cfe8347e1950bfcc",
+   "size": 3810563,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_14_Fracture_of_the_universe_will_happen_soon/",
+   "feels": [
+    "Uplifting",
+    "Bouncy",
+    "Relaxed"
+   ],
+   "bpm": 100,
+   "lively": 0.564
+  },
+  {
+   "title": "Gang of alley cats",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_17_-_Gang_of_alley_cats.mp3",
+   "length": 56.03,
+   "md5": "8f08d813ff19ffd9f11dd300c6ae46e0",
+   "size": 2353976,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_17_Gang_of_alley_cats/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 120,
+   "lively": 0.456
+  },
+  {
+   "title": "I'm on a boat !",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_37_-_Im_on_a_boat_.mp3",
+   "length": 108.04,
+   "md5": "0bbf5453a3edc633f6b272a9f60379de",
+   "size": 4448704,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_37_Im_on_a_boat_/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 120,
+   "lively": 0.408
+  },
+  {
+   "title": "Intensive puzzle resolution",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_36_-_Intensive_puzzle_resolution.mp3",
+   "length": 93.96,
+   "md5": "909438a0164664ba47b31b255f2b0415",
+   "size": 3885504,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_36_Intensive_puzzle_resolution/",
+   "feels": [
+    "Uplifting",
+    "Bouncy",
+    "Epic"
+   ],
+   "bpm": 123,
+   "lively": 0.758
+  },
+  {
+   "title": "Land of comestible people",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_49_-_Land_of_comestible_people.mp3",
+   "length": 144.04,
+   "md5": "d66245976a47d989dcb039b6fc9de51d",
+   "size": 5888573,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_49_Land_of_comestible_people/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 119,
+   "lively": 0.378
+  },
+  {
+   "title": "Love Planet",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_32_-_Love_Planet.mp3",
+   "length": 80.04,
+   "md5": "30c7778557ef4200108c48391a8e3cda",
+   "size": 3314237,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_32_Love_Planet/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 120,
+   "lively": 0.543
+  },
+  {
+   "title": "Merfolk Music Box",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_46_-_Merfolk_Music_Box.mp3",
+   "length": 63.5,
+   "md5": "9f999964022c68359818dbbb470cf2a9",
+   "size": 2652817,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_46_Merfolk_Music_Box/",
+   "feels": [
+    "Relaxed",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 120,
+   "lively": 0.378
+  },
+  {
+   "title": "Merfolks Song",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_41_-_Merfolks_Song.mp3",
+   "length": 152.76,
+   "md5": "22992d1af56871d806b7b1b80d5bd656",
+   "size": 6223233,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_41_Merfolks_Song/",
+   "feels": [
+    "Relaxed",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 66,
+   "lively": 0.478
+  },
+  {
+   "title": "Mr Paillettes Theme",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_31_-_Mr_Paillettes_Theme.mp3",
+   "length": 58.04,
+   "md5": "8ba06e91ca6f2fa221c37b57dec518e9",
+   "size": 2434433,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_31_Mr_Paillettes_Theme/",
+   "feels": [
+    "Uplifting",
+    "Bouncy",
+    "Relaxed"
+   ],
+   "bpm": 120,
+   "lively": 0.572
+  },
+  {
+   "title": "Night in a seashell",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_42_-_Night_in_a_seashell.mp3",
+   "length": 64.03,
+   "md5": "95044ab7fce9cd6d3c0b137881e9f592",
+   "size": 2688050,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_42_Night_in_a_seashell/",
+   "feels": [
+    "Dark",
+    "Mystical",
+    "Intense"
+   ],
+   "bpm": 117,
+   "lively": 0.546
+  },
+  {
+   "title": "Paddle Boat",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_38_-_Paddle_Boat.mp3",
+   "length": 54.88,
+   "md5": "ac7c3299c7943d0c433f8851d01ed85a",
+   "size": 2322336,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_38_Paddle_Boat/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 70,
+   "lively": 0.447
+  },
+  {
+   "title": "Poupi Great Adventures : The Arcade Game",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_29_-_Poupi_Great_Adventures__The_Arcade_Game.mp3",
+   "length": 68.57,
+   "md5": "6a344f8ea4d90fa3577b890a04625b28",
+   "size": 2855527,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_29_Poupi_Great_Adventures_-_The_Arcade_Game/",
+   "feels": [
+    "Uplifting",
+    "Bouncy",
+    "Epic"
+   ],
+   "bpm": 103,
+   "lively": 0.558
+  },
+  {
+   "title": "Poupi on a scooter",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_21_-_Poupi_on_a_scooter.mp3",
+   "length": 67.58,
+   "md5": "7a9bb6f74ed214ce140e0f5e8bab948b",
+   "size": 2815821,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_21_Poupi_on_a_scooter/",
+   "feels": [
+    "Uplifting",
+    "Action",
+    "Bouncy"
+   ],
+   "bpm": 99,
+   "lively": 1.0
+  },
+  {
+   "title": "Poupi's Theme",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_02_-_Poupis_Theme.mp3",
+   "length": 52.04,
+   "md5": "d0e9ec85a4bf9b41ee765a1c3a9eb45d",
+   "size": 2194106,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_02_Poupis_Theme/",
+   "feels": [
+    "Uplifting",
+    "Bouncy",
+    "Relaxed"
+   ],
+   "bpm": 120,
+   "lively": 0.549
+  },
+  {
+   "title": "Princess Cheese Burger",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_48_-_Princess_Cheese_Burger.mp3",
+   "length": 84.04,
+   "md5": "80915a0ed00a37c985034beeb11dcf2c",
+   "size": 3488442,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_48_Princess_Cheese_Burger/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 119,
+   "lively": 0.405
+  },
+  {
+   "title": "Quiet Saturday",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_57_-_Quiet_Saturday.mp3",
+   "length": 113.19,
+   "md5": "296ae5ef6b0b8f5943822e393d0bf61d",
+   "size": 4654548,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_57_Quiet_Saturday/",
+   "feels": [
+    "Calming",
+    "Mystical",
+    "Uplifting"
+   ],
+   "bpm": 70,
+   "lively": 0.441
+  },
+  {
+   "title": "Serenity Temple",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_34_-_Serenity_Temple.mp3",
+   "length": 96.03,
+   "md5": "c94d60341fd56616d9d27b1668822625",
+   "size": 3953714,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_34_Serenity_Temple/",
+   "feels": [
+    "Uplifting",
+    "Bouncy",
+    "Relaxed"
+   ],
+   "bpm": 100,
+   "lively": 0.494
+  },
+  {
+   "title": "Sunset on the beach",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_55_-_Sunset_on_the_beach.mp3",
+   "length": 80.04,
+   "md5": "d2d8e4c45640603ab450efe702570a86",
+   "size": 3328573,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_55_Sunset_on_the_beach/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 89,
+   "lively": 0.485
+  },
+  {
+   "title": "SUPER POUPI",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_20_-_SUPER_POUPI.mp3",
+   "length": 55.61,
+   "md5": "5be737753b535d80242ccb9bd7040321",
+   "size": 2337257,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_20_SUPER_POUPI/",
+   "feels": [
+    "Uplifting",
+    "Bouncy",
+    "Relaxed"
+   ],
+   "bpm": 95,
+   "lively": 0.644
+  },
+  {
+   "title": "Swimming with the fish",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_39_-_Swimming_with_the_fish.mp3",
+   "length": 172.04,
+   "md5": "98d94e1a067b15a19f27edbadd3f0021",
+   "size": 7008704,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_39_Swimming_with_the_fish/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 120,
+   "lively": 0.346
+  },
+  {
+   "title": "Tea with Granma",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_56_-_Tea_with_Granma.mp3",
+   "length": 79.1,
+   "md5": "8d4403248d54dbbb401f29fb95394a71",
+   "size": 3290957,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_56_Tea_with_Granma/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 85,
+   "lively": 0.389
+  },
+  {
+   "title": "Tender Lover Poupi",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_23_-_Tender_Lover_Poupi.mp3",
+   "length": 64.03,
+   "md5": "adfabda3af0524851c0e3425e7272d74",
+   "size": 2673714,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_23_Tender_Lover_Poupi/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 60,
+   "lively": 0.343
+  },
+  {
+   "title": "The adventure",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_22_-_The_adventure.mp3",
+   "length": 57.63,
+   "md5": "8660079c7bd1a8c4933d7e4547cd4f48",
+   "size": 2417714,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_22_The_adventure/",
+   "feels": [
+    "Uplifting",
+    "Epic",
+    "Relaxed"
+   ],
+   "bpm": 100,
+   "lively": 0.45
+  },
+  {
+   "title": "The Beach",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_47_-_The_Beach.mp3",
+   "length": 76.83,
+   "md5": "2add994c581f21ecc05b1f24baad4155",
+   "size": 3200050,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_47_The_Beach/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 99,
+   "lively": 0.562
+  },
+  {
+   "title": "The Horizon",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_45_-_The_Horizon.mp3",
+   "length": 65.04,
+   "md5": "81531306193b2a96a81ec057fd39b889",
+   "size": 2728802,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_45_The_Horizon/",
+   "feels": [
+    "Uplifting",
+    "Action",
+    "Bouncy"
+   ],
+   "bpm": 117,
+   "lively": 1.0
+  },
+  {
+   "title": "The Strawberry",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_60_-_The_Strawberry.mp3",
+   "length": 60.03,
+   "md5": "d6caafe165f00b09c30e8dbab164be1a",
+   "size": 2528181,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_60_The_Strawberry/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 119,
+   "lively": 0.421
+  },
+  {
+   "title": "Time Flute's place",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_53_-_Time_Flutes_place.mp3",
+   "length": 86.75,
+   "md5": "9fedef0f20fc7f7de0fdbc63d6a9f09a",
+   "size": 3597112,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_53_Time_Flutes_place/",
+   "feels": [
+    "Uplifting",
+    "Bouncy",
+    "Relaxed"
+   ],
+   "bpm": 112,
+   "lively": 0.516
+  },
+  {
+   "title": "Time to go to space now !!",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_24_-_Time_to_go_to_space_now_.mp3",
+   "length": 81.03,
+   "md5": "b2567749ec40471dd58ece3c0752e44e",
+   "size": 3353943,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_24_Time_to_go_to_space_now_/",
+   "feels": [
+    "Mystical",
+    "Calming",
+    "Uplifting"
+   ],
+   "bpm": 120,
+   "lively": 0.558
+  },
+  {
+   "title": "Travel to the Horizon",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_43_-_Travel_to_the_Horizon.mp3",
+   "length": 96.03,
+   "md5": "be378c049812f19bdae8c0a4aee350a7",
+   "size": 3968050,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_43_Travel_to_the_Horizon/",
+   "feels": [
+    "Uplifting",
+    "Epic",
+    "Bouncy"
+   ],
+   "bpm": 120,
+   "lively": 0.496
+  },
+  {
+   "title": "Treasure finding",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_40_-_Treasure_finding.mp3",
+   "length": 80.04,
+   "md5": "9ee2d3669a518ae045ecf83e077a3a4c",
+   "size": 3328573,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_40_Treasure_finding/",
+   "feels": [
+    "Uplifting",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 120,
+   "lively": 0.363
+  },
+  {
+   "title": "Universe big takedown",
+   "artist": "Komiku",
+   "album": "Poupi's incredible adventures !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Chiptune",
+    "Instrumental"
+   ],
+   "file": "Komiku-Poupis_incredible_adventures/Komiku_-_58_-_Universe_big_takedown.mp3",
+   "length": 64.03,
+   "md5": "a6509c89f17fae36cff221b6b9a0b2de",
+   "size": 2688050,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Poupis_incredible_adventures_/Komiku_-_Poupis_incredible_adventures__-_58_Universe_big_takedown/",
+   "feels": [
+    "Uplifting",
+    "Bouncy",
+    "Epic"
+   ],
+   "bpm": 120,
+   "lively": 0.756
+  },
+  {
+   "title": "Facing it",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_14_-_Facing_it.mp3",
+   "length": 115.23,
+   "md5": "ae9b7a61c17f7b4aadf85912712e7129",
+   "size": 4731954,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_14_Facing_it/",
+   "feels": [
+    "Relaxed",
+    "Uplifting"
+   ],
+   "bpm": 100,
+   "lively": 0.532
+  },
+  {
+   "title": "Friends, 2018",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_04_-_Friends_2018.mp3",
+   "length": 64.03,
+   "md5": "228671b61286eab92544d5a2547eb9f9",
+   "size": 2683954,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_04_Friends_2018/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 90,
+   "lively": 0.417
+  },
+  {
+   "title": "Friends, 2068",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_11_-_Friends_2068.mp3",
+   "length": 74.71,
+   "md5": "b38ad985eaeebe8ed25f4d9f2e1de074",
+   "size": 3111318,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_11_Friends_2068/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 90,
+   "lively": 0.41
+  },
+  {
+   "title": "Get Ready",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_06_-_Get_Ready.mp3",
+   "length": 75.05,
+   "md5": "5a60171974f776c876c42d096793ca8e",
+   "size": 3124901,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_06_Get_Ready/",
+   "feels": [
+    "Uplifting",
+    "Relaxed"
+   ],
+   "bpm": 120,
+   "lively": 0.58
+  },
+  {
+   "title": "Is everything of this is true ?",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_10_-_Is_everything_of_this_is_true_.mp3",
+   "length": 136.05,
+   "md5": "57bea39b05de4dc652eeda1043c3a49f",
+   "size": 5564738,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_10_Is_everything_of_this_is_true_-/",
+   "feels": [
+    "Relaxed",
+    "Uplifting"
+   ],
+   "bpm": 120,
+   "lively": 0.458
+  },
+  {
+   "title": "Remember the time we use to play",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_02_-_Remember_the_time_we_use_to_play.mp3",
+   "length": 96.03,
+   "md5": "ade0b29bd6e8ded8a119a709e17ef858",
+   "size": 3963954,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_02_Remember_the_time_we_use_to_play/",
+   "feels": [
+    "Relaxed",
+    "Uplifting"
+   ],
+   "bpm": 120,
+   "lively": 0.419
+  },
+  {
+   "title": "Rupture",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_08_-_Rupture.mp3",
+   "length": 107.05,
+   "md5": "0380e96fb36f5bbe65d0e7883819ecfb",
+   "size": 4404901,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_08_Rupture/",
+   "feels": [
+    "Relaxed",
+    "Uplifting"
+   ],
+   "bpm": 120,
+   "lively": 0.494
+  },
+  {
+   "title": "Tale on the Late (Main Theme)",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_01_-_Tale_on_the_Late_Main_Theme.mp3",
+   "length": 76.46,
+   "md5": "d3a82da554617a5921dfe43e84778765",
+   "size": 3181326,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_01_Tale_on_the_Late_Main_Theme/",
+   "feels": [
+    "Uplifting",
+    "Relaxed"
+   ],
+   "bpm": 140,
+   "lively": 0.63
+  },
+  {
+   "title": "The road we use to travel when we were kids",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_03_-_The_road_we_use_to_travel_when_we_were_kids.mp3",
+   "length": 140.36,
+   "md5": "0fbce4d76cb18fe4e14b1788bc6c51a3",
+   "size": 5737146,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_03_The_road_we_use_to_travel_when_we_were_kids/",
+   "feels": [
+    "Uplifting",
+    "Epic",
+    "Relaxed"
+   ],
+   "bpm": 129,
+   "lively": 0.581
+  },
+  {
+   "title": "The Wind",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_13_-_The_Wind.mp3",
+   "length": 114.05,
+   "md5": "703821a00f44b4b5d620c823096e8e0e",
+   "size": 4684934,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_13_The_Wind/",
+   "feels": [
+    "Relaxed",
+    "Uplifting"
+   ],
+   "bpm": 119,
+   "lively": 0.523
+  },
+  {
+   "title": "Village, 2018",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_05_-_Village_2018.mp3",
+   "length": 67.71,
+   "md5": "78638d74a9f9ee38885a0aa89280e6fc",
+   "size": 2831285,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_05_Village_2018/",
+   "feels": [
+    "Relaxed",
+    "Uplifting"
+   ],
+   "bpm": 90,
+   "lively": 0.375
+  },
+  {
+   "title": "Village, 2068",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_09_-_Village_2068.mp3",
+   "length": 131.94,
+   "md5": "d53a8aeb4f3689e3a9b516f058ad8ce9",
+   "size": 5400689,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_09_Village_2068/",
+   "feels": [
+    "Relaxed",
+    "Uplifting"
+   ],
+   "bpm": 99,
+   "lively": 0.424
+  },
+  {
+   "title": "We have to do something",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_12_-_We_have_to_do_something.mp3",
+   "length": 118.2,
+   "md5": "8feafb14a675404c001d4e24eccd8f52",
+   "size": 4851073,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_12_We_have_to_do_something/",
+   "feels": [
+    "Uplifting",
+    "Relaxed"
+   ],
+   "bpm": 130,
+   "lively": 0.588
+  },
+  {
+   "title": "Welcome to the machine",
+   "artist": "Komiku",
+   "album": "Tale on the Late",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Contemporary Classical 1147",
+    "Instrumental"
+   ],
+   "file": "Komiku-TaleOnTheLate/Komiku_-_07_-_Welcome_to_the_machine.mp3",
+   "length": 76.04,
+   "md5": "58e2f5a8e95e9ea5e2d15bd074dd1835",
+   "size": 3164608,
+   "licence_page": "https://freemusicarchive.org/music/Komiku/Tale_on_the_Late/Komiku_-_Tale_on_the_Late_-_07_Welcome_to_the_machine/",
+   "feels": [
+    "Relaxed",
+    "Uplifting"
+   ],
+   "bpm": 120,
+   "lively": 0.54
+  },
+  {
+   "title": "Dancing Fool",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_09_-_Dancing_Fool.mp3",
+   "length": 256.03,
+   "md5": "2447acf41c78ab3cfa8673b501662939",
+   "size": 10340402,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_09_Dancing_Fool/",
+   "feels": [
+    "Grooving",
+    "Relaxed"
+   ],
+   "bpm": 136,
+   "lively": 0.801
+  },
+  {
+   "title": "Dirty shoes blues",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_04_-_Dirty_shoes_blues.mp3",
+   "length": 183.8,
+   "md5": "51af3c0858385fd17582c4761c4d5cd4",
+   "size": 7451260,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_04_Dirty_shoes_blues/",
+   "feels": [
+    "Grooving",
+    "Relaxed"
+   ],
+   "bpm": 130,
+   "lively": 0.513
+  },
+  {
+   "title": "Don't listen to the words they say",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_07_-_Dont_listen_to_the_words_they_say.mp3",
+   "length": 221.7,
+   "md5": "acba81bafac2b16beeae4684cde42713",
+   "size": 8967407,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_07_Dont_listen_to_the_words_they_say/",
+   "feels": [
+    "Grooving",
+    "Relaxed"
+   ],
+   "bpm": 130,
+   "lively": 0.484
+  },
+  {
+   "title": "Enby",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_12_-_Enby.mp3",
+   "length": 189.62,
+   "md5": "f86b0f6c5f4e79f3ee5f44a754656f25",
+   "size": 7684272,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_12_Enby/",
+   "feels": [
+    "Grooving",
+    "Relaxed"
+   ],
+   "bpm": 70,
+   "lively": 0.558
+  },
+  {
+   "title": "Friend to friend",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_02_-_Friend_to_friend.mp3",
+   "length": 163.5,
+   "md5": "0872f2e9a713a766d12395a798693afc",
+   "size": 6639374,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_02_Friend_to_friend/",
+   "feels": [
+    "Bright",
+    "Grooving",
+    "Bouncy"
+   ],
+   "bpm": 86,
+   "lively": 0.549
+  },
+  {
+   "title": "Harsh Love",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_13_-_Harsh_Love.mp3",
+   "length": 207.8,
+   "md5": "4174e012553495b9156a0b2795db0cb4",
+   "size": 8411521,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_13_Harsh_Love/",
+   "feels": [
+    "Bright",
+    "Grooving",
+    "Bouncy"
+   ],
+   "bpm": 130,
+   "lively": 0.502
+  },
+  {
+   "title": "Hope and Love",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_16_-_Hope_and_Love.mp3",
+   "length": 261.62,
+   "md5": "40eed92268fe955c322f7d499281894a",
+   "size": 10564011,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_16_Hope_and_Love/",
+   "feels": [
+    "Uplifting",
+    "Bright",
+    "Grooving"
+   ],
+   "bpm": 140,
+   "lively": 0.442
+  },
+  {
+   "title": "I care",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_08_-_I_care.mp3",
+   "length": 211.8,
+   "md5": "8ed70a10af67a2fb8357b4ac005939d6",
+   "size": 8571390,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_08_I_care/",
+   "feels": [
+    "Grooving",
+    "Relaxed"
+   ],
+   "bpm": 131,
+   "lively": 0.425
+  },
+  {
+   "title": "Let's be serious a second",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_11_-_Lets_be_serious_a_second.mp3",
+   "length": 169.46,
+   "md5": "01b3c8fd1ef13b70e5670a5856778e0d",
+   "size": 6877611,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_11_Lets_be_serious_a_second/",
+   "feels": [
+    "Grooving",
+    "Relaxed"
+   ],
+   "bpm": 151,
+   "lively": 0.605
+  },
+  {
+   "title": "Sensual Melancholia",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_03_-_Sensual_Melancholia.mp3",
+   "length": 275.33,
+   "md5": "956f81721109fe946fc75f84e09aa792",
+   "size": 11112582,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_03_Sensual_Melancholia/",
+   "feels": [
+    "Somber",
+    "Grooving",
+    "Calming"
+   ],
+   "bpm": 105,
+   "lively": 0.563
+  },
+  {
+   "title": "Slow Pogo",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_10_-_Slow_Pogo.mp3",
+   "length": 199.5,
+   "md5": "d7bd8d5455355d8ef40a08a106ddaf11",
+   "size": 8079243,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_10_Slow_Pogo/",
+   "feels": [
+    "Relaxed",
+    "Grooving",
+    "Calming"
+   ],
+   "bpm": 129,
+   "lively": 0.599
+  },
+  {
+   "title": "Summer Pride",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_17_-_Summer_Pride.mp3",
+   "length": 173.27,
+   "md5": "ca63abdaccbc3d212e1c965cb8144a96",
+   "size": 7030166,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_17_Summer_Pride/",
+   "feels": [
+    "Bright",
+    "Grooving",
+    "Bouncy"
+   ],
+   "bpm": 113,
+   "lively": 0.55
+  },
+  {
+   "title": "Sunglasses",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_01_-_Sunglasses.mp3",
+   "length": 169.64,
+   "md5": "775c926a5bdf65acf2871b07a72f32f3",
+   "size": 6884925,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_01_Sunglasses/",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Grooving"
+   ],
+   "bpm": 87,
+   "lively": 0.755
+  },
+  {
+   "title": "Talk to me",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_06_-_Talk_to_me.mp3",
+   "length": 204.28,
+   "md5": "29a6f621418875ca722684bde1c6d981",
+   "size": 8270460,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_06_Talk_to_me/",
+   "feels": [
+    "Grooving",
+    "Relaxed"
+   ],
+   "bpm": 129,
+   "lively": 0.593
+  },
+  {
+   "title": "The candle",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_05_-_The_candle.mp3",
+   "length": 247.9,
+   "md5": "d76f391248d6c510ab35b5aca2cd5abd",
+   "size": 10015439,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_05_The_candle/",
+   "feels": [
+    "Grooving",
+    "Relaxed"
+   ],
+   "bpm": 70,
+   "lively": 0.487
+  },
+  {
+   "title": "The Decision",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_14_-_The_Decision.mp3",
+   "length": 288.03,
+   "md5": "6a3025e705fe89ca6e673a7d6f72e8c9",
+   "size": 11620402,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_14_The_Decision/",
+   "feels": [
+    "Grooving",
+    "Relaxed"
+   ],
+   "bpm": 120,
+   "lively": 0.475
+  },
+  {
+   "title": "Walking Shoes",
+   "artist": "Loyalty Freak Music",
+   "album": "INSTRUMENTAL R&B BEATS TO SING OR RAP ON",
+   "genres": [
+    "Hip-Hop"
+   ],
+   "file": "LoyaltyFreakMusic-INSTRUMENTALRBBEATSTOSINGORRAPON/Loyalty_Freak_Music_-_15_-_Walking_Shoes.mp3",
+   "length": 167.18,
+   "md5": "22cbacc707241ea4e02a3a1d64e4ab3a",
+   "size": 6786705,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON/Loyalty_Freak_Music_-_INSTRUMENTAL_RB_BEATS_TO_SING_OR_RAP_ON_-_15_Walking_Shoes/",
+   "feels": [
+    "Grooving",
+    "Relaxed"
+   ],
+   "bpm": 87,
+   "lively": 0.488
+  },
+  {
+   "title": "Beach",
+   "artist": "Loyalty Freak Music",
+   "album": "MELODIES WITH A BEAT",
+   "genres": [
+    "Lo-fi",
+    "Alternative Hip-Hop",
+    "Chill-out",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223/Loyalty_Freak_Music_-_08_-_Beach.mp3",
+   "length": 161.04,
+   "md5": "50bc7e9ab5fe95630e2b60fd48a63225",
+   "size": 6503266,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MELODIES_WITH_A_BEAT/Loyalty_Freak_Music_-_MELODIES_WITH_A_BEAT_-_08_Beach/",
+   "feels": [
+    "Bright",
+    "Relaxed",
+    "Grooving"
+   ],
+   "bpm": 60,
+   "lively": 0.459
+  },
+  {
+   "title": "Hangover",
+   "artist": "Loyalty Freak Music",
+   "album": "MELODIES WITH A BEAT",
+   "genres": [
+    "Lo-fi",
+    "Alternative Hip-Hop",
+    "Chill-out",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223/Loyalty_Freak_Music_-_10_-_Hangover.mp3",
+   "length": 193.04,
+   "md5": "b4bac4d777a120464aabf854ceeabfcb",
+   "size": 7783266,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MELODIES_WITH_A_BEAT/Loyalty_Freak_Music_-_MELODIES_WITH_A_BEAT_-_10_Hangover/",
+   "feels": [
+    "Relaxed",
+    "Grooving",
+    "Calming"
+   ],
+   "bpm": 120,
+   "lively": 0.463
+  },
+  {
+   "title": "Love Her",
+   "artist": "Loyalty Freak Music",
+   "album": "MELODIES WITH A BEAT",
+   "genres": [
+    "Lo-fi",
+    "Alternative Hip-Hop",
+    "Chill-out",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223/Loyalty_Freak_Music_-_04_-_Love_Her.mp3",
+   "length": 145.03,
+   "md5": "adfd69bd6b3a64565b72357ddb80ac7d",
+   "size": 5862743,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MELODIES_WITH_A_BEAT/Loyalty_Freak_Music_-_MELODIES_WITH_A_BEAT_-_04_Love_Her/",
+   "feels": [
+    "Bright",
+    "Relaxed",
+    "Grooving"
+   ],
+   "bpm": 119,
+   "lively": 0.488
+  },
+  {
+   "title": "Love Him",
+   "artist": "Loyalty Freak Music",
+   "album": "MELODIES WITH A BEAT",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223/Loyalty_Freak_Music_-_03_-_Love_Him.mp3",
+   "length": 197.04,
+   "md5": "a01da50a23b021c603b852328e14730a",
+   "size": 7943135,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MELODIES_WITH_A_BEAT/Loyalty_Freak_Music_-_MELODIES_WITH_A_BEAT_-_03_Love_Him/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 120,
+   "lively": 0.478
+  },
+  {
+   "title": "Old Saga",
+   "artist": "Loyalty Freak Music",
+   "album": "MELODIES WITH A BEAT",
+   "genres": [
+    "Lo-fi",
+    "Alternative Hip-Hop",
+    "Chill-out",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223/Loyalty_Freak_Music_-_02_-_Old_Saga.mp3",
+   "length": 150.36,
+   "md5": "7c16e3567a098f53c8b63f7e8650e7f6",
+   "size": 6075902,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MELODIES_WITH_A_BEAT/Loyalty_Freak_Music_-_MELODIES_WITH_A_BEAT_-_02_Old_Saga/",
+   "feels": [
+    "Relaxed",
+    "Grooving",
+    "Calming"
+   ],
+   "bpm": 90,
+   "lively": 0.443
+  },
+  {
+   "title": "Shoepop",
+   "artist": "Loyalty Freak Music",
+   "album": "MELODIES WITH A BEAT",
+   "genres": [
+    "Lo-fi",
+    "Alternative Hip-Hop",
+    "Chill-out",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223/Loyalty_Freak_Music_-_09_-_Shoepop.mp3",
+   "length": 164.23,
+   "md5": "289783b17b2d70fdf755759d281a2c2a",
+   "size": 6630743,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MELODIES_WITH_A_BEAT/Loyalty_Freak_Music_-_MELODIES_WITH_A_BEAT_-_09_Shoepop/",
+   "feels": [
+    "Grooving",
+    "Relaxed",
+    "Calming"
+   ],
+   "bpm": 101,
+   "lively": 0.532
+  },
+  {
+   "title": "Softly",
+   "artist": "Loyalty Freak Music",
+   "album": "MELODIES WITH A BEAT",
+   "genres": [
+    "Lo-fi",
+    "Alternative Hip-Hop",
+    "Chill-out",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223/Loyalty_Freak_Music_-_06_-_Softly.mp3",
+   "length": 261.62,
+   "md5": "2efa749b780876d782953ca120d81b74",
+   "size": 10526123,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MELODIES_WITH_A_BEAT/Loyalty_Freak_Music_-_MELODIES_WITH_A_BEAT_-_06_Softly/",
+   "feels": [
+    "Relaxed",
+    "Calming",
+    "Grooving"
+   ],
+   "bpm": 93,
+   "lively": 0.503
+  },
+  {
+   "title": "Standing",
+   "artist": "Loyalty Freak Music",
+   "album": "MELODIES WITH A BEAT",
+   "genres": [
+    "Lo-fi",
+    "Alternative Hip-Hop",
+    "Chill-out",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223/Loyalty_Freak_Music_-_11_-_Standing.mp3",
+   "length": 161.04,
+   "md5": "b5d72b5abc83f70d59c1e0247d1fa4a5",
+   "size": 6503266,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MELODIES_WITH_A_BEAT/Loyalty_Freak_Music_-_MELODIES_WITH_A_BEAT_-_11_Standing/",
+   "feels": [
+    "Relaxed",
+    "Grooving",
+    "Calming"
+   ],
+   "bpm": 119,
+   "lively": 0.499
+  },
+  {
+   "title": "Sweet Me",
+   "artist": "Loyalty Freak Music",
+   "album": "MELODIES WITH A BEAT",
+   "genres": [
+    "Lo-fi",
+    "Alternative Hip-Hop",
+    "Chill-out",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223/Loyalty_Freak_Music_-_07_-_Sweet_Me.mp3",
+   "length": 201.04,
+   "md5": "608bf1369d2c6c36d0c1b67228e1ba5e",
+   "size": 8103004,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MELODIES_WITH_A_BEAT/Loyalty_Freak_Music_-_MELODIES_WITH_A_BEAT_-_07_Sweet_Me/",
+   "feels": [
+    "Bright",
+    "Relaxed",
+    "Grooving"
+   ],
+   "bpm": 120,
+   "lively": 0.451
+  },
+  {
+   "title": "Sweet They",
+   "artist": "Loyalty Freak Music",
+   "album": "MELODIES WITH A BEAT",
+   "genres": [
+    "Lo-fi",
+    "Alternative Hip-Hop",
+    "Chill-out",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223/Loyalty_Freak_Music_-_14_-_Sweet_They.mp3",
+   "length": 224.03,
+   "md5": "ce3443214bf5c53cab3ab267aef4c954",
+   "size": 9022514,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MELODIES_WITH_A_BEAT/Loyalty_Freak_Music_-_MELODIES_WITH_A_BEAT_-_14_Sweet_They/",
+   "feels": [
+    "Bright",
+    "Grooving",
+    "Relaxed"
+   ],
+   "bpm": 119,
+   "lively": 0.504
+  },
+  {
+   "title": "Sweet You",
+   "artist": "Loyalty Freak Music",
+   "album": "MELODIES WITH A BEAT",
+   "genres": [
+    "Lo-fi",
+    "Alternative Hip-Hop",
+    "Chill-out",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223/Loyalty_Freak_Music_-_01_-_Sweet_You.mp3",
+   "length": 160.03,
+   "md5": "978a5739897a95a038a7174dfb5ff8ba",
+   "size": 6462514,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MELODIES_WITH_A_BEAT/Loyalty_Freak_Music_-_MELODIES_WITH_A_BEAT_-_01_Sweet_You/",
+   "feels": [
+    "Bright",
+    "Grooving",
+    "Relaxed"
+   ],
+   "bpm": 120,
+   "lively": 0.504
+  },
+  {
+   "title": "Untitled",
+   "artist": "Loyalty Freak Music",
+   "album": "MELODIES WITH A BEAT",
+   "genres": [
+    "Lo-fi",
+    "Alternative Hip-Hop",
+    "Chill-out",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223/Loyalty_Freak_Music_-_12_-_Untitled.mp3",
+   "length": 137.04,
+   "md5": "876bd2acca393a068f553b9d818ff6f3",
+   "size": 5543004,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MELODIES_WITH_A_BEAT/Loyalty_Freak_Music_-_MELODIES_WITH_A_BEAT_-_12_Untitled/",
+   "feels": [
+    "Grooving",
+    "Relaxed",
+    "Calming"
+   ],
+   "bpm": 120,
+   "lively": 0.52
+  },
+  {
+   "title": "Work",
+   "artist": "Loyalty Freak Music",
+   "album": "MELODIES WITH A BEAT",
+   "genres": [
+    "Lo-fi",
+    "Alternative Hip-Hop",
+    "Chill-out",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicMELODIESWITHABEAT2018030251947223/Loyalty_Freak_Music_-_13_-_Work.mp3",
+   "length": 145.03,
+   "md5": "d54a32b31d96ef13fc00b920c288dd4e",
+   "size": 5862743,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MELODIES_WITH_A_BEAT/Loyalty_Freak_Music_-_MELODIES_WITH_A_BEAT_-_13_Work/",
+   "feels": [
+    "Grooving",
+    "Relaxed",
+    "Calming"
+   ],
+   "bpm": 120,
+   "lively": 0.549
+  },
+  {
+   "title": "Lag",
+   "artist": "Loyalty Freak Music",
+   "album": "MINIMAL AMBIENT BOUNCE",
+   "genres": [
+    "Electronic",
+    "Soundtrack",
+    "Techno",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusic-minimalAmbientBounce/Loyalty_Freak_Music_-_06_-_Lag.mp3",
+   "length": 269.84,
+   "md5": "10dfbbef5c87062ac2fd2b1da3af45d8",
+   "size": 10871650,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MINIMAL_AMBIENT_BOUNCE/Loyalty_Freak_Music_-_MINIMAL_AMBIENT_BOUNCE_-_06_Lag/",
+   "feels": [
+    "Grooving",
+    "Bouncy",
+    "Driving"
+   ],
+   "bpm": 126,
+   "lively": 0.475
+  },
+  {
+   "title": "No Cadillac",
+   "artist": "Loyalty Freak Music",
+   "album": "MINIMAL AMBIENT BOUNCE",
+   "genres": [
+    "Electronic",
+    "Soundtrack",
+    "Techno",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusic-minimalAmbientBounce/Loyalty_Freak_Music_-_07_-_No_Cadillac.mp3",
+   "length": 171.18,
+   "md5": "a9efe12aed38f06523a0a255d4c9cf18",
+   "size": 6925070,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MINIMAL_AMBIENT_BOUNCE/Loyalty_Freak_Music_-_MINIMAL_AMBIENT_BOUNCE_-_07_No_Cadillac/",
+   "feels": [
+    "Grooving",
+    "Bouncy",
+    "Calming"
+   ],
+   "bpm": 140,
+   "lively": 0.437
+  },
+  {
+   "title": "Old Key",
+   "artist": "Loyalty Freak Music",
+   "album": "MINIMAL AMBIENT BOUNCE",
+   "genres": [
+    "Electronic",
+    "Soundtrack",
+    "Techno",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusic-minimalAmbientBounce/Loyalty_Freak_Music_-_03_-_Old_Key.mp3",
+   "length": 157.88,
+   "md5": "1ed2747e4aa2a1e53d248ac070f5d2f4",
+   "size": 6393217,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MINIMAL_AMBIENT_BOUNCE/Loyalty_Freak_Music_-_MINIMAL_AMBIENT_BOUNCE_-_03_Old_Key/",
+   "feels": [
+    "Grooving",
+    "Bouncy",
+    "Calming"
+   ],
+   "bpm": 76,
+   "lively": 0.443
+  },
+  {
+   "title": "Once more with you",
+   "artist": "Loyalty Freak Music",
+   "album": "MINIMAL AMBIENT BOUNCE",
+   "genres": [
+    "Electronic",
+    "Soundtrack",
+    "Techno",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusic-minimalAmbientBounce/Loyalty_Freak_Music_-_01_-_Once_more_with_you.mp3",
+   "length": 183.43,
+   "md5": "f03e761f9880b3bf1504223568d0b057",
+   "size": 7415127,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MINIMAL_AMBIENT_BOUNCE/Loyalty_Freak_Music_-_MINIMAL_AMBIENT_BOUNCE_-_01_Once_more_with_you/",
+   "feels": [
+    "Grooving",
+    "Bouncy",
+    "Driving"
+   ],
+   "bpm": 66,
+   "lively": 0.569
+  },
+  {
+   "title": "One Cool Minute",
+   "artist": "Loyalty Freak Music",
+   "album": "MINIMAL AMBIENT BOUNCE",
+   "genres": [
+    "Electronic",
+    "Soundtrack",
+    "Techno",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusic-minimalAmbientBounce/Loyalty_Freak_Music_-_02_-_One_Cool_Minute.mp3",
+   "length": 193.04,
+   "md5": "1541428fb31d2c2cfbb5772507e6ba39",
+   "size": 7799650,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MINIMAL_AMBIENT_BOUNCE/Loyalty_Freak_Music_-_MINIMAL_AMBIENT_BOUNCE_-_02_One_Cool_Minute/",
+   "feels": [
+    "Grooving",
+    "Bouncy",
+    "Driving"
+   ],
+   "bpm": 120,
+   "lively": 0.511
+  },
+  {
+   "title": "Static Shoes",
+   "artist": "Loyalty Freak Music",
+   "album": "MINIMAL AMBIENT BOUNCE",
+   "genres": [
+    "Electronic",
+    "Soundtrack",
+    "Techno",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusic-minimalAmbientBounce/Loyalty_Freak_Music_-_04_-_Static_Shoes.mp3",
+   "length": 233.09,
+   "md5": "5704e284b6f8779427ad31f7b9d46a40",
+   "size": 9401478,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MINIMAL_AMBIENT_BOUNCE/Loyalty_Freak_Music_-_MINIMAL_AMBIENT_BOUNCE_-_04_Static_Shoes/",
+   "feels": [
+    "Grooving",
+    "Bouncy",
+    "Driving"
+   ],
+   "bpm": 120,
+   "lively": 0.514
+  },
+  {
+   "title": "Waiting TTTT",
+   "artist": "Loyalty Freak Music",
+   "album": "MINIMAL AMBIENT BOUNCE",
+   "genres": [
+    "Electronic",
+    "Soundtrack",
+    "Techno",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusic-minimalAmbientBounce/Loyalty_Freak_Music_-_05_-_Waiting_TTTT.mp3",
+   "length": 175.05,
+   "md5": "c0d7afb3a286fe97a0755740915bffbd",
+   "size": 7079715,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/MINIMAL_AMBIENT_BOUNCE/Loyalty_Freak_Music_-_MINIMAL_AMBIENT_BOUNCE_-_05_Waiting_TTTT/",
+   "feels": [
+    "Grooving",
+    "Bouncy",
+    "Driving"
+   ],
+   "bpm": 107,
+   "lively": 0.464
+  },
+  {
+   "title": "Anarchobliss",
+   "artist": "Loyalty Freak Music",
+   "album": "POSITIVE ATTITUDE !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusicPOSITIVEATTITUDE20170920175908839/Loyalty_Freak_Music_-_07_-_Anarchobliss.mp3",
+   "length": 135.58,
+   "md5": "9921ca26b082a36a7c1d667d51461716",
+   "size": 5486538,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/POSITIVE_ATTITUDE_/Loyalty_Freak_Music_-_POSITIVE_ATTITUDE__-_07_Anarchobliss/",
+   "feels": [
+    "Uplifting",
+    "Bright",
+    "Bouncy"
+   ],
+   "bpm": 162,
+   "lively": 0.69
+  },
+  {
+   "title": "Go to the Picnic",
+   "artist": "Loyalty Freak Music",
+   "album": "POSITIVE ATTITUDE !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusicPOSITIVEATTITUDE20170920175908839/Loyalty_Freak_Music_-_01_-_Go_to_the_Picnic.mp3",
+   "length": 187.04,
+   "md5": "28114234915a210e426b18b3be39753b",
+   "size": 7544987,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/POSITIVE_ATTITUDE_/Loyalty_Freak_Music_-_POSITIVE_ATTITUDE__-_01_Go_to_the_Picnic/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 141,
+   "lively": 0.526
+  },
+  {
+   "title": "Hug Convoy",
+   "artist": "Loyalty Freak Music",
+   "album": "POSITIVE ATTITUDE !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusicPOSITIVEATTITUDE20170920175908839/Loyalty_Freak_Music_-_02_-_Hug_Convoy.mp3",
+   "length": 200.54,
+   "md5": "948f6fca8038970ca33e5a2c2c6db71e",
+   "size": 8085199,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/POSITIVE_ATTITUDE_/Loyalty_Freak_Music_-_POSITIVE_ATTITUDE__-_02_Hug_Convoy/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 80,
+   "lively": 0.558
+  },
+  {
+   "title": "Ice Cream with you",
+   "artist": "Loyalty Freak Music",
+   "album": "POSITIVE ATTITUDE !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusicPOSITIVEATTITUDE20170920175908839/Loyalty_Freak_Music_-_05_-_Ice_Cream_with_you.mp3",
+   "length": 167.44,
+   "md5": "400c181cb2f3eb013fc564382f74d646",
+   "size": 6761314,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/POSITIVE_ATTITUDE_/Loyalty_Freak_Music_-_POSITIVE_ATTITUDE__-_05_Ice_Cream_with_you/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 151,
+   "lively": 0.529
+  },
+  {
+   "title": "Love Train",
+   "artist": "Loyalty Freak Music",
+   "album": "POSITIVE ATTITUDE !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusicPOSITIVEATTITUDE20170920175908839/Loyalty_Freak_Music_-_03_-_Love_Train.mp3",
+   "length": 121.05,
+   "md5": "51a937e4caa722c3ff5dc29bcd751c0b",
+   "size": 4905575,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/POSITIVE_ATTITUDE_/Loyalty_Freak_Music_-_POSITIVE_ATTITUDE__-_03_Love_Train/",
+   "feels": [
+    "Bright",
+    "Somber",
+    "Uplifting"
+   ],
+   "bpm": 120,
+   "lively": 0.593
+  },
+  {
+   "title": "Street of love",
+   "artist": "Loyalty Freak Music",
+   "album": "POSITIVE ATTITUDE !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusicPOSITIVEATTITUDE20170920175908839/Loyalty_Freak_Music_-_06_-_Street_of_love.mp3",
+   "length": 165.28,
+   "md5": "3af7014e26fdb9452ae54f6ac1777c00",
+   "size": 6674587,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/POSITIVE_ATTITUDE_/Loyalty_Freak_Music_-_POSITIVE_ATTITUDE__-_06_Street_of_love/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 120,
+   "lively": 0.625
+  },
+  {
+   "title": "Sweet Sun",
+   "artist": "Loyalty Freak Music",
+   "album": "POSITIVE ATTITUDE !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusicPOSITIVEATTITUDE20170920175908839/Loyalty_Freak_Music_-_04_-_Sweet_Sun.mp3",
+   "length": 119.51,
+   "md5": "d89b170962a22cd45528d964712de6e1",
+   "size": 4843926,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/POSITIVE_ATTITUDE_/Loyalty_Freak_Music_-_POSITIVE_ATTITUDE__-_04_Sweet_Sun/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 83,
+   "lively": 0.696
+  },
+  {
+   "title": "Yippee !",
+   "artist": "Loyalty Freak Music",
+   "album": "POSITIVE ATTITUDE !",
+   "genres": [
+    "Folk",
+    "Soundtrack",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusicPOSITIVEATTITUDE20170920175908839/Loyalty_Freak_Music_-_08_-_Yippee_.mp3",
+   "length": 130.17,
+   "md5": "7e7469e0874581a8b56646ff41607bb7",
+   "size": 5270244,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/POSITIVE_ATTITUDE_/Loyalty_Freak_Music_-_POSITIVE_ATTITUDE__-_08_Yippee_/",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Bouncy"
+   ],
+   "bpm": 90,
+   "lively": 0.517
+  },
+  {
+   "title": "After Party",
+   "artist": "Loyalty Freak Music",
+   "album": "ROBOT DANCE !",
+   "genres": [
+    "Electronic",
+    "Electro-punk",
+    "Techno",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusicROBOTDANCE2017113032423755/Loyalty_Freak_Music_-_03_-_After_Party.mp3",
+   "length": 177.03,
+   "md5": "77c0cd6d688316998a70214234175c83",
+   "size": 7152983,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/ROBOT_DANCE_/Loyalty_Freak_Music_-_ROBOT_DANCE__-_03_After_Party/",
+   "feels": [
+    "Grooving",
+    "Driving",
+    "Bouncy"
+   ],
+   "bpm": 60,
+   "lively": 0.488
+  },
+  {
+   "title": "Everyone is so alive",
+   "artist": "Loyalty Freak Music",
+   "album": "ROBOT DANCE !",
+   "genres": [
+    "Electronic",
+    "Electro-punk",
+    "Techno",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusicROBOTDANCE2017113032423755/Loyalty_Freak_Music_-_01_-_Everyone_is_so_alive.mp3",
+   "length": 255.03,
+   "md5": "1eb288c6e76266e511006373222563d4",
+   "size": 10273048,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/ROBOT_DANCE_/Loyalty_Freak_Music_-_ROBOT_DANCE__-_01_Everyone_is_so_alive/",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Grooving"
+   ],
+   "bpm": 107,
+   "lively": 0.511
+  },
+  {
+   "title": "High Technologic Beat Explosion",
+   "artist": "Loyalty Freak Music",
+   "album": "ROBOT DANCE !",
+   "genres": [
+    "Electronic",
+    "Electro-punk",
+    "Techno",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusicROBOTDANCE2017113032423755/Loyalty_Freak_Music_-_02_-_High_Technologic_Beat_Explosion.mp3",
+   "length": 221.47,
+   "md5": "9c9cfd373cf90514afcb7f450525e6a7",
+   "size": 8930354,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/ROBOT_DANCE_/Loyalty_Freak_Music_-_ROBOT_DANCE__-_02_High_Technologic_Beat_Explosion/",
+   "feels": [
+    "Grooving",
+    "Driving",
+    "Bouncy"
+   ],
+   "bpm": 140,
+   "lively": 0.752
+  },
+  {
+   "title": "It feels good to be alive too",
+   "artist": "Loyalty Freak Music",
+   "album": "ROBOT DANCE !",
+   "genres": [
+    "Electronic",
+    "Electro-punk",
+    "Techno",
+    "Instrumental"
+   ],
+   "file": "LoyaltyFreakMusicROBOTDANCE2017113032423755/Loyalty_Freak_Music_-_04_-_It_feels_good_to_be_alive_too.mp3",
+   "length": 220.47,
+   "md5": "2732581022c5c1af4e5449f24007d305",
+   "size": 8890648,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/ROBOT_DANCE_/Loyalty_Freak_Music_-_ROBOT_DANCE__-_04_It_feels_good_to_be_alive_too/",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Grooving"
+   ],
+   "bpm": 140,
+   "lively": 0.535
+  },
+  {
+   "title": "Chillin with a drink at the club",
+   "artist": "Loyalty Freak Music",
+   "album": "TO CHILL AND STAY AWAKE",
+   "genres": [
+    "Jazz",
+    "Electronic",
+    "Alternative Hip-Hop",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicTOCHILLANDSTAYAWAKE20170923132621469/Loyalty_Freak_Music_-_03_-_Chillin_with_a_drink_at_the_club.mp3",
+   "length": 222.59,
+   "md5": "40e99fe601a5d0969f01c9e8e6daa0b1",
+   "size": 8978357,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/TO_CHILL_AND_STAY_AWAKE/Loyalty_Freak_Music_-_TO_CHILL_AND_STAY_AWAKE_-_03_Chillin_with_a_drink_at_the_club/",
+   "feels": [
+    "Grooving",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 129,
+   "lively": 0.662
+  },
+  {
+   "title": "Coexistenz",
+   "artist": "Loyalty Freak Music",
+   "album": "TO CHILL AND STAY AWAKE",
+   "genres": [
+    "Jazz",
+    "Electronic",
+    "Alternative Hip-Hop",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicTOCHILLANDSTAYAWAKE20170923132621469/Loyalty_Freak_Music_-_01_-_Coexistenz.mp3",
+   "length": 155.85,
+   "md5": "5ebe849543612c37c2dfb712222439a7",
+   "size": 6307619,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/TO_CHILL_AND_STAY_AWAKE/Loyalty_Freak_Music_-_TO_CHILL_AND_STAY_AWAKE_-_01_Coexistenz/",
+   "feels": [
+    "Grooving",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 100,
+   "lively": 0.648
+  },
+  {
+   "title": "Everyone",
+   "artist": "Loyalty Freak Music",
+   "album": "TO CHILL AND STAY AWAKE",
+   "genres": [
+    "Jazz",
+    "Electronic",
+    "Alternative Hip-Hop",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicTOCHILLANDSTAYAWAKE20170923132621469/Loyalty_Freak_Music_-_02_-_Everyone.mp3",
+   "length": 289.04,
+   "md5": "499a8ecdd1975f1ed53c513f47757809",
+   "size": 11635554,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/TO_CHILL_AND_STAY_AWAKE/Loyalty_Freak_Music_-_TO_CHILL_AND_STAY_AWAKE_-_02_Everyone/",
+   "feels": [
+    "Grooving",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 80,
+   "lively": 0.589
+  },
+  {
+   "title": "Monarch of the street",
+   "artist": "Loyalty Freak Music",
+   "album": "TO CHILL AND STAY AWAKE",
+   "genres": [
+    "Jazz",
+    "Electronic",
+    "Alternative Hip-Hop",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicTOCHILLANDSTAYAWAKE20170923132621469/Loyalty_Freak_Music_-_07_-_Monarch_of_the_street.mp3",
+   "length": 224.18,
+   "md5": "81b929d9478e32cdf58a958ab60b7d02",
+   "size": 9042096,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/TO_CHILL_AND_STAY_AWAKE/Loyalty_Freak_Music_-_TO_CHILL_AND_STAY_AWAKE_-_07_Monarch_of_the_street/",
+   "feels": [
+    "Grooving",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 99,
+   "lively": 0.679
+  },
+  {
+   "title": "People are spinning",
+   "artist": "Loyalty Freak Music",
+   "album": "TO CHILL AND STAY AWAKE",
+   "genres": [
+    "Jazz",
+    "Electronic",
+    "Alternative Hip-Hop",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicTOCHILLANDSTAYAWAKE20170923132621469/Loyalty_Freak_Music_-_06_-_People_are_spinning.mp3",
+   "length": 236.67,
+   "md5": "79157cd5b9f5d9f6ef8c321d6079c55c",
+   "size": 9540533,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/TO_CHILL_AND_STAY_AWAKE/Loyalty_Freak_Music_-_TO_CHILL_AND_STAY_AWAKE_-_06_People_are_spinning/",
+   "feels": [
+    "Grooving",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 110,
+   "lively": 0.558
+  },
+  {
+   "title": "Traveling in your mind",
+   "artist": "Loyalty Freak Music",
+   "album": "TO CHILL AND STAY AWAKE",
+   "genres": [
+    "Jazz",
+    "Electronic",
+    "Alternative Hip-Hop",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicTOCHILLANDSTAYAWAKE20170923132621469/Loyalty_Freak_Music_-_05_-_Traveling_in_your_mind.mp3",
+   "length": 236.59,
+   "md5": "7b30e760df947de050b921679e44ddfe",
+   "size": 9538422,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/TO_CHILL_AND_STAY_AWAKE/Loyalty_Freak_Music_-_TO_CHILL_AND_STAY_AWAKE_-_05_Traveling_in_your_mind/",
+   "feels": [
+    "Uplifting",
+    "Grooving",
+    "Epic"
+   ],
+   "bpm": 86,
+   "lively": 0.654
+  },
+  {
+   "title": "You know why",
+   "artist": "Loyalty Freak Music",
+   "album": "TO CHILL AND STAY AWAKE",
+   "genres": [
+    "Jazz",
+    "Electronic",
+    "Alternative Hip-Hop",
+    "Hip-Hop Beats"
+   ],
+   "file": "LoyaltyFreakMusicTOCHILLANDSTAYAWAKE20170923132621469/Loyalty_Freak_Music_-_04_-_You_know_why.mp3",
+   "length": 267.7,
+   "md5": "b7eeec4bb6e1b4c23ea90c49adbabad8",
+   "size": 10781872,
+   "licence_page": "https://freemusicarchive.org/music/Loyalty_Freak_Music/TO_CHILL_AND_STAY_AWAKE/Loyalty_Freak_Music_-_TO_CHILL_AND_STAY_AWAKE_-_04_You_know_why/",
+   "feels": [
+    "Grooving",
+    "Relaxed",
+    "Bouncy"
+   ],
+   "bpm": 91,
+   "lively": 0.532
+  }
+ ]
+}

@@ -1,11 +1,17 @@
-"""Free music to choose from, from two places:
+"""Free music to choose from, from two kinds of places:
 
-1. Music that needs no credit at all: FreePD.com (2008-2025), which released its music as "Free for
-Commercial Use, Free Of Royalties, Free Of Attribution, Creative Commons 0". The site has closed;
-its files are kept by the Internet Archive. The list of pieces (freepd.json, beside this file) was
-made by tools/build_freepd_index.py from FreePD's own archived pages, and each download is checked
-against the file's known MD5. Each piece has a feel taken from FreePD's category and the mood
-pictures FreePD gave it; there is no tempo.
+1. Music that needs no credit at all (public domain, CC0), from two lists that come with Reelcut:
+   - FreePD.com (2008-2025), which released its music as "Free for Commercial Use, Free Of
+     Royalties, Free Of Attribution, Creative Commons 0". The site has closed; its files are kept by
+     the Internet Archive. The list (freepd.json, beside this file) was made by
+     tools/build_freepd_index.py from FreePD's own archived pages. Each piece has a feel taken from
+     FreePD's category and the mood pictures FreePD gave it.
+   - Artists who give their music away as CC0 (Komiku, Loyalty Freak Music): the list (cc0.json)
+     was made by tools/build_cc0_index.py, taking only songs whose own page at the Free Music
+     Archive, where the artists publish, says CC0, and whose file at the Internet Archive is the
+     same as the artist's. Feels from the artist's own words for the song (title, album, genres)
+     and how lively it sounds; tempo from Reelcut's beat finder.
+   Each download is checked against the file's known MD5.
 
 2. A bigger choice that needs a credit in the video's description: Kevin MacLeod's library at
 incompetech.com. About 1,400 pieces, all free to use in any video under the Creative Commons Attribution 4.0
@@ -50,6 +56,9 @@ FREE = "freepd"                   # Track.source of the music that needs no cred
 CREDITED = "incompetech"
 FREEPD_LIST = Path(__file__).with_name("freepd.json")
 FREEPD_NAME = "FreePD.com"
+CC0_LIST = Path(__file__).with_name("cc0.json")
+FREEPD_WORDS = "Free for Commercial Use, Free Of Royalties, Free Of Attribution, Creative Commons 0"
+CC0_WORDS = "licensed under a CC0 1.0 Universal License"
 
 # The feels offered for a drone video, each placed by how happy (-1..1) and how lively (0..1)
 # it sounds, so pieces can be compared with the mood wanted even when the words differ.
@@ -87,8 +96,11 @@ class Track:
     why: list[str] = field(default_factory=list)
     source: str = CREDITED
     composer: str = COMPOSER
-    md5: str = ""                 # FreePD's pieces: the file's known MD5, checked after downloading
+    md5: str = ""                 # music that needs no credit: the file's known MD5, checked after downloading
     files_url: str = FILES_URL
+    origin: str = ""              # music that needs no credit: where it was published (FreePD.com, ...)
+    licence_page: str = ""        # ... the page that gives it away
+    licence_words: str = ""       # ... and the words it uses
 
     @property
     def url(self) -> str:
@@ -196,23 +208,51 @@ def catalogue() -> list[Track]:
     return out
 
 
+def _bpm(v) -> int | None:
+    try:
+        b = int(v)
+    except (TypeError, ValueError):
+        return None
+    return b if 30 <= b <= 250 else None
+
+
 def free_catalogue() -> list[Track]:
-    """FreePD's music, which needs no credit (the list comes with Reelcut: the site has closed)."""
+    """The music that needs no credit (the lists come with Reelcut)."""
+    out = []
     try:
         data = json.loads(FREEPD_LIST.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return []
-    files = str(data.get("files") or "")
-    out = []
+        data = {}
+    files, page = str(data.get("files") or ""), str(data.get("licence_source") or "")
     for p in data.get("pieces", []):
         try:
             composer = str(p.get("composer") or "").strip()
             category = str(p.get("category") or "").capitalize()
             about = (f"By {composer}. " if composer else "") + f"From FreePD's {category} music."
-            out.append(Track(title=str(p["title"]), filename=str(p["file"]), length=float(p["length"]), bpm=None,
-                             feels=[f for f in p.get("feels", []) if f in FEELS], genre="", instruments="",
-                             description=about, source=FREE, composer=composer, md5=str(p["md5"]),
-                             files_url=files))
+            out.append(Track(title=str(p["title"]), filename=str(p["file"]), length=float(p["length"]),
+                             bpm=_bpm(p.get("bpm")), feels=[f for f in p.get("feels", []) if f in FEELS], genre="",
+                             instruments="", description=about, source=FREE, composer=composer, md5=str(p["md5"]),
+                             files_url=files, origin=FREEPD_NAME, licence_page=page, licence_words=FREEPD_WORDS))
+        except (KeyError, TypeError, ValueError):
+            continue
+    try:
+        data = json.loads(CC0_LIST.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        data = {}
+    files = str(data.get("files") or "")
+    for p in data.get("pieces", []):
+        try:
+            artist, album = str(p["artist"]), str(p.get("album") or "")
+            genres = [str(g) for g in p.get("genres", [])]
+            about = f"By {artist}" + (f", from the album “{album}”" if album else "") + "."
+            if genres:
+                about += f" {', '.join(genres)}."
+            out.append(Track(title=str(p["title"]), filename=str(p["file"]), length=float(p["length"]),
+                             bpm=_bpm(p.get("bpm")), feels=[f for f in p.get("feels", []) if f in FEELS],
+                             genre=", ".join(genres), instruments="", description=about, source=FREE,
+                             composer=artist, md5=str(p["md5"]), files_url=files,
+                             origin=f"{artist} (Free Music Archive)", licence_page=str(p["licence_page"]),
+                             licence_words=CC0_WORDS))
         except (KeyError, TypeError, ValueError):
             continue
     return out
@@ -259,6 +299,8 @@ def rank(tracks: list[Track], w: Wanted) -> list[Track]:
             else:
                 off = (lo - t.bpm if t.bpm < lo else t.bpm - hi) / 20
                 s -= min(1.5, 0.4 * off)
+        elif t.source == FREE:
+            s += 0.3              # tempo not known: neither helped nor held back against songs whose is
         need = w.length
         if need:
             if t.length < need - 1:
@@ -339,8 +381,9 @@ def style_feels(style: str) -> list[str]:
 
 # --- getting a song -----------------------------------------------------------------------
 def local_path(t: Track) -> Path:
-    if t.source == FREE:          # (its own folder: some titles are also in the other library)
-        return music_dir() / "FreePD" / Path(t.filename).name
+    if t.source == FREE:          # (their own folders: some titles are also in the other library)
+        folder = "FreePD" if t.origin in ("", FREEPD_NAME) else t.composer
+        return music_dir() / folder / Path(t.filename).name
     return music_dir() / t.filename
 
 
@@ -384,7 +427,7 @@ def download(t: Track, progress=None, cancel=None) -> Path:
         raise LibraryError(f"Could not download {t.title}: {e}") from e
     if t.md5 and _md5(part) != t.md5.lower():
         part.unlink(missing_ok=True)
-        raise LibraryError(f"The download of {t.title} was not the file {FREEPD_NAME} published, so it was "
+        raise LibraryError(f"The download of {t.title} was not the file {t.origin or FREEPD_NAME} published, so it was "
                            "not used. Try again later, or choose another song.")
     part.replace(p)
     _write_note(t, p)
@@ -397,13 +440,10 @@ def _note_path(p: Path) -> Path:
 
 def _write_note(t: Track, p: Path) -> None:
     if t.source == FREE:
-        try:
-            licence_page = str(json.loads(FREEPD_LIST.read_text(encoding="utf-8")).get("licence_source", ""))
-        except (OSError, ValueError):
-            licence_page = ""
-        note = {"title": t.title, "composer": t.composer, "from": FREEPD_NAME, "needs_credit": False,
+        note = {"title": t.title, "composer": t.composer, "from": t.origin or FREEPD_NAME, "needs_credit": False,
                 "licence": "CC0 (public domain): free for any use, no credit needed",
-                "licence_url": licence_page, "credit": "", "md5": t.md5, "feels": t.feels, "source": t.url}
+                "licence_words": t.licence_words or FREEPD_WORDS, "licence_url": t.licence_page, "credit": "",
+                "md5": t.md5, "feels": t.feels, "bpm": t.bpm, "source": t.url}
     else:
         note = {"title": t.title, "composer": COMPOSER, "from": "incompetech.com", "needs_credit": True,
                 "licence": "CC BY 4.0", "licence_url": LICENSE_URL, "credit": t.credit, "isrc": t.isrc,
@@ -422,7 +462,7 @@ def _note(music: Path | None) -> dict:
 
 
 def needs_no_credit(music: Path | None) -> bool:
-    """True for a song from the music that needs no credit (FreePD)."""
+    """True for a song from the music that needs no credit (public domain)."""
     return _note(music).get("needs_credit") is False
 
 
@@ -443,9 +483,11 @@ def credit_file_text(music: Path | None) -> str:
     n = _note(music)
     if n.get("needs_credit") is False:
         by = f" by {n['composer']}" if n.get("composer") else ""
+        words = n.get("licence_words") or FREEPD_WORDS
+        how = (f"which gave it away as “{words}”" if words == FREEPD_WORDS
+               else f"where the artist's own page says it is “{words}”")
         return (f"The music needs no credit: “{n.get('title', '')}”{by}, from {n.get('from', FREEPD_NAME)}, "
-                "which gave it away as “Free for Commercial Use, Free Of Royalties, Free Of Attribution, "
-                "Creative Commons 0” (public domain).\n\n"
+                f"{how} (public domain).\n\n"
                 "(Not for the description: if YouTube ever shows a claim on the music, which can happen even "
                 "with public-domain music when someone has wrongly registered it, this shows where it came "
                 "from and that it is free to use.)\n"

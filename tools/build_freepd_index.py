@@ -1,6 +1,7 @@
 """Builds reelcut/freepd.json: the music from FreePD.com that Reelcut offers as needing no credit.
 
     python tools/build_freepd_index.py
+    python tools/build_freepd_index.py --tempo      (adds each piece's tempo, from Reelcut's beat finder)
 
 FreePD.com (2008-2025) gave away music "Free for Commercial Use, Free Of Royalties, Free Of
 Attribution, Creative Commons 0" (its front page, archived 2024-05-28). The site has closed; its
@@ -155,5 +156,26 @@ def main() -> int:
     return 0
 
 
+def tempo() -> int:
+    """The tempo of each piece that has none yet, heard from a minute and a quarter of it."""
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from music_feels import read_part, sound_measures
+    data = json.loads(OUT.read_text(encoding="utf-8"))
+    for n, p in enumerate(data["pieces"]):
+        if p.get("bpm"):
+            continue
+        try:
+            bpm = sound_measures(read_part(FILES_URL + urllib.parse.quote(p["file"]), float(p["length"])))["tempo"]
+            p["bpm"] = int(round(bpm)) if 30 <= bpm <= 250 else None
+        except (OSError, ValueError) as e:
+            print(f"  {p['title']}: could not be heard ({e})")
+        print(f"{n + 1:3}/{len(data['pieces'])} {p['title'][:40]:40} {p.get('bpm')} bpm", flush=True)
+        if n % 20 == 19:
+            OUT.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    OUT.write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")
+    return 0
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(tempo() if "--tempo" in sys.argv else main())

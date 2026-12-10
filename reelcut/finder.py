@@ -11,9 +11,10 @@ from . import library
 
 SHOWN = 12
 ABOUT = {
-    library.FREE: ("From FreePD.com, which gave its music away for any use with no credit needed (public "
-                   "domain, CC0), YouTube videos that earn money included. The site has closed; the songs come "
-                   "from its copy at the Internet Archive, checked to be the very files FreePD published."),
+    library.FREE: ("Public domain (CC0): free for any use with no credit needed, YouTube videos that earn "
+                   "money included. From FreePD.com, and from Komiku and Loyalty Freak Music, who give their "
+                   "music away on the Free Music Archive. The songs come from the Internet Archive, checked to "
+                   "be the very files they published."),
     library.CREDITED: ("From Kevin MacLeod's free library (incompetech.com). Free to use, also on YouTube "
                        "videos that earn money, as long as the video's description gives the credit: "
                        "Reelcut saves it next to the video for you."),
@@ -168,9 +169,9 @@ class MusicFinder(QDialog):
     def _fill(self, keep=False):
         current = self._track()
         ranked = library.rank([t for t in self.tracks if t.source == self.source], self.wanted)
-        self.list.setColumnHidden(2, self.source == library.FREE)          # (FreePD gives no tempo)
         self.licence.setText(ABOUT[self.source])
         self.shown = ranked[:SHOWN + self.extra]
+        self.list.setColumnHidden(2, not any(t.bpm for t in self.shown))     # (FreePD gives no tempo)
         self.list.clear()
         for t in self.shown:
             it = QTreeWidgetItem([t.title, ", ".join(t.feels), f"{t.bpm} bpm" if t.bpm else "",

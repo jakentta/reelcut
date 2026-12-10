@@ -27,7 +27,8 @@
     "Bouncy",
     "Grooving",
     "Driving"
-   ]
+   ],
+   "bpm": 92
   },
   {
    "title": "Arpent",
@@ -42,7 +43,8 @@
     "Bright",
     "Grooving",
     "Driving"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Backbeat",
@@ -58,7 +60,8 @@
     "Bouncy",
     "Grooving",
     "Driving"
-   ]
+   ],
+   "bpm": 130
   },
   {
    "title": "Beat One",
@@ -72,7 +75,8 @@
    "feels": [
     "Grooving",
     "Driving"
-   ]
+   ],
+   "bpm": 81
   },
   {
    "title": "Bit Bit Loop",
@@ -87,7 +91,8 @@
     "Bright",
     "Grooving",
     "Driving"
-   ]
+   ],
+   "bpm": 100
   },
   {
    "title": "Goodnightmare",
@@ -101,7 +106,8 @@
    "feels": [
     "Grooving",
     "Driving"
-   ]
+   ],
+   "bpm": 129
   },
   {
    "title": "Hear What They Say",
@@ -116,7 +122,8 @@
     "Epic",
     "Grooving",
     "Driving"
-   ]
+   ],
+   "bpm": 117
   },
   {
    "title": "Meditating Beat",
@@ -131,7 +138,8 @@
     "Calming",
     "Grooving",
     "Driving"
-   ]
+   ],
+   "bpm": 92
   },
   {
    "title": "Adventure",
@@ -145,7 +153,8 @@
    "feels": [
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 119
   },
   {
    "title": "Ancient Rite",
@@ -160,7 +169,8 @@
     "Calming",
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 70
   },
   {
    "title": "Assassin",
@@ -176,7 +186,8 @@
     "Mystical",
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 100
   },
   {
    "title": "Battle Ready",
@@ -191,7 +202,8 @@
     "Epic",
     "Action",
     "Driving"
-   ]
+   ],
+   "bpm": 88
   },
   {
    "title": "Behind Enemy Lines",
@@ -206,7 +218,8 @@
     "Intense",
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Big Eyes",
@@ -221,7 +234,8 @@
     "Dark",
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 107
   },
   {
    "title": "Black Knight",
@@ -236,7 +250,8 @@
     "Bright",
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 90
   },
   {
    "title": "Cornfield Chase",
@@ -250,7 +265,8 @@
    "feels": [
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 90
   },
   {
    "title": "Emotional Blockbuster 2",
@@ -264,7 +280,8 @@
    "feels": [
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 97
   },
   {
    "title": "Epic Blockbuster 2",
@@ -278,7 +295,8 @@
    "feels": [
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 118
   },
   {
    "title": "Epic Boss Battle",
@@ -293,7 +311,8 @@
     "Epic",
     "Action",
     "Driving"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Evil Incoming",
@@ -309,7 +328,8 @@
     "Dark",
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 132
   },
   {
    "title": "Go On Without Me",
@@ -324,7 +344,8 @@
     "Mystical",
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 103
   },
   {
    "title": "Gothamlicious",
@@ -339,7 +360,8 @@
     "Intense",
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 83
   },
   {
    "title": "Heroic Adventure",
@@ -354,7 +376,8 @@
     "Bright",
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Hit n Smash",
@@ -370,7 +393,8 @@
     "Intense",
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 129
   },
   {
    "title": "Honor Bound",
@@ -385,7 +409,8 @@
     "Epic",
     "Dark",
     "Driving"
-   ]
+   ],
+   "bpm": 124
   },
   {
    "title": "Kings Trailer",
@@ -401,7 +426,8 @@
     "Uplifting",
     "Epic",
     "Dark"
-   ]
+   ],
+   "bpm": 107
   },
   {
    "title": "Lonely Mountain",
@@ -417,7 +443,8 @@
     "Calming",
     "Somber",
     "Driving"
-   ]
+   ],
+   "bpm": 131
   },
   {
    "title": "New Hero in Town",
@@ -431,7 +458,8 @@
    "feels": [
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 86
   },
   {
    "title": "Night Attack",
@@ -447,7 +475,8 @@
     "Epic",
     "Dark",
     "Driving"
-   ]
+   ],
+   "bpm": 128
   },
   {
    "title": "Night Vigil",
@@ -463,7 +492,8 @@
     "Intense",
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 137
   },
   {
    "title": "Overture",
@@ -478,7 +508,8 @@
     "Epic",
     "Bright",
     "Driving"
-   ]
+   ],
+   "bpm": 117
   },
   {
    "title": "Putin's Lullaby",
@@ -494,7 +525,8 @@
     "Epic",
     "Mysterious",
     "Driving"
-   ]
+   ],
+   "bpm": 161
   },
   {
    "title": "Release the Hybrids",
@@ -508,7 +540,8 @@
    "feels": [
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 123
   },
   {
    "title": "Rulers of Our Lands",
@@ -522,7 +555,8 @@
    "feels": [
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 122
   },
   {
    "title": "Strength of the Titans",
@@ -536,7 +570,8 @@
    "feels": [
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 86
   },
   {
    "title": "The Range",
@@ -551,7 +586,8 @@
     "Bright",
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Think About It",
@@ -566,7 +602,8 @@
     "Epic",
     "Somber",
     "Driving"
-   ]
+   ],
+   "bpm": 76
   },
   {
    "title": "Video Game Blockbuster",
@@ -581,7 +618,8 @@
     "Relaxed",
     "Epic",
     "Driving"
-   ]
+   ],
+   "bpm": 150
   },
   {
    "title": "A Good Bass for Gambling",
@@ -594,7 +632,8 @@
    "pictures": "💋☺️🤙",
    "feels": [
     "Bright"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "A Waltz For Naseem",
@@ -605,7 +644,8 @@
    "size": 3472611,
    "composer": "dogsounds",
    "pictures": "🧜‍♂️❤️🎠",
-   "feels": []
+   "feels": [],
+   "bpm": 77
   },
   {
    "title": "Abstract Anxiety",
@@ -619,7 +659,8 @@
    "feels": [
     "Grooving",
     "Intense"
-   ]
+   ],
+   "bpm": 150
   },
   {
    "title": "Adding the Sun",
@@ -632,7 +673,8 @@
    "pictures": "😊🌞",
    "feels": [
     "Bright"
-   ]
+   ],
+   "bpm": 90
   },
   {
    "title": "Ambush in Rattlesnake Gulch",
@@ -645,7 +687,8 @@
    "pictures": "😮🏜🐍",
    "feels": [
     "Mysterious"
-   ]
+   ],
+   "bpm": 103
   },
   {
    "title": "Ancient Winds",
@@ -658,7 +701,8 @@
    "pictures": "🧘‍♀️🌬🦗",
    "feels": [
     "Calming"
-   ]
+   ],
+   "bpm": 135
   },
   {
    "title": "Aquarium",
@@ -671,7 +715,8 @@
    "pictures": "🧙‍♂️🤔🐠🦑",
    "feels": [
     "Mystical"
-   ]
+   ],
+   "bpm": 133
   },
   {
    "title": "Bass Meant Jazz",
@@ -684,7 +729,8 @@
    "pictures": "😊☃️🥐🎀",
    "feels": [
     "Bright"
-   ]
+   ],
+   "bpm": 123
   },
   {
    "title": "Bleu",
@@ -697,7 +743,8 @@
    "pictures": "😢💔",
    "feels": [
     "Somber"
-   ]
+   ],
+   "bpm": 129
   },
   {
    "title": "Blippy Trance",
@@ -710,7 +757,8 @@
    "pictures": "🙂🕹🐰",
    "feels": [
     "Bright"
-   ]
+   ],
+   "bpm": 100
   },
   {
    "title": "Brandenburg Concerto III, Allegro I",
@@ -723,7 +771,8 @@
    "pictures": "🕹✨🤴🌝",
    "feels": [
     "Uplifting"
-   ]
+   ],
+   "bpm": 117
   },
   {
    "title": "Brewing Potions",
@@ -737,7 +786,8 @@
    "feels": [
     "Relaxed",
     "Mystical"
-   ]
+   ],
+   "bpm": 99
   },
   {
    "title": "Burning Trapezoid of Fire",
@@ -750,7 +800,8 @@
    "pictures": "🙂👩‍🌾🐄🌽",
    "feels": [
     "Bright"
-   ]
+   ],
+   "bpm": 104
   },
   {
    "title": "Compy Jazz",
@@ -763,7 +814,8 @@
    "pictures": "🥰💋🐶🙂",
    "feels": [
     "Bright"
-   ]
+   ],
+   "bpm": 100
   },
   {
    "title": "Dancing at the Inn",
@@ -776,7 +828,8 @@
    "pictures": "🛡🍷🏰🍺",
    "feels": [
     "Epic"
-   ]
+   ],
+   "bpm": 113
   },
   {
    "title": "Downtown Boogie",
@@ -789,7 +842,8 @@
    "pictures": "🦈🕶🌃🎺",
    "feels": [
     "Grooving"
-   ]
+   ],
+   "bpm": 105
   },
   {
    "title": "Drop Point",
@@ -802,7 +856,8 @@
    "pictures": "🎩💃🛋🛎",
    "feels": [
     "Bouncy"
-   ]
+   ],
+   "bpm": 114
   },
   {
    "title": "Ebbs and Flows",
@@ -815,7 +870,8 @@
    "pictures": "🧘‍♀️🌊🐬",
    "feels": [
     "Calming"
-   ]
+   ],
+   "bpm": 105
   },
   {
    "title": "Elf Meditation",
@@ -830,7 +886,8 @@
     "Calming",
     "Relaxed",
     "Mystical"
-   ]
+   ],
+   "bpm": 86
   },
   {
    "title": "Energizing",
@@ -844,7 +901,8 @@
    "feels": [
     "Bright",
     "Calming"
-   ]
+   ],
+   "bpm": 90
   },
   {
    "title": "Fake It Til You Fake It",
@@ -858,7 +916,8 @@
    "feels": [
     "Grooving",
     "Bright"
-   ]
+   ],
+   "bpm": 141
   },
   {
    "title": "Finally See The Light",
@@ -871,7 +930,8 @@
    "pictures": "🎧🥃🧥💋",
    "feels": [
     "Grooving"
-   ]
+   ],
+   "bpm": 93
   },
   {
    "title": "Flutey Jazz",
@@ -885,7 +945,8 @@
    "feels": [
     "Bright",
     "Grooving"
-   ]
+   ],
+   "bpm": 100
   },
   {
    "title": "Forest Night",
@@ -898,7 +959,8 @@
    "pictures": "🧘🏻‍♀️🎐🏮",
    "feels": [
     "Calming"
-   ]
+   ],
+   "bpm": 107
   },
   {
    "title": "Funkeriffic",
@@ -912,7 +974,8 @@
    "feels": [
     "Bright",
     "Bouncy"
-   ]
+   ],
+   "bpm": 112
   },
   {
    "title": "Goldcrest",
@@ -925,7 +988,8 @@
    "pictures": "😀👩‍✈️🎺🏟",
    "feels": [
     "Bright"
-   ]
+   ],
+   "bpm": 138
   },
   {
    "title": "Gotta Keep On Movin",
@@ -939,7 +1003,8 @@
    "feels": [
     "Bouncy",
     "Mystical"
-   ]
+   ],
+   "bpm": 110
   },
   {
    "title": "Groovin",
@@ -953,7 +1018,8 @@
    "feels": [
     "Bouncy",
     "Bright"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Hold on a Sec",
@@ -966,7 +1032,8 @@
    "pictures": "🎧😑👄🥃",
    "feels": [
     "Grooving"
-   ]
+   ],
+   "bpm": 96
   },
   {
    "title": "I Guess What I'm Trying to Say",
@@ -979,7 +1046,8 @@
    "pictures": "🍓🐛🚗🌤",
    "feels": [
     "Relaxed"
-   ]
+   ],
+   "bpm": 90
   },
   {
    "title": "Icicles Melting",
@@ -990,7 +1058,8 @@
    "size": 7127166,
    "composer": "Kevin MacLeod",
    "pictures": "☃️🕔😯",
-   "feels": []
+   "feels": [],
+   "bpm": 161
   },
   {
    "title": "Improv for Evil",
@@ -1003,7 +1072,8 @@
    "pictures": "⚒😡🎬",
    "feels": [
     "Dark"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Improved Ice Cream Truck",
@@ -1017,7 +1087,8 @@
    "feels": [
     "Bright",
     "Bouncy"
-   ]
+   ],
+   "bpm": 80
   },
   {
    "title": "Infinite Peace",
@@ -1030,7 +1101,8 @@
    "pictures": "🧘🏽‍♀️😌🌺☁️",
    "feels": [
     "Calming"
-   ]
+   ],
+   "bpm": 95
   },
   {
    "title": "Infinite Wonder",
@@ -1043,7 +1115,8 @@
    "pictures": "🍃🧘🏻‍♀️🎋🌸",
    "feels": [
     "Calming"
-   ]
+   ],
+   "bpm": 107
   },
   {
    "title": "Jethro on the Run",
@@ -1057,7 +1130,8 @@
    "feels": [
     "Bright",
     "Action"
-   ]
+   ],
+   "bpm": 140
   },
   {
    "title": "Kalimba Relaxation Music",
@@ -1070,7 +1144,8 @@
    "pictures": "🧘‍♀️🕯️🌌",
    "feels": [
     "Calming"
-   ]
+   ],
+   "bpm": 80
   },
   {
    "title": "Mana Two - Part 1",
@@ -1083,7 +1158,8 @@
    "pictures": "🧘‍♀️⏳",
    "feels": [
     "Calming"
-   ]
+   ],
+   "bpm": 113
   },
   {
    "title": "Mana Two - Part 2",
@@ -1097,7 +1173,8 @@
    "feels": [
     "Calming",
     "Epic"
-   ]
+   ],
+   "bpm": 89
   },
   {
    "title": "Mana Two - Part 3",
@@ -1110,7 +1187,8 @@
    "pictures": "🧘‍♀️🌥",
    "feels": [
     "Calming"
-   ]
+   ],
+   "bpm": 97
   },
   {
    "title": "Martini Sunset",
@@ -1123,7 +1201,8 @@
    "pictures": "🍸🌇👠",
    "feels": [
     "Grooving"
-   ]
+   ],
+   "bpm": 70
   },
   {
    "title": "Murder On The Bayou",
@@ -1136,7 +1215,8 @@
    "pictures": "👢🐂🌵🐍",
    "feels": [
     "Mysterious"
-   ]
+   ],
+   "bpm": 74
   },
   {
    "title": "Neptunian Princess",
@@ -1151,7 +1231,8 @@
     "Mysterious",
     "Grooving",
     "Dark"
-   ]
+   ],
+   "bpm": 100
   },
   {
    "title": "Nordic Wist",
@@ -1164,7 +1245,8 @@
    "pictures": "😐🇳🇴🧝‍♀️",
    "feels": [
     "Mystical"
-   ]
+   ],
+   "bpm": 121
   },
   {
    "title": "One Step Closer",
@@ -1178,7 +1260,8 @@
    "feels": [
     "Bright",
     "Bouncy"
-   ]
+   ],
+   "bpm": 100
   },
   {
    "title": "Painful Disorientation",
@@ -1192,7 +1275,8 @@
    "feels": [
     "Bright",
     "Intense"
-   ]
+   ],
+   "bpm": 86
   },
   {
    "title": "Painting Room",
@@ -1205,7 +1289,8 @@
    "pictures": "🧸😢",
    "feels": [
     "Somber"
-   ]
+   ],
+   "bpm": 126
   },
   {
    "title": "Planeteer Reaction",
@@ -1219,7 +1304,8 @@
    "feels": [
     "Uplifting",
     "Mysterious"
-   ]
+   ],
+   "bpm": 173
   },
   {
    "title": "River Meditation",
@@ -1232,7 +1318,8 @@
    "pictures": "😊🌞🚴🏻‍♀️",
    "feels": [
     "Bright"
-   ]
+   ],
+   "bpm": 90
   },
   {
    "title": "Royal Coupling",
@@ -1247,7 +1334,8 @@
     "Epic",
     "Bright",
     "Uplifting"
-   ]
+   ],
+   "bpm": 121
   },
   {
    "title": "Soundtrack From the Starcourt Mall",
@@ -1260,7 +1348,8 @@
    "pictures": "📼🚇🔊🌠",
    "feels": [
     "Uplifting"
-   ]
+   ],
+   "bpm": 103
   },
   {
    "title": "Spec Ops",
@@ -1274,7 +1363,8 @@
    "feels": [
     "Intense",
     "Dark"
-   ]
+   ],
+   "bpm": 60
   },
   {
    "title": "Sun Up Gunned Down",
@@ -1285,7 +1375,8 @@
    "size": 1737329,
    "composer": "Bryan Teoh",
    "pictures": "🏜🤠🐂🌵",
-   "feels": []
+   "feels": [],
+   "bpm": 100
   },
   {
    "title": "Sunday Dub",
@@ -1298,7 +1389,8 @@
    "pictures": "🇯🇲😏🎸🕷",
    "feels": [
     "Grooving"
-   ]
+   ],
+   "bpm": 102
   },
   {
    "title": "The Britons",
@@ -1312,7 +1404,8 @@
    "feels": [
     "Bright",
     "Epic"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "The Celebrated Minuet for Piano",
@@ -1325,7 +1418,8 @@
    "pictures": "🥰🎹🎈🍽️",
    "feels": [
     "Bright"
-   ]
+   ],
+   "bpm": 103
   },
   {
    "title": "Trip Up North",
@@ -1336,7 +1430,8 @@
    "size": 3358764,
    "composer": "Bryan Teoh",
    "pictures": "🤠🐕🍁🥞",
-   "feels": []
+   "feels": [],
+   "bpm": 95
   },
   {
    "title": "Wind of the Rainforest",
@@ -1350,7 +1445,8 @@
    "feels": [
     "Calming",
     "Relaxed"
-   ]
+   ],
+   "bpm": 125
   },
   {
    "title": "Wisdom in the Sun",
@@ -1364,7 +1460,8 @@
    "feels": [
     "Calming",
     "Bright"
-   ]
+   ],
+   "bpm": 100
   },
   {
    "title": "Witch Waltz",
@@ -1378,7 +1475,8 @@
    "feels": [
     "Relaxed",
     "Mystical"
-   ]
+   ],
+   "bpm": 96
   },
   {
    "title": "A Very Brady Special",
@@ -1393,7 +1491,8 @@
     "Somber",
     "Calming",
     "Relaxed"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Amazing Grace",
@@ -1408,7 +1507,8 @@
     "Bright",
     "Calming",
     "Relaxed"
-   ]
+   ],
+   "bpm": 91
   },
   {
    "title": "Champ de tournesol",
@@ -1423,7 +1523,8 @@
     "Bright",
     "Calming",
     "Relaxed"
-   ]
+   ],
+   "bpm": 79
   },
   {
    "title": "Isolation Waltz",
@@ -1437,7 +1538,8 @@
    "feels": [
     "Calming",
     "Relaxed"
-   ]
+   ],
+   "bpm": 124
   },
   {
    "title": "La Citadelle",
@@ -1452,7 +1554,8 @@
     "Relaxed",
     "Bright",
     "Calming"
-   ]
+   ],
+   "bpm": 130
   },
   {
    "title": "Landra's Dream",
@@ -1467,7 +1570,8 @@
     "Bright",
     "Relaxed",
     "Calming"
-   ]
+   ],
+   "bpm": 150
   },
   {
    "title": "Lovely Piano Song",
@@ -1482,7 +1586,8 @@
     "Bright",
     "Relaxed",
     "Calming"
-   ]
+   ],
+   "bpm": 100
   },
   {
    "title": "Lucky Break",
@@ -1496,7 +1601,8 @@
    "feels": [
     "Calming",
     "Relaxed"
-   ]
+   ],
+   "bpm": 65
   },
   {
    "title": "Night in Venice",
@@ -1511,7 +1617,8 @@
     "Bright",
     "Calming",
     "Relaxed"
-   ]
+   ],
+   "bpm": 115
   },
   {
    "title": "Nostalgic Piano",
@@ -1525,7 +1632,8 @@
    "feels": [
     "Calming",
     "Relaxed"
-   ]
+   ],
+   "bpm": 59
   },
   {
    "title": "Patience Party",
@@ -1540,7 +1648,8 @@
     "Bright",
     "Calming",
     "Relaxed"
-   ]
+   ],
+   "bpm": 143
   },
   {
    "title": "Piano Magic Motive",
@@ -1554,7 +1663,8 @@
    "feels": [
     "Calming",
     "Relaxed"
-   ]
+   ],
+   "bpm": 98
   },
   {
    "title": "Pond",
@@ -1568,7 +1678,8 @@
    "feels": [
     "Relaxed",
     "Calming"
-   ]
+   ],
+   "bpm": 80
   },
   {
    "title": "Romantic Inspiration",
@@ -1583,7 +1694,8 @@
     "Bright",
     "Calming",
     "Relaxed"
-   ]
+   ],
+   "bpm": 100
   },
   {
    "title": "Shining Stars",
@@ -1598,7 +1710,8 @@
     "Bright",
     "Calming",
     "Relaxed"
-   ]
+   ],
+   "bpm": 101
   },
   {
    "title": "Action Strike",
@@ -1613,7 +1726,8 @@
     "Epic",
     "Intense",
     "Mysterious"
-   ]
+   ],
+   "bpm": 119
   },
   {
    "title": "Beginning of Conflict",
@@ -1628,7 +1742,8 @@
     "Dark",
     "Intense",
     "Mysterious"
-   ]
+   ],
+   "bpm": 81
   },
   {
    "title": "Desert Fox",
@@ -1643,7 +1758,8 @@
     "Dark",
     "Mysterious",
     "Intense"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Desert Fox Underscore",
@@ -1658,7 +1774,8 @@
     "Dark",
     "Mysterious",
     "Intense"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Dreams of Vain",
@@ -1673,7 +1790,8 @@
     "Grooving",
     "Mysterious",
     "Intense"
-   ]
+   ],
+   "bpm": 101
   },
   {
    "title": "Driving Concern",
@@ -1688,7 +1806,8 @@
     "Bright",
     "Mysterious",
     "Intense"
-   ]
+   ],
+   "bpm": 112
   },
   {
    "title": "Final Step",
@@ -1704,7 +1823,8 @@
     "Intense",
     "Dark",
     "Mysterious"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Funky Energy Loop",
@@ -1720,7 +1840,8 @@
     "Grooving",
     "Mysterious",
     "Intense"
-   ]
+   ],
+   "bpm": 115
   },
   {
    "title": "Guerilla Tactics",
@@ -1735,7 +1856,8 @@
     "Dark",
     "Mysterious",
     "Intense"
-   ]
+   ],
+   "bpm": 121
   },
   {
    "title": "Ice and Snow",
@@ -1750,7 +1872,8 @@
     "Epic",
     "Mysterious",
     "Intense"
-   ]
+   ],
+   "bpm": 145
   },
   {
    "title": "Magic in the Garden",
@@ -1765,7 +1888,8 @@
     "Bright",
     "Mysterious",
     "Intense"
-   ]
+   ],
+   "bpm": 100
   },
   {
    "title": "Patron Saint of Heists",
@@ -1779,7 +1903,8 @@
    "feels": [
     "Mysterious",
     "Intense"
-   ]
+   ],
+   "bpm": 113
   },
   {
    "title": "Slice of Life",
@@ -1794,7 +1919,8 @@
     "Calming",
     "Mysterious",
     "Intense"
-   ]
+   ],
+   "bpm": 144
   },
   {
    "title": "Stunted Adventure",
@@ -1808,7 +1934,8 @@
    "feels": [
     "Mysterious",
     "Intense"
-   ]
+   ],
+   "bpm": 136
   },
   {
    "title": "The Drama",
@@ -1823,7 +1950,8 @@
     "Intense",
     "Dark",
     "Mysterious"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Travelers Notebook",
@@ -1837,7 +1965,8 @@
    "feels": [
     "Mysterious",
     "Intense"
-   ]
+   ],
+   "bpm": 123
   },
   {
    "title": "Advertime",
@@ -1852,7 +1981,8 @@
     "Bright",
     "Bouncy",
     "Uplifting"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "And Just Like That",
@@ -1867,7 +1997,8 @@
     "Bright",
     "Bouncy",
     "Uplifting"
-   ]
+   ],
+   "bpm": 124
   },
   {
    "title": "Bar Brawl",
@@ -1883,7 +2014,8 @@
     "Mystical",
     "Bright",
     "Bouncy"
-   ]
+   ],
+   "bpm": 94
   },
   {
    "title": "City Sunshine",
@@ -1898,7 +2030,8 @@
     "Bright",
     "Bouncy",
     "Uplifting"
-   ]
+   ],
+   "bpm": 85
   },
   {
    "title": "From Page to Practice",
@@ -1913,7 +2046,8 @@
     "Bright",
     "Bouncy",
     "Uplifting"
-   ]
+   ],
+   "bpm": 161
   },
   {
    "title": "Happy Whistling Ukulele",
@@ -1928,7 +2062,8 @@
     "Bright",
     "Bouncy",
     "Uplifting"
-   ]
+   ],
+   "bpm": 130
   },
   {
    "title": "Inspiration",
@@ -1943,7 +2078,8 @@
     "Bright",
     "Bouncy",
     "Uplifting"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Inventing Flight",
@@ -1958,7 +2094,8 @@
     "Uplifting",
     "Bright",
     "Bouncy"
-   ]
+   ],
+   "bpm": 144
   },
   {
    "title": "Limit 70",
@@ -1974,7 +2111,8 @@
     "Uplifting",
     "Grooving",
     "Bouncy"
-   ]
+   ],
+   "bpm": 103
   },
   {
    "title": "Motions",
@@ -1989,7 +2127,8 @@
     "Bright",
     "Bouncy",
     "Uplifting"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Pickled Pink",
@@ -2005,7 +2144,8 @@
     "Bright",
     "Bouncy",
     "Uplifting"
-   ]
+   ],
+   "bpm": 100
   },
   {
    "title": "Screen Saver",
@@ -2020,7 +2160,8 @@
     "Bright",
     "Bouncy",
     "Uplifting"
-   ]
+   ],
+   "bpm": 119
   },
   {
    "title": "Stereotype News",
@@ -2035,7 +2176,8 @@
     "Bright",
     "Bouncy",
     "Uplifting"
-   ]
+   ],
+   "bpm": 129
   },
   {
    "title": "Still Pickin",
@@ -2050,7 +2192,8 @@
     "Bright",
     "Bouncy",
     "Uplifting"
-   ]
+   ],
+   "bpm": 100
   },
   {
    "title": "Ukulele Song",
@@ -2065,7 +2208,8 @@
     "Bright",
     "Bouncy",
     "Uplifting"
-   ]
+   ],
+   "bpm": 90
   },
   {
    "title": "Aquatic City Vanished",
@@ -2079,7 +2223,8 @@
    "feels": [
     "Grooving",
     "Mystical"
-   ]
+   ],
+   "bpm": 89
   },
   {
    "title": "Bavarian Seascape",
@@ -2093,7 +2238,8 @@
    "feels": [
     "Grooving",
     "Mystical"
-   ]
+   ],
+   "bpm": 110
   },
   {
    "title": "Bollywood Groove",
@@ -2108,7 +2254,8 @@
     "Calming",
     "Grooving",
     "Mystical"
-   ]
+   ],
+   "bpm": 80
   },
   {
    "title": "Breaking Bollywood",
@@ -2123,7 +2270,8 @@
     "Mystical",
     "Mysterious",
     "Grooving"
-   ]
+   ],
+   "bpm": 70
   },
   {
    "title": "Connecting Rainbows",
@@ -2138,7 +2286,8 @@
     "Calming",
     "Grooving",
     "Mystical"
-   ]
+   ],
+   "bpm": 88
   },
   {
    "title": "Coy Koi",
@@ -2153,7 +2302,8 @@
     "Calming",
     "Grooving",
     "Mystical"
-   ]
+   ],
+   "bpm": 161
   },
   {
    "title": "Cumbish",
@@ -2169,7 +2319,8 @@
     "Bouncy",
     "Relaxed",
     "Grooving"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Del Rio Bravo",
@@ -2185,7 +2336,8 @@
     "Bouncy",
     "Relaxed",
     "Grooving"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Desert Conflict",
@@ -2200,7 +2352,8 @@
     "Mysterious",
     "Grooving",
     "Mystical"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Experimental Test Subject",
@@ -2216,7 +2369,8 @@
     "Dark",
     "Grooving",
     "Mystical"
-   ]
+   ],
+   "bpm": 145
   },
   {
    "title": "Eye of Forgiveness",
@@ -2231,7 +2385,8 @@
     "Intense",
     "Grooving",
     "Mystical"
-   ]
+   ],
+   "bpm": 120
   },
   {
    "title": "Midnight in the Green House",
@@ -2246,7 +2401,8 @@
     "Mystical",
     "Mysterious",
     "Grooving"
-   ]
+   ],
+   "bpm": 108
   },
   {
    "title": "Shenzhen Nightlife",
@@ -2262,7 +2418,8 @@
     "Bouncy",
     "Grooving",
     "Mystical"
-   ]
+   ],
+   "bpm": 129
   },
   {
    "title": "Village Tarantella",
@@ -2278,7 +2435,8 @@
     "Bouncy",
     "Grooving",
     "Mystical"
-   ]
+   ],
+   "bpm": 144
   },
   {
    "title": "Windy Old Weather",
@@ -2294,7 +2452,8 @@
     "Calming",
     "Grooving",
     "Mystical"
-   ]
+   ],
+   "bpm": 96
   }
  ]
 }

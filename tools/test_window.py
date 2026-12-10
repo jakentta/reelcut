@@ -406,7 +406,7 @@ def main() -> int:
     wait(lambda: w.song is not None and w.song.path == library.local_path(first), "downloading the song", timeout=300)
     check(library.needs_no_credit(w.song.path) and library.credit_for(w.song.path) == ""
           and "no credit" in w.music_label.text(),
-          f"downloaded {w.song.path.name} from FreePD's copy, checked to be FreePD's file; no credit needed")
+          f"downloaded {w.song.path.name} ({first.origin}), checked to be the file it published; no credit needed")
     free_song = w.song.path
     shot("8-music-free-chosen")
 

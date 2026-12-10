@@ -89,10 +89,18 @@ def test_the_credit_is_in_the_composers_words():
 
 def test_the_music_that_needs_no_credit():
     free = library.free_catalogue()
-    assert len(free) > 100, len(free)
+    freepd = [t for t in free if t.origin == library.FREEPD_NAME]
+    cc0 = [t for t in free if t.origin != library.FREEPD_NAME]
+    assert len(freepd) > 100 and len(cc0) > 100, (len(freepd), len(cc0))
     for t in free:
         assert t.source == library.FREE and not t.needs_credit and t.credit == "", t
-        assert len(t.md5) == 32 and t.length >= 45 and t.url.startswith("https://archive.org/download/freepd/"), t
+        assert len(t.md5) == 32 and t.length >= 45 and t.url.startswith("https://archive.org/download/"), t
+        assert t.licence_page.startswith(("http://web.archive.org/", "https://freemusicarchive.org/music/")), t
+    for t in cc0:
+        assert t.composer in ("Komiku", "Loyalty Freak Music") and t.feels and t.licence_words == library.CC0_WORDS, t
+        assert t.licence_page.startswith(f"https://freemusicarchive.org/music/{t.composer.replace(' ', '_')}/"), t
+        assert not any(w in (t.title + t.description).lower() for w in ("halloween", "christmas", "spooky")), t
+    assert sum(1 for t in cc0 if t.bpm) > 0.9 * len(cc0)
     titles = {t.title for t in free}
     # Pieces whose own tags carry a licence that asks for credit are never among them.
     assert not titles & {"Adventures of Flying Jack", "Fanfare X", "The Enemy", "Beyond Part 2"}
@@ -142,6 +150,21 @@ def test_a_no_credit_song_is_checked_and_noted():
         assert library.needs_no_credit(p) and library.credit_for(p) == ""
         text = library.credit_file_text(p)
         assert "needs no credit" in text and "Lake Song" in text and "Free Of Attribution" in text and t.md5 in text
+
+        # A song from an artist who gives their music away: kept in the artist's own folder, and the
+        # note points to the artist's page that says CC0.
+        good = b"the artist's own file"
+        a = library.Track(title="Sweet Sun", filename="SomeItem/Sweet_Sun.mp3", length=150, bpm=118, feels=["Bright"],
+                          genre="Folk", instruments="", description="", source=library.FREE,
+                          composer="Loyalty Freak Music", md5=hashlib.md5(good).hexdigest(),
+                          files_url="https://archive.org/download/", origin="Loyalty Freak Music (Free Music Archive)",
+                          licence_page="https://freemusicarchive.org/music/Loyalty_Freak_Music/x/sweet-sun/",
+                          licence_words=library.CC0_WORDS)
+        urllib.request.urlopen = lambda req, timeout=0: FakeResponse(good)
+        p = library.download(a)
+        assert p == tmp / "Loyalty Freak Music" / "Sweet_Sun.mp3" and library.needs_no_credit(p)
+        text = library.credit_file_text(p)
+        assert "artist's own page" in text and library.CC0_WORDS in text and a.licence_page in text, text
     finally:
         urllib.request.urlopen, library.music_dir = real_open, real_dir
         shutil.rmtree(tmp, ignore_errors=True)
