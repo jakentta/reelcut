@@ -1,0 +1,2300 @@
+{
+ "about": "Music from FreePD.com that needs no credit. Built by tools/build_freepd_index.py.",
+ "licence": "CC0 (public domain dedication): Free for Commercial Use, Free Of Royalties, Free Of Attribution, Creative Commons 0",
+ "licence_source": "http://web.archive.org/web/20240528025710/https://www.freepd.com/",
+ "pages": {
+  "upbeat": "http://web.archive.org/web/20250106221458/https://freepd.com/upbeat.php",
+  "epic": "http://web.archive.org/web/20231225170828/https://freepd.com/epic.php",
+  "romantic": "http://web.archive.org/web/20240203034658/https://freepd.com/romantic.php",
+  "electronic": "http://web.archive.org/web/20241217205507/https://freepd.com/electronic.php",
+  "world": "http://web.archive.org/web/20241215182328/https://freepd.com/world.php",
+  "scoring": "http://web.archive.org/web/20250108092110/https://freepd.com/scoring.php",
+  "misc": "http://web.archive.org/web/20250121173813/https://freepd.com/misc.php"
+ },
+ "files": "https://archive.org/download/freepd/",
+ "built": "2026-12-10",
+ "pieces": [
+  {
+   "title": "3 am West End",
+   "file": "electronic/3 am West End.mp3",
+   "category": "electronic",
+   "length": 291.16,
+   "md5": "183931c3bf03b7c1506ee4511cd806bf",
+   "size": 5826013,
+   "composer": "statusq",
+   "pictures": "😘🕺🕶",
+   "feels": [
+    "Bouncy",
+    "Grooving",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Arpent",
+   "file": "electronic/Arpent.mp3",
+   "category": "electronic",
+   "length": 162.06,
+   "md5": "b1a53b51752ca0b3dc92c6f83bbd99c1",
+   "size": 6486643,
+   "composer": "Kevin MacLeod",
+   "pictures": "🕹😀👍",
+   "feels": [
+    "Bright",
+    "Grooving",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Backbeat",
+   "file": "electronic/Backbeat.mp3",
+   "category": "electronic",
+   "length": 46.21,
+   "md5": "dd5050452797cc97fd34cdb51f3d0b7b",
+   "size": 1922353,
+   "composer": "Kevin MacLeod",
+   "pictures": "🕺🙂",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Grooving",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Beat One",
+   "file": "electronic/Beat One.mp3",
+   "category": "electronic",
+   "length": 179.98,
+   "md5": "1a068ec590ebc360a5357e539f8a9764",
+   "size": 5835821,
+   "composer": "Kevin MacLeod",
+   "pictures": "😶🚄🔩",
+   "feels": [
+    "Grooving",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Bit Bit Loop",
+   "file": "electronic/Bit Bit Loop.mp3",
+   "category": "electronic",
+   "length": 76.85,
+   "md5": "541dadf6766a682a39c075d1215412eb",
+   "size": 3076298,
+   "composer": "Kevin MacLeod",
+   "pictures": "🕹😀🐪♾",
+   "feels": [
+    "Bright",
+    "Grooving",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Goodnightmare",
+   "file": "electronic/Goodnightmare.mp3",
+   "category": "electronic",
+   "length": 240.07,
+   "md5": "197b28aae16e36c5ac41a3e0f3e73124",
+   "size": 7684215,
+   "composer": "Kevin MacLeod",
+   "pictures": "😦🛸🎛🦵",
+   "feels": [
+    "Grooving",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Hear What They Say",
+   "file": "electronic/Hear What They Say.mp3",
+   "category": "electronic",
+   "length": 137.64,
+   "md5": "df02152ed5cf4301e85340662235b235",
+   "size": 5509664,
+   "composer": "Kevin MacLeod",
+   "pictures": "🕹🗡🏰💾",
+   "feels": [
+    "Epic",
+    "Grooving",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Meditating Beat",
+   "file": "electronic/Meditating Beat.mp3",
+   "category": "electronic",
+   "length": 157.23,
+   "md5": "d27d2c4906bc409ed6259f349c712edf",
+   "size": 6291368,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧘‍♀️☁️😌",
+   "feels": [
+    "Calming",
+    "Grooving",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Adventure",
+   "file": "epic/Adventure.mp3",
+   "category": "epic",
+   "length": 84.72,
+   "md5": "780c61f2bc29571685a7729cc104fe27",
+   "size": 3716639,
+   "composer": "Rafael Krux, CinematicWaves.com",
+   "pictures": "🤠🐎💫",
+   "feels": [
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Ancient Rite",
+   "file": "epic/Ancient Rite.mp3",
+   "category": "epic",
+   "length": 113.21,
+   "md5": "db92df8a6d12f1062ebac165cd718ac1",
+   "size": 4663306,
+   "composer": "Kevin MacLeod",
+   "pictures": "😟🧘‍♀️",
+   "feels": [
+    "Calming",
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Assassin",
+   "file": "epic/Assassin.mp3",
+   "category": "epic",
+   "length": 185.91,
+   "md5": "c83fb1c547d30f134af068e3e0019ada",
+   "size": 7764227,
+   "composer": "Rafael Krux, CinematicWaves.com",
+   "pictures": "🚴‍♀️🥁🏎🔮",
+   "feels": [
+    "Action",
+    "Mystical",
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Battle Ready",
+   "file": "epic/Battle Ready.mp3",
+   "category": "epic",
+   "length": 77.71,
+   "md5": "bd0aa3108544108ae0f701b8f5a3d0aa",
+   "size": 1556365,
+   "composer": "",
+   "pictures": "🗡🤼‍♂️ 🦍",
+   "feels": [
+    "Epic",
+    "Action",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Behind Enemy Lines",
+   "file": "epic/Behind Enemy Lines.mp3",
+   "category": "epic",
+   "length": 114.91,
+   "md5": "a3f77b8a14e0529e09ef3a38db1cead2",
+   "size": 4596506,
+   "composer": "",
+   "pictures": "🔦🧭😨⚡️",
+   "feels": [
+    "Intense",
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Big Eyes",
+   "file": "epic/Big Eyes.mp3",
+   "category": "epic",
+   "length": 149.08,
+   "md5": "873b3390e1a4de4909e5a17aff544f40",
+   "size": 5963233,
+   "composer": "",
+   "pictures": "😯💭🔍👽",
+   "feels": [
+    "Dark",
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Black Knight",
+   "file": "epic/Black Knight.mp3",
+   "category": "epic",
+   "length": 142.11,
+   "md5": "96cee1bd647dde5dd5e016c50acef6b9",
+   "size": 6012552,
+   "composer": "Rafael Krux, CinematicWaves.com",
+   "pictures": "🙂⚔️🏇",
+   "feels": [
+    "Bright",
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Cornfield Chase",
+   "file": "epic/Cornfield Chase.mp3",
+   "category": "epic",
+   "length": 137.82,
+   "md5": "4de6399acb8e84329d265553ed33db7d",
+   "size": 5512882,
+   "composer": "",
+   "pictures": "😮🛠🔬🔐",
+   "feels": [
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Emotional Blockbuster 2",
+   "file": "epic/Emotional Blockbuster 2.mp3",
+   "category": "epic",
+   "length": 131.75,
+   "md5": "2ad8b6bdaf49065fb93872c4f147c628",
+   "size": 5598069,
+   "composer": "Rafael Krux, CinematicWaves.com",
+   "pictures": "😲🎥🧸",
+   "feels": [
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Epic Blockbuster 2",
+   "file": "epic/Epic Blockbuster 2.mp3",
+   "category": "epic",
+   "length": 159.47,
+   "md5": "bc63f113deab2703e0fa3b9d829ea630",
+   "size": 6706793,
+   "composer": "Rafael Krux, CinematicWaves.com",
+   "pictures": "🎻🎥🏔",
+   "feels": [
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Epic Boss Battle",
+   "file": "epic/Epic Boss Battle.mp3",
+   "category": "epic",
+   "length": 170.28,
+   "md5": "8f4b1b12bf7bf681d8236b326a52b13d",
+   "size": 6811056,
+   "composer": "",
+   "pictures": "⚔️🛡🧨😲",
+   "feels": [
+    "Epic",
+    "Action",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Evil Incoming",
+   "file": "epic/Evil Incoming.mp3",
+   "category": "epic",
+   "length": 174.6,
+   "md5": "c143a59abf7c2236e491e7890ca055e5",
+   "size": 6988194,
+   "composer": "Kevin MacLeod",
+   "pictures": "💣⛓😬",
+   "feels": [
+    "Intense",
+    "Dark",
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Go On Without Me",
+   "file": "epic/Go On Without Me.mp3",
+   "category": "epic",
+   "length": 195.05,
+   "md5": "d5a190ca40fee84b8913019013e42804",
+   "size": 3903234,
+   "composer": "Bryan Teoh",
+   "pictures": "🦪🧝🏽‍♀️🌾🪐",
+   "feels": [
+    "Mystical",
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Gothamlicious",
+   "file": "epic/Gothamlicious.mp3",
+   "category": "epic",
+   "length": 48.04,
+   "md5": "320497d899e1053baf56e6b1ba5b8789",
+   "size": 2057350,
+   "composer": "Kevin MacLeod",
+   "pictures": "😬🏋️‍♀️📛",
+   "feels": [
+    "Intense",
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Heroic Adventure",
+   "file": "epic/Heroic Adventure.mp3",
+   "category": "epic",
+   "length": 142.94,
+   "md5": "8dd1550f144b5f3acc76d1cfd762e938",
+   "size": 5721778,
+   "composer": "",
+   "pictures": "😃👸🎖🚩",
+   "feels": [
+    "Bright",
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Hit n Smash",
+   "file": "epic/Hit n Smash.mp3",
+   "category": "epic",
+   "length": 133.02,
+   "md5": "4e37b85eefa5abe7e690b4fbfbfdf283",
+   "size": 5320621,
+   "composer": "",
+   "pictures": "😖⚠️⚙️💥",
+   "feels": [
+    "Action",
+    "Intense",
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Honor Bound",
+   "file": "epic/Honor Bound.mp3",
+   "category": "epic",
+   "length": 170.57,
+   "md5": "c7d9fe7989fb9ffc8bafff701f1d438e",
+   "size": 3413629,
+   "composer": "Bryan Teoh",
+   "pictures": "🎖️😠🏹🏴󠁩󠁴󠀵󠀷󠁿🧗🏿",
+   "feels": [
+    "Epic",
+    "Dark",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Kings Trailer",
+   "file": "epic/Kings Trailer.mp3",
+   "category": "epic",
+   "length": 163.08,
+   "md5": "caaa604c39cb691543c3d81adf481c2f",
+   "size": 6523298,
+   "composer": "",
+   "pictures": "⚔️😀⛓🚀",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Epic",
+    "Dark"
+   ]
+  },
+  {
+   "title": "Lonely Mountain",
+   "file": "epic/Lonely Mountain.mp3",
+   "category": "epic",
+   "length": 190.38,
+   "md5": "0b37faee8653c965da63972c87f2430e",
+   "size": 7615217,
+   "composer": "",
+   "pictures": "😢🌸🎻🏔",
+   "feels": [
+    "Epic",
+    "Calming",
+    "Somber",
+    "Driving"
+   ]
+  },
+  {
+   "title": "New Hero in Town",
+   "file": "epic/New Hero in Town.mp3",
+   "category": "epic",
+   "length": 56.58,
+   "md5": "ce02193e5de7d2e70b79e3502b43c3bd",
+   "size": 2399032,
+   "composer": "Kevin MacLeod",
+   "pictures": "😮⚔️⚙️",
+   "feels": [
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Night Attack",
+   "file": "epic/Night Attack.mp3",
+   "category": "epic",
+   "length": 153.16,
+   "md5": "4fc3766ef044d1541b1e79bd9edfef70",
+   "size": 6126237,
+   "composer": "",
+   "pictures": "⚒⚔️🌌😠",
+   "feels": [
+    "Calming",
+    "Epic",
+    "Dark",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Night Vigil",
+   "file": "epic/Night Vigil.mp3",
+   "category": "epic",
+   "length": 288.29,
+   "md5": "ddd6d59fcbef187994161f366fef3ca7",
+   "size": 11667276,
+   "composer": "Kevin MacLeod",
+   "pictures": "😟😧😥😫",
+   "feels": [
+    "Somber",
+    "Intense",
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Overture",
+   "file": "epic/Overture.mp3",
+   "category": "epic",
+   "length": 98.69,
+   "md5": "3b768a3ddca8f72e4fbc59bc6daa1ce5",
+   "size": 1579339,
+   "composer": "",
+   "pictures": "🛡🎺😀🏰",
+   "feels": [
+    "Epic",
+    "Bright",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Putin's Lullaby",
+   "file": "epic/Putin's Lullaby.mp3",
+   "category": "epic",
+   "length": 126.82,
+   "md5": "f2a6c68984f4a0771efdf58ff0152633",
+   "size": 4480786,
+   "composer": "Alexander Nakarada",
+   "pictures": "🙂🎠🏔🔎",
+   "feels": [
+    "Bright",
+    "Epic",
+    "Mysterious",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Release the Hybrids",
+   "file": "epic/Release the Hybrids.mp3",
+   "category": "epic",
+   "length": 124.15,
+   "md5": "14514cb97f74c60370f344c247ce7498",
+   "size": 2485172,
+   "composer": "",
+   "pictures": "🦾🦿🤾",
+   "feels": [
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Rulers of Our Lands",
+   "file": "epic/Rulers of Our Lands.mp3",
+   "category": "epic",
+   "length": 138.98,
+   "md5": "3ce10d5c52d59eabd34f737d892b22e8",
+   "size": 5887115,
+   "composer": "Rafael Krux, CinematicWaves.com",
+   "pictures": "🎻🎥🧗‍♀️",
+   "feels": [
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Strength of the Titans",
+   "file": "epic/Strength of the Titans.mp3",
+   "category": "epic",
+   "length": 61.91,
+   "md5": "64749fce4d50309e509ef59e9a234981",
+   "size": 2612191,
+   "composer": "Kevin MacLeod",
+   "pictures": "😲🏋️‍♂️⚒",
+   "feels": [
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "The Range",
+   "file": "epic/The Range.mp3",
+   "category": "epic",
+   "length": 84.82,
+   "md5": "a5d8e6f61860a663a3b561ff1a929708",
+   "size": 3394986,
+   "composer": "Rafael Krux",
+   "pictures": "😁🌬🏔🐂",
+   "feels": [
+    "Bright",
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Think About It",
+   "file": "epic/Think About It.mp3",
+   "category": "epic",
+   "length": 120.05,
+   "md5": "7d1d6665eef043713ef552f4aecacf50",
+   "size": 2403087,
+   "composer": "",
+   "pictures": "🪦🎻🪢",
+   "feels": [
+    "Epic",
+    "Somber",
+    "Driving"
+   ]
+  },
+  {
+   "title": "Video Game Blockbuster",
+   "file": "epic/Video Game Blockbuster.mp3",
+   "category": "epic",
+   "length": 142.55,
+   "md5": "a8ca067c53d1a29439e1611d44bd3255",
+   "size": 5702009,
+   "composer": "",
+   "pictures": "🌲⏳🌋🛡",
+   "feels": [
+    "Relaxed",
+    "Epic",
+    "Driving"
+   ]
+  },
+  {
+   "title": "A Good Bass for Gambling",
+   "file": "misc/A Good Bass for Gambling.mp3",
+   "category": "misc",
+   "length": 155.98,
+   "md5": "4c9720f2d16019686cbdc9eacbde7209",
+   "size": 2500020,
+   "composer": "Komiku",
+   "pictures": "💋☺️🤙",
+   "feels": [
+    "Bright"
+   ]
+  },
+  {
+   "title": "A Waltz For Naseem",
+   "file": "misc/A Waltz For Naseem.mp3",
+   "category": "misc",
+   "length": 216.76,
+   "md5": "033f7363c62efe1616e8a5ff99aae73c",
+   "size": 3472611,
+   "composer": "dogsounds",
+   "pictures": "🧜‍♂️❤️🎠",
+   "feels": []
+  },
+  {
+   "title": "Abstract Anxiety",
+   "file": "misc/Abstract Anxiety.mp3",
+   "category": "misc",
+   "length": 268.83,
+   "md5": "9027e4870cc49730300a33bf8670eaa3",
+   "size": 4305649,
+   "composer": "Severed Personality",
+   "pictures": "😟🎸⛑😱",
+   "feels": [
+    "Grooving",
+    "Intense"
+   ]
+  },
+  {
+   "title": "Adding the Sun",
+   "file": "misc/Adding the Sun.mp3",
+   "category": "misc",
+   "length": 176.04,
+   "md5": "d7dcbed67cbfdf82608e6f61873189a1",
+   "size": 2951782,
+   "composer": "Kevin MacLeod",
+   "pictures": "😊🌞",
+   "feels": [
+    "Bright"
+   ]
+  },
+  {
+   "title": "Ambush in Rattlesnake Gulch",
+   "file": "misc/Ambush in Rattlesnake Gulch.mp3",
+   "category": "misc",
+   "length": 614.03,
+   "md5": "f7cdeba1a0d1abc3debf8021eceb4671",
+   "size": 9828980,
+   "composer": "Brian Boyko",
+   "pictures": "😮🏜🐍",
+   "feels": [
+    "Mysterious"
+   ]
+  },
+  {
+   "title": "Ancient Winds",
+   "file": "misc/Ancient Winds.mp3",
+   "category": "misc",
+   "length": 3534.05,
+   "md5": "b2e4f1aa92e8aa054ee832b0be6ebb20",
+   "size": 141496967,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧘‍♀️🌬🦗",
+   "feels": [
+    "Calming"
+   ]
+  },
+  {
+   "title": "Aquarium",
+   "file": "misc/Aquarium.mp3",
+   "category": "misc",
+   "length": 144.01,
+   "md5": "15976a37a553805f137c2d308da334b9",
+   "size": 5895241,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧙‍♂️🤔🐠🦑",
+   "feels": [
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Bass Meant Jazz",
+   "file": "misc/Bass Meant Jazz.mp3",
+   "category": "misc",
+   "length": 279.72,
+   "md5": "4435416dbf33cb4fb261229f58bd8116",
+   "size": 4479938,
+   "composer": "Kevin MacLeod",
+   "pictures": "😊☃️🥐🎀",
+   "feels": [
+    "Bright"
+   ]
+  },
+  {
+   "title": "Bleu",
+   "file": "misc/Bleu.mp3",
+   "category": "misc",
+   "length": 210.94,
+   "md5": "16457617001363e07d98fcfdaeadacb6",
+   "size": 3379406,
+   "composer": "Komiku",
+   "pictures": "😢💔",
+   "feels": [
+    "Somber"
+   ]
+  },
+  {
+   "title": "Blippy Trance",
+   "file": "misc/Blippy Trance.mp3",
+   "category": "misc",
+   "length": 120.03,
+   "md5": "c21366529f3f616f3bb3067395cbcb67",
+   "size": 4937089,
+   "composer": "Kevin MacLeod",
+   "pictures": "🙂🕹🐰",
+   "feels": [
+    "Bright"
+   ]
+  },
+  {
+   "title": "Brandenburg Concerto III, Allegro I",
+   "file": "misc/Brandenburg Concerto III, Allegro I.mp3",
+   "category": "misc",
+   "length": 299.86,
+   "md5": "5628d2079f7bb57d21c7ec97484669f1",
+   "size": 4829184,
+   "composer": "dogsounds",
+   "pictures": "🕹✨🤴🌝",
+   "feels": [
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "Brewing Potions",
+   "file": "misc/Brewing Potions.mp3",
+   "category": "misc",
+   "length": 93.62,
+   "md5": "7677d97d295bdd4e16d7cfff14195477",
+   "size": 3744828,
+   "composer": "",
+   "pictures": "🧝‍♀️⚗️⛅😯",
+   "feels": [
+    "Relaxed",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Burning Trapezoid of Fire",
+   "file": "misc/Burning Trapezoid of Fire.mp3",
+   "category": "misc",
+   "length": 241.19,
+   "md5": "48af5150a876c725e618fbf4e9c64686",
+   "size": 3863325,
+   "composer": "",
+   "pictures": "🙂👩‍🌾🐄🌽",
+   "feels": [
+    "Bright"
+   ]
+  },
+  {
+   "title": "Compy Jazz",
+   "file": "misc/Compy Jazz.mp3",
+   "category": "misc",
+   "length": 247.28,
+   "md5": "bd90a794042d2d279e38c6ec79536391",
+   "size": 9895100,
+   "composer": "Kevin MacLeod",
+   "pictures": "🥰💋🐶🙂",
+   "feels": [
+    "Bright"
+   ]
+  },
+  {
+   "title": "Dancing at the Inn",
+   "file": "misc/Dancing at the Inn.mp3",
+   "category": "misc",
+   "length": 158.22,
+   "md5": "8f46da0b7f12ce6103bf7c999000deee",
+   "size": 6331077,
+   "composer": "Kevin MacLeod",
+   "pictures": "🛡🍷🏰🍺",
+   "feels": [
+    "Epic"
+   ]
+  },
+  {
+   "title": "Downtown Boogie",
+   "file": "misc/Downtown Boogie.mp3",
+   "category": "misc",
+   "length": 147.36,
+   "md5": "974f1f0e45c874c3ca712e2bb9897c30",
+   "size": 2949473,
+   "composer": "Bryan Teoh",
+   "pictures": "🦈🕶🌃🎺",
+   "feels": [
+    "Grooving"
+   ]
+  },
+  {
+   "title": "Drop Point",
+   "file": "misc/Drop Point.mp3",
+   "category": "misc",
+   "length": 184.18,
+   "md5": "b30d497f0565b640391a48fc8fc3a88b",
+   "size": 3685788,
+   "composer": "Bryan Teoh",
+   "pictures": "🎩💃🛋🛎",
+   "feels": [
+    "Bouncy"
+   ]
+  },
+  {
+   "title": "Ebbs and Flows",
+   "file": "misc/Ebbs and Flows.mp3",
+   "category": "misc",
+   "length": 3534.05,
+   "md5": "5a7221c47aaad3d25101f90b6db95faa",
+   "size": 141496968,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧘‍♀️🌊🐬",
+   "feels": [
+    "Calming"
+   ]
+  },
+  {
+   "title": "Elf Meditation",
+   "file": "misc/Elf Meditation.mp3",
+   "category": "misc",
+   "length": 3534.05,
+   "md5": "ee5facade9cb006b1aebb55ff3635eb5",
+   "size": 141496968,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧘‍♀️🧝‍♀️🌳",
+   "feels": [
+    "Calming",
+    "Relaxed",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Energizing",
+   "file": "misc/Energizing.mp3",
+   "category": "misc",
+   "length": 133.38,
+   "md5": "8893888b018413338e458b5d6c392d55",
+   "size": 3040798,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧘‍♀️🙂",
+   "feels": [
+    "Bright",
+    "Calming"
+   ]
+  },
+  {
+   "title": "Fake It Til You Fake It",
+   "file": "misc/Fake It Til You Fake It.mp3",
+   "category": "misc",
+   "length": 173.64,
+   "md5": "7d0a0c77f2c3cdceb1161cb2438991ec",
+   "size": 6949533,
+   "composer": "Kevin MacLeod",
+   "pictures": "😊👠🕶🍸",
+   "feels": [
+    "Grooving",
+    "Bright"
+   ]
+  },
+  {
+   "title": "Finally See The Light",
+   "file": "misc/Finally See The Light.mp3",
+   "category": "misc",
+   "length": 200.62,
+   "md5": "835b71738ccea452de132a076940924a",
+   "size": 4014599,
+   "composer": "Bryan Teoh",
+   "pictures": "🎧🥃🧥💋",
+   "feels": [
+    "Grooving"
+   ]
+  },
+  {
+   "title": "Flutey Jazz",
+   "file": "misc/Flutey Jazz.mp3",
+   "category": "misc",
+   "length": 247.28,
+   "md5": "fd33bea180b7f320519ab20c5553309c",
+   "size": 9895100,
+   "composer": "Kevin MacLeod",
+   "pictures": "🍸🙂🥂🕊",
+   "feels": [
+    "Bright",
+    "Grooving"
+   ]
+  },
+  {
+   "title": "Forest Night",
+   "file": "misc/Forest Night.mp3",
+   "category": "misc",
+   "length": 141.46,
+   "md5": "db1ce349fe889f5d9d39e1888eb7e56c",
+   "size": 2989749,
+   "composer": "Phase Shift",
+   "pictures": "🧘🏻‍♀️🎐🏮",
+   "feels": [
+    "Calming"
+   ]
+  },
+  {
+   "title": "Funkeriffic",
+   "file": "misc/Funkeriffic.mp3",
+   "category": "misc",
+   "length": 210.08,
+   "md5": "aef8121839b2a855f927ba7d86b0d944",
+   "size": 5045938,
+   "composer": "Kevin MacLeod",
+   "pictures": "🚨🕺🏼😄👍",
+   "feels": [
+    "Bright",
+    "Bouncy"
+   ]
+  },
+  {
+   "title": "Goldcrest",
+   "file": "misc/Goldcrest.mp3",
+   "category": "misc",
+   "length": 142.27,
+   "md5": "d353718aa6f7056575a2f8f7b47e5934",
+   "size": 3424810,
+   "composer": "James Anderson",
+   "pictures": "😀👩‍✈️🎺🏟",
+   "feels": [
+    "Bright"
+   ]
+  },
+  {
+   "title": "Gotta Keep On Movin",
+   "file": "misc/Gotta Keep On Movin.mp3",
+   "category": "misc",
+   "length": 144.05,
+   "md5": "e7d83c5ff3cb3406fc8d9b48aac44b34",
+   "size": 2883238,
+   "composer": "Bryan Teoh",
+   "pictures": "🕺🏻🔮🎛🧊",
+   "feels": [
+    "Bouncy",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Groovin",
+   "file": "misc/Groovin.mp3",
+   "category": "misc",
+   "length": 240.07,
+   "md5": "2eea6beb9df8c6ee3702fac704bfbae9",
+   "size": 4803592,
+   "composer": "Brian Boyko",
+   "pictures": "🕺🥳🍾",
+   "feels": [
+    "Bouncy",
+    "Bright"
+   ]
+  },
+  {
+   "title": "Hold on a Sec",
+   "file": "misc/Hold on a Sec.mp3",
+   "category": "misc",
+   "length": 125.52,
+   "md5": "f4a0c3b68551c0482524729936164fc3",
+   "size": 2512598,
+   "composer": "Bryan Teoh",
+   "pictures": "🎧😑👄🥃",
+   "feels": [
+    "Grooving"
+   ]
+  },
+  {
+   "title": "I Guess What I'm Trying to Say",
+   "file": "misc/I Guess What I'm Trying to Say.mp3",
+   "category": "misc",
+   "length": 152.81,
+   "md5": "83ab7745787eb6908ca45ce43ba0221b",
+   "size": 3058448,
+   "composer": "Bryan Teoh",
+   "pictures": "🍓🐛🚗🌤",
+   "feels": [
+    "Relaxed"
+   ]
+  },
+  {
+   "title": "Icicles Melting",
+   "file": "misc/Icicles Melting.mp3",
+   "category": "misc",
+   "length": 178.08,
+   "md5": "57c8838c5d91a552273ce221b290e681",
+   "size": 7127166,
+   "composer": "Kevin MacLeod",
+   "pictures": "☃️🕔😯",
+   "feels": []
+  },
+  {
+   "title": "Improv for Evil",
+   "file": "misc/Improv for Evil.mp3",
+   "category": "misc",
+   "length": 58.02,
+   "md5": "1de7233723ba3e2103ffb01c30012475",
+   "size": 932782,
+   "composer": "Brian Boyko",
+   "pictures": "⚒😡🎬",
+   "feels": [
+    "Dark"
+   ]
+  },
+  {
+   "title": "Improved Ice Cream Truck",
+   "file": "misc/Improved Ice Cream Truck.mp3",
+   "category": "misc",
+   "length": 50.57,
+   "md5": "1756288e587a5eb3145ab2d7cd1676d3",
+   "size": 813554,
+   "composer": "Kevin MacLeod",
+   "pictures": "👶🕺🌻🍦",
+   "feels": [
+    "Bright",
+    "Bouncy"
+   ]
+  },
+  {
+   "title": "Infinite Peace",
+   "file": "misc/Infinite Peace.mp3",
+   "category": "misc",
+   "length": 76.07,
+   "md5": "8bdd75d3097254d1d0dde7b093bc0e5b",
+   "size": 2436321,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧘🏽‍♀️😌🌺☁️",
+   "feels": [
+    "Calming"
+   ]
+  },
+  {
+   "title": "Infinite Wonder",
+   "file": "misc/Infinite Wonder.mp3",
+   "category": "misc",
+   "length": 190.07,
+   "md5": "aeab405fbf50667746d89f6881b168c3",
+   "size": 7606774,
+   "composer": "Kevin MacLeod",
+   "pictures": "🍃🧘🏻‍♀️🎋🌸",
+   "feels": [
+    "Calming"
+   ]
+  },
+  {
+   "title": "Jethro on the Run",
+   "file": "misc/Jethro on the Run.mp3",
+   "category": "misc",
+   "length": 231.5,
+   "md5": "059dd84c5fcf3e865cd6f05a704e11a0",
+   "size": 7410037,
+   "composer": "",
+   "pictures": "😀🌽🏃🏻‍♀️",
+   "feels": [
+    "Bright",
+    "Action"
+   ]
+  },
+  {
+   "title": "Kalimba Relaxation Music",
+   "file": "misc/Kalimba Relaxation Music.mp3",
+   "category": "misc",
+   "length": 428.07,
+   "md5": "9a15293807581b0d55ceb081050827b3",
+   "size": 17257632,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧘‍♀️🕯️🌌",
+   "feels": [
+    "Calming"
+   ]
+  },
+  {
+   "title": "Mana Two - Part 1",
+   "file": "misc/Mana Two - Part 1.mp3",
+   "category": "misc",
+   "length": 234.03,
+   "md5": "1f13986a5941261353594ddd8630b6b2",
+   "size": 9497023,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧘‍♀️⏳",
+   "feels": [
+    "Calming"
+   ]
+  },
+  {
+   "title": "Mana Two - Part 2",
+   "file": "misc/Mana Two - Part 2.mp3",
+   "category": "misc",
+   "length": 362.03,
+   "md5": "45bcbecb76380fbf21265a7d166de108",
+   "size": 14617023,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧘‍♀️🏔",
+   "feels": [
+    "Calming",
+    "Epic"
+   ]
+  },
+  {
+   "title": "Mana Two - Part 3",
+   "file": "misc/Mana Two - Part 3.mp3",
+   "category": "misc",
+   "length": 192.03,
+   "md5": "b9d999dbf8aa84113329504f61b8447c",
+   "size": 7816827,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧘‍♀️🌥",
+   "feels": [
+    "Calming"
+   ]
+  },
+  {
+   "title": "Martini Sunset",
+   "file": "misc/Martini Sunset.mp3",
+   "category": "misc",
+   "length": 174.05,
+   "md5": "315e1afc91130bf741a13caaafd86fe1",
+   "size": 5571850,
+   "composer": "",
+   "pictures": "🍸🌇👠",
+   "feels": [
+    "Grooving"
+   ]
+  },
+  {
+   "title": "Murder On The Bayou",
+   "file": "misc/Murder On The Bayou.mp3",
+   "category": "misc",
+   "length": 128.23,
+   "md5": "383296b3e143aae75fc3228f941f425d",
+   "size": 2566917,
+   "composer": "Bryan Teoh",
+   "pictures": "👢🐂🌵🐍",
+   "feels": [
+    "Mysterious"
+   ]
+  },
+  {
+   "title": "Neptunian Princess",
+   "file": "misc/Neptunian Princess.mp3",
+   "category": "misc",
+   "length": 125.45,
+   "md5": "ccf2283e94c8e5698ad6370cbdf744ba",
+   "size": 2511236,
+   "composer": "Bryan Teoh",
+   "pictures": "🕵🏾‍♂️🐍🌃🔪",
+   "feels": [
+    "Mysterious",
+    "Grooving",
+    "Dark"
+   ]
+  },
+  {
+   "title": "Nordic Wist",
+   "file": "misc/Nordic Wist.mp3",
+   "category": "misc",
+   "length": 149.0,
+   "md5": "bd1ee64a8ec7e6a978a2f546b5fb2440",
+   "size": 6095881,
+   "composer": "Kevin MacLeod",
+   "pictures": "😐🇳🇴🧝‍♀️",
+   "feels": [
+    "Mystical"
+   ]
+  },
+  {
+   "title": "One Step Closer",
+   "file": "misc/One Step Closer.mp3",
+   "category": "misc",
+   "length": 93.13,
+   "md5": "7527caa30be6bdd52fadbc623c88c051",
+   "size": 3727275,
+   "composer": "Rafael Krux",
+   "pictures": "😀🐥🤹‍♀️🚎",
+   "feels": [
+    "Bright",
+    "Bouncy"
+   ]
+  },
+  {
+   "title": "Painful Disorientation",
+   "file": "misc/Painful Disorientation.mp3",
+   "category": "misc",
+   "length": 91.12,
+   "md5": "95a9ae4c0b2385d16720f4b126609a0d",
+   "size": 3717799,
+   "composer": "Kevin MacLeod",
+   "pictures": "🙂🏕😨🌪",
+   "feels": [
+    "Bright",
+    "Intense"
+   ]
+  },
+  {
+   "title": "Painting Room",
+   "file": "misc/Painting Room.mp3",
+   "category": "misc",
+   "length": 106.06,
+   "md5": "6a843575df96fee3c2e70a39382091f6",
+   "size": 3395954,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧸😢",
+   "feels": [
+    "Somber"
+   ]
+  },
+  {
+   "title": "Planeteer Reaction",
+   "file": "misc/Planeteer Reaction.mp3",
+   "category": "misc",
+   "length": 248.33,
+   "md5": "c4b619d0adfa1052b519def39911b31d",
+   "size": 4968836,
+   "composer": "Bryan Teoh",
+   "pictures": "🌓🐺🌟💦",
+   "feels": [
+    "Uplifting",
+    "Mysterious"
+   ]
+  },
+  {
+   "title": "River Meditation",
+   "file": "misc/River Meditation.mp3",
+   "category": "misc",
+   "length": 167.05,
+   "md5": "cb22229e1d6a84ccb2aa8ebb71c99b5d",
+   "size": 2677213,
+   "composer": "Jason Shaw",
+   "pictures": "😊🌞🚴🏻‍♀️",
+   "feels": [
+    "Bright"
+   ]
+  },
+  {
+   "title": "Royal Coupling",
+   "file": "misc/Royal Coupling.mp3",
+   "category": "misc",
+   "length": 134.03,
+   "md5": "35b32f2bb5bbd18da5a59f4e13ab7e24",
+   "size": 5497154,
+   "composer": "Kevin MacLeod",
+   "pictures": "🙂🛡🗡👩‍🚀",
+   "feels": [
+    "Epic",
+    "Bright",
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "Soundtrack From the Starcourt Mall",
+   "file": "misc/Soundtrack From the Starcourt Mall.mp3",
+   "category": "misc",
+   "length": 217.49,
+   "md5": "e37056efb4d75ac63b13d0859fc2b049",
+   "size": 4352052,
+   "composer": "Bryan Teoh",
+   "pictures": "📼🚇🔊🌠",
+   "feels": [
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "Spec Ops",
+   "file": "misc/Spec Ops.mp3",
+   "category": "misc",
+   "length": 136.49,
+   "md5": "8717af687dfb71427febfbf09da95e4e",
+   "size": 2184150,
+   "composer": "",
+   "pictures": "😬👠🕸🛰",
+   "feels": [
+    "Intense",
+    "Dark"
+   ]
+  },
+  {
+   "title": "Sun Up Gunned Down",
+   "file": "misc/Sun Up Gunned Down.mp3",
+   "category": "misc",
+   "length": 86.76,
+   "md5": "7716597eb45ac4999cd6660036d84577",
+   "size": 1737329,
+   "composer": "Bryan Teoh",
+   "pictures": "🏜🤠🐂🌵",
+   "feels": []
+  },
+  {
+   "title": "Sunday Dub",
+   "file": "misc/Sunday Dub.mp3",
+   "category": "misc",
+   "length": 209.45,
+   "md5": "f901c0a04bf59093efe4093aad91f106",
+   "size": 3355628,
+   "composer": "Kevin MacLeod",
+   "pictures": "🇯🇲😏🎸🕷",
+   "feels": [
+    "Grooving"
+   ]
+  },
+  {
+   "title": "The Britons",
+   "file": "misc/The Britons.mp3",
+   "category": "misc",
+   "length": 306.73,
+   "md5": "e229fbe018945407b26399c4c2ebc998",
+   "size": 12271315,
+   "composer": "Kevin MacLeod",
+   "pictures": "🛡️👸🏼🙂🚶‍♀️",
+   "feels": [
+    "Bright",
+    "Epic"
+   ]
+  },
+  {
+   "title": "The Celebrated Minuet for Piano",
+   "file": "misc/The Celebrated Minuet for Piano.mp3",
+   "category": "misc",
+   "length": 216.47,
+   "md5": "6ba44aea234e1b2f1c38aee74868d694",
+   "size": 8669417,
+   "composer": "Rafael Krux",
+   "pictures": "🥰🎹🎈🍽️",
+   "feels": [
+    "Bright"
+   ]
+  },
+  {
+   "title": "Trip Up North",
+   "file": "misc/Trip Up North.mp3",
+   "category": "misc",
+   "length": 167.83,
+   "md5": "1771f99120adc41e336852c8f6b223f8",
+   "size": 3358764,
+   "composer": "Bryan Teoh",
+   "pictures": "🤠🐕🍁🥞",
+   "feels": []
+  },
+  {
+   "title": "Wind of the Rainforest",
+   "file": "misc/Wind of the Rainforest.mp3",
+   "category": "misc",
+   "length": 3534.05,
+   "md5": "0b8ba3894e13564da29fb8ef479eb73d",
+   "size": 141496976,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧘‍♀️🌳🌬",
+   "feels": [
+    "Calming",
+    "Relaxed"
+   ]
+  },
+  {
+   "title": "Wisdom in the Sun",
+   "file": "misc/Wisdom in the Sun.mp3",
+   "category": "misc",
+   "length": 154.57,
+   "md5": "d25354069c214908557da83151f88f1c",
+   "size": 4953366,
+   "composer": "Kevin MacLeod",
+   "pictures": "🌞🦢🌿🛀🏻",
+   "feels": [
+    "Calming",
+    "Bright"
+   ]
+  },
+  {
+   "title": "Witch Waltz",
+   "file": "misc/Witch Waltz.mp3",
+   "category": "misc",
+   "length": 185.68,
+   "md5": "035de3989e53fb116cb39811c50f3d96",
+   "size": 7429258,
+   "composer": "Kevin MacLeod",
+   "pictures": "🧙‍♀️🌳😒🌷",
+   "feels": [
+    "Relaxed",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "A Very Brady Special",
+   "file": "romantic/A Very Brady Special.mp3",
+   "category": "romantic",
+   "length": 388.31,
+   "md5": "a918c4ac9411812209fde479a722e68d",
+   "size": 15667126,
+   "composer": "Kevin MacLeod",
+   "pictures": "😥🎹🇦🇺",
+   "feels": [
+    "Somber",
+    "Calming",
+    "Relaxed"
+   ]
+  },
+  {
+   "title": "Amazing Grace",
+   "file": "romantic/Amazing Grace.mp3",
+   "category": "romantic",
+   "length": 114.47,
+   "md5": "77773338a7c0585dd4aa58a0601cfe04",
+   "size": 1833601,
+   "composer": "Kevin MacLeod",
+   "pictures": "😊⛪️💛",
+   "feels": [
+    "Bright",
+    "Calming",
+    "Relaxed"
+   ]
+  },
+  {
+   "title": "Champ de tournesol",
+   "file": "romantic/Champ de tournesol.mp3",
+   "category": "romantic",
+   "length": 117.97,
+   "md5": "9d9145cccad4cb882998875ee6f59632",
+   "size": 4878533,
+   "composer": "Komiku",
+   "pictures": "😌🌽☕️🌻",
+   "feels": [
+    "Bright",
+    "Calming",
+    "Relaxed"
+   ]
+  },
+  {
+   "title": "Isolation Waltz",
+   "file": "romantic/Isolation Waltz.mp3",
+   "category": "romantic",
+   "length": 205.32,
+   "md5": "4de3a3166deed36a9de82a7b04e2ea85",
+   "size": 4108673,
+   "composer": "Bryan Teoh",
+   "pictures": "🗝🚡🧩",
+   "feels": [
+    "Calming",
+    "Relaxed"
+   ]
+  },
+  {
+   "title": "La Citadelle",
+   "file": "romantic/La Citadelle.mp3",
+   "category": "romantic",
+   "length": 161.93,
+   "md5": "b99c02588fb84b1875523eb1fb25f95f",
+   "size": 6637096,
+   "composer": "Komiku",
+   "pictures": "🙂🌳🍂",
+   "feels": [
+    "Relaxed",
+    "Bright",
+    "Calming"
+   ]
+  },
+  {
+   "title": "Landra's Dream",
+   "file": "romantic/Landra's Dream.mp3",
+   "category": "romantic",
+   "length": 88.92,
+   "md5": "3a161189221bed0a741f72bb0e3ca129",
+   "size": 3636231,
+   "composer": "Jason Shaw",
+   "pictures": "😊🚶🏻‍♀️⛅️",
+   "feels": [
+    "Bright",
+    "Relaxed",
+    "Calming"
+   ]
+  },
+  {
+   "title": "Lovely Piano Song",
+   "file": "romantic/Lovely Piano Song.mp3",
+   "category": "romantic",
+   "length": 95.79,
+   "md5": "cfcb003fc000a93ece1429ed0cf06289",
+   "size": 3831480,
+   "composer": "",
+   "pictures": "☺️🚶🏻‍♀️🐞🍂",
+   "feels": [
+    "Bright",
+    "Relaxed",
+    "Calming"
+   ]
+  },
+  {
+   "title": "Lucky Break",
+   "file": "romantic/Lucky Break.mp3",
+   "category": "romantic",
+   "length": 286.07,
+   "md5": "98abd2938b8776c3f91acbaf789c85fb",
+   "size": 11446774,
+   "composer": "Bryan Teoh",
+   "pictures": "",
+   "feels": [
+    "Calming",
+    "Relaxed"
+   ]
+  },
+  {
+   "title": "Night in Venice",
+   "file": "romantic/Night in Venice.mp3",
+   "category": "romantic",
+   "length": 218.15,
+   "md5": "f372eef724c1d67d0659b25dac144ff0",
+   "size": 8860758,
+   "composer": "Kevin MacLeod",
+   "pictures": "😊🥂🕯️",
+   "feels": [
+    "Bright",
+    "Calming",
+    "Relaxed"
+   ]
+  },
+  {
+   "title": "Nostalgic Piano",
+   "file": "romantic/Nostalgic Piano.mp3",
+   "category": "romantic",
+   "length": 196.34,
+   "md5": "c7be31e80970799e3c7e07660901575b",
+   "size": 7853453,
+   "composer": "",
+   "pictures": "😌🌷⛵️🛀🏻",
+   "feels": [
+    "Calming",
+    "Relaxed"
+   ]
+  },
+  {
+   "title": "Patience Party",
+   "file": "romantic/Patience Party.mp3",
+   "category": "romantic",
+   "length": 243.07,
+   "md5": "c48f4c583c528b974777db78fd647f19",
+   "size": 9726872,
+   "composer": "Kevin MacLeod",
+   "pictures": "🙂😦🌽",
+   "feels": [
+    "Bright",
+    "Calming",
+    "Relaxed"
+   ]
+  },
+  {
+   "title": "Piano Magic Motive",
+   "file": "romantic/Piano Magic Motive.mp3",
+   "category": "romantic",
+   "length": 78.03,
+   "md5": "ee4080311f444e72d85a8e7e4bef1566",
+   "size": 1561359,
+   "composer": "Kevin MacLeod",
+   "pictures": "🥺🎹",
+   "feels": [
+    "Calming",
+    "Relaxed"
+   ]
+  },
+  {
+   "title": "Pond",
+   "file": "romantic/Pond.mp3",
+   "category": "romantic",
+   "length": 152.27,
+   "md5": "da38f225098bad3fd20e558fe1e4f468",
+   "size": 6090696,
+   "composer": "",
+   "pictures": "😋💖🌤👧",
+   "feels": [
+    "Relaxed",
+    "Calming"
+   ]
+  },
+  {
+   "title": "Romantic Inspiration",
+   "file": "romantic/Romantic Inspiration.mp3",
+   "category": "romantic",
+   "length": 149.73,
+   "md5": "2042232f7b8c6936570c4d64c013b139",
+   "size": 5989355,
+   "composer": "",
+   "pictures": "😞💗🌞💐",
+   "feels": [
+    "Bright",
+    "Calming",
+    "Relaxed"
+   ]
+  },
+  {
+   "title": "Shining Stars",
+   "file": "romantic/Shining Stars.mp3",
+   "category": "romantic",
+   "length": 140.08,
+   "md5": "f6232053cb06c26f404a73dabbcd374e",
+   "size": 5603148,
+   "composer": "",
+   "pictures": "🥰🎹💞🧬",
+   "feels": [
+    "Bright",
+    "Calming",
+    "Relaxed"
+   ]
+  },
+  {
+   "title": "Action Strike",
+   "file": "scoring/Action Strike.mp3",
+   "category": "scoring",
+   "length": 134.44,
+   "md5": "eed3d2ad88a33d7075fd7a60edc61dfa",
+   "size": 5377644,
+   "composer": "",
+   "pictures": "😧🍿🎥🧛‍♀️",
+   "feels": [
+    "Epic",
+    "Intense",
+    "Mysterious"
+   ]
+  },
+  {
+   "title": "Beginning of Conflict",
+   "file": "scoring/Beginning of Conflict.mp3",
+   "category": "scoring",
+   "length": 99.37,
+   "md5": "99eab5c906e794b08c4480596a4f2240",
+   "size": 3977016,
+   "composer": "Rafael Krux",
+   "pictures": "😬🧩⛓👽",
+   "feels": [
+    "Dark",
+    "Intense",
+    "Mysterious"
+   ]
+  },
+  {
+   "title": "Desert Fox",
+   "file": "scoring/Desert Fox.mp3",
+   "category": "scoring",
+   "length": 133.22,
+   "md5": "46260e0312969d2516a2839335eb33d0",
+   "size": 5328980,
+   "composer": "",
+   "pictures": "🇲🇦😈🧞‍♀️👄",
+   "feels": [
+    "Dark",
+    "Mysterious",
+    "Intense"
+   ]
+  },
+  {
+   "title": "Desert Fox Underscore",
+   "file": "scoring/Desert Fox Underscore.mp3",
+   "category": "scoring",
+   "length": 133.22,
+   "md5": "78cfaf474f2b9ed3b81ca307b855448f",
+   "size": 5328980,
+   "composer": "",
+   "pictures": "🇲🇦😈🧞‍♀️",
+   "feels": [
+    "Dark",
+    "Mysterious",
+    "Intense"
+   ]
+  },
+  {
+   "title": "Dreams of Vain",
+   "file": "scoring/Dreams of Vain.mp3",
+   "category": "scoring",
+   "length": 96.81,
+   "md5": "60713139efeb5b26f445f0b4ea501abc",
+   "size": 3874609,
+   "composer": "Rafael Krux",
+   "pictures": "🐍😯🌃",
+   "feels": [
+    "Grooving",
+    "Mysterious",
+    "Intense"
+   ]
+  },
+  {
+   "title": "Driving Concern",
+   "file": "scoring/Driving Concern.mp3",
+   "category": "scoring",
+   "length": 200.41,
+   "md5": "d2eade201497c865bc25bb6e08ab64ea",
+   "size": 8018584,
+   "composer": "Kevin MacLeod",
+   "pictures": "🕹🔬🔭🙂",
+   "feels": [
+    "Bright",
+    "Mysterious",
+    "Intense"
+   ]
+  },
+  {
+   "title": "Final Step",
+   "file": "scoring/Final Step.mp3",
+   "category": "scoring",
+   "length": 95.43,
+   "md5": "b3e2c114d9455c5aa72dcb987723b93b",
+   "size": 3819216,
+   "composer": "Rafael Krux",
+   "pictures": "⚰️🏃‍♂️😱🎭",
+   "feels": [
+    "Action",
+    "Intense",
+    "Dark",
+    "Mysterious"
+   ]
+  },
+  {
+   "title": "Funky Energy Loop",
+   "file": "scoring/Funky Energy Loop.mp3",
+   "category": "scoring",
+   "length": 202.5,
+   "md5": "638a3455173c33a2e6063d11419ab712",
+   "size": 8102178,
+   "composer": "Kevin MacLeod",
+   "pictures": "🕶🧼😁📈",
+   "feels": [
+    "Bright",
+    "Grooving",
+    "Mysterious",
+    "Intense"
+   ]
+  },
+  {
+   "title": "Guerilla Tactics",
+   "file": "scoring/Guerilla Tactics.mp3",
+   "category": "scoring",
+   "length": 109.19,
+   "md5": "28f1a062392d45b0d7d95e18ee7b3712",
+   "size": 4367674,
+   "composer": "",
+   "pictures": "⛓🔎😨🕸",
+   "feels": [
+    "Dark",
+    "Mysterious",
+    "Intense"
+   ]
+  },
+  {
+   "title": "Ice and Snow",
+   "file": "scoring/Ice and Snow.mp3",
+   "category": "scoring",
+   "length": 141.51,
+   "md5": "f4211617cbbde9f271fb4b1483746f75",
+   "size": 5660213,
+   "composer": "",
+   "pictures": "🎻🏜🌘😟",
+   "feels": [
+    "Epic",
+    "Mysterious",
+    "Intense"
+   ]
+  },
+  {
+   "title": "Magic in the Garden",
+   "file": "scoring/Magic in the Garden.mp3",
+   "category": "scoring",
+   "length": 139.7,
+   "md5": "fa676ef715d2ae7654e2fe52261e3811",
+   "size": 5590327,
+   "composer": "Rafael Krux",
+   "pictures": "😊🐾🌞🦔",
+   "feels": [
+    "Bright",
+    "Mysterious",
+    "Intense"
+   ]
+  },
+  {
+   "title": "Patron Saint of Heists",
+   "file": "scoring/Patron Saint of Heists.mp3",
+   "category": "scoring",
+   "length": 186.91,
+   "md5": "c4ca869f8fc88b49cde9c84e0e95883d",
+   "size": 3740520,
+   "composer": "Bryan Teoh",
+   "pictures": "📞📸🚓🐺🧥",
+   "feels": [
+    "Mysterious",
+    "Intense"
+   ]
+  },
+  {
+   "title": "Slice of Life",
+   "file": "scoring/Slice of Life.mp3",
+   "category": "scoring",
+   "length": 140.76,
+   "md5": "c73e57e8f56cdf298f5b02377379fab7",
+   "size": 2817471,
+   "composer": "Bryan Teoh",
+   "pictures": "👒🦮🍃🍞🧴",
+   "feels": [
+    "Calming",
+    "Mysterious",
+    "Intense"
+   ]
+  },
+  {
+   "title": "Stunted Adventure",
+   "file": "scoring/Stunted Adventure.mp3",
+   "category": "scoring",
+   "length": 70.13,
+   "md5": "bb06753f20c38a7dd01efda222475b25",
+   "size": 1404835,
+   "composer": "Bryan Teoh",
+   "pictures": "🦚🍇🍀🥏",
+   "feels": [
+    "Mysterious",
+    "Intense"
+   ]
+  },
+  {
+   "title": "The Drama",
+   "file": "scoring/The Drama.mp3",
+   "category": "scoring",
+   "length": 97.07,
+   "md5": "8e42db6d5eb02ab2c7f327b8c87cc5b0",
+   "size": 3885053,
+   "composer": "Rafael Krux",
+   "pictures": "⏲🛠😬💉",
+   "feels": [
+    "Intense",
+    "Dark",
+    "Mysterious"
+   ]
+  },
+  {
+   "title": "Travelers Notebook",
+   "file": "scoring/Travelers Notebook.mp3",
+   "category": "scoring",
+   "length": 123.09,
+   "md5": "a5d8b91a4eecd2fb75b5b1eb9a2fdf2a",
+   "size": 4923560,
+   "composer": "",
+   "pictures": "😐🏴󠁧󠁢󠁳󠁣󠁴󠁿🥁🏴‍☠️",
+   "feels": [
+    "Mysterious",
+    "Intense"
+   ]
+  },
+  {
+   "title": "Advertime",
+   "file": "upbeat/Advertime.mp3",
+   "category": "upbeat",
+   "length": 134.02,
+   "md5": "17a03182a57db6cd3320a65e6de17080",
+   "size": 5360940,
+   "composer": "",
+   "pictures": "😉👨‍👩‍👦‍👦👔🌈",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "And Just Like That",
+   "file": "upbeat/And Just Like That.mp3",
+   "category": "upbeat",
+   "length": 114.26,
+   "md5": "7246bf886f311af603403b085ed7ba96",
+   "size": 2287556,
+   "composer": "Bryan Teoh",
+   "pictures": "🎀🐾👶🧼",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "Bar Brawl",
+   "file": "upbeat/Bar Brawl.mp3",
+   "category": "upbeat",
+   "length": 122.59,
+   "md5": "59575f86cede6f13c8e320c24fd4e70a",
+   "size": 2454107,
+   "composer": "Bryan Teoh",
+   "pictures": "🍀🐝🧚‍♀️🎻",
+   "feels": [
+    "Epic",
+    "Mystical",
+    "Bright",
+    "Bouncy"
+   ]
+  },
+  {
+   "title": "City Sunshine",
+   "file": "upbeat/City Sunshine.mp3",
+   "category": "upbeat",
+   "length": 185.0,
+   "md5": "4f813c6c17191bb09eecb1173c80e367",
+   "size": 7402093,
+   "composer": "Kevin MacLeod",
+   "pictures": "😜🐻📊",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "From Page to Practice",
+   "file": "upbeat/From Page to Practice.mp3",
+   "category": "upbeat",
+   "length": 136.56,
+   "md5": "aa693665713da0af830ecb2bf2fa4bcb",
+   "size": 2733479,
+   "composer": "Bryan Teoh",
+   "pictures": "🦾🙋‍♀️🦋🏞",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "Happy Whistling Ukulele",
+   "file": "upbeat/Happy Whistling Ukulele.mp3",
+   "category": "upbeat",
+   "length": 123.22,
+   "md5": "8e166e5be6ab2516dc91409c612e0448",
+   "size": 4932877,
+   "composer": "",
+   "pictures": "😀🧸👏💐",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "Inspiration",
+   "file": "upbeat/Inspiration.mp3",
+   "category": "upbeat",
+   "length": 138.25,
+   "md5": "d14e64aac84a34cc317e533429fcbd32",
+   "size": 5530068,
+   "composer": "",
+   "pictures": "🙂🤟🐹🌈",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "Inventing Flight",
+   "file": "upbeat/Inventing Flight.mp3",
+   "category": "upbeat",
+   "length": 141.89,
+   "md5": "eed2b20729147da20c91aec079eb3963",
+   "size": 2840034,
+   "composer": "Bryan Teoh",
+   "pictures": "🐞🦅⛰🔱",
+   "feels": [
+    "Uplifting",
+    "Bright",
+    "Bouncy"
+   ]
+  },
+  {
+   "title": "Limit 70",
+   "file": "upbeat/Limit 70.mp3",
+   "category": "upbeat",
+   "length": 301.66,
+   "md5": "85d72ea5bbeac7355f16a62888f956bc",
+   "size": 12201274,
+   "composer": "Kevin MacLeod",
+   "pictures": "😊🕶🌟",
+   "feels": [
+    "Bright",
+    "Uplifting",
+    "Grooving",
+    "Bouncy"
+   ]
+  },
+  {
+   "title": "Motions",
+   "file": "upbeat/Motions.mp3",
+   "category": "upbeat",
+   "length": 116.93,
+   "md5": "eb162f1186aef7040b1dfc531695a3a7",
+   "size": 4677248,
+   "composer": "Orchestralis",
+   "pictures": "😑🗻🏆",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "Pickled Pink",
+   "file": "upbeat/Pickled Pink.mp3",
+   "category": "upbeat",
+   "length": 175.26,
+   "md5": "f3b282d39adadfb8ad24cf2b9f586e94",
+   "size": 7164179,
+   "composer": "Kevin MacLeod",
+   "pictures": "🌴😚🍹",
+   "feels": [
+    "Relaxed",
+    "Bright",
+    "Bouncy",
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "Screen Saver",
+   "file": "upbeat/Screen Saver.mp3",
+   "category": "upbeat",
+   "length": 182.07,
+   "md5": "f80bc6c83f7d62d8ae75b8d4278d48db",
+   "size": 7417751,
+   "composer": "Kevin MacLeod",
+   "pictures": "🙂🕹🕊",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "Stereotype News",
+   "file": "upbeat/Stereotype News.mp3",
+   "category": "upbeat",
+   "length": 65.67,
+   "md5": "f98b41048e738f12a74b24ec38d8cd4b",
+   "size": 2629082,
+   "composer": "Rafael Krux",
+   "pictures": "🤨🚒🌦🚨",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "Still Pickin",
+   "file": "upbeat/Still Pickin.mp3",
+   "category": "upbeat",
+   "length": 297.67,
+   "md5": "26de4687a64f3f98ee70cf63cd837b70",
+   "size": 12041331,
+   "composer": "Kevin MacLeod",
+   "pictures": "😃🌽🦃🥳",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "Ukulele Song",
+   "file": "upbeat/Ukulele Song.mp3",
+   "category": "upbeat",
+   "length": 138.59,
+   "md5": "a1540852fe3bc13f88fbd9e0563f8253",
+   "size": 5547793,
+   "composer": "",
+   "pictures": "😜🐰🍪🏖",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Uplifting"
+   ]
+  },
+  {
+   "title": "Aquatic City Vanished",
+   "file": "world/Aquatic City Vanished.mp3",
+   "category": "world",
+   "length": 148.75,
+   "md5": "555a3941f72ff0b378292bb2bb7fdeee",
+   "size": 2977174,
+   "composer": "",
+   "pictures": "🧜🐚🗺",
+   "feels": [
+    "Grooving",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Bavarian Seascape",
+   "file": "world/Bavarian Seascape.mp3",
+   "category": "world",
+   "length": 231.34,
+   "md5": "7444a10a3a380cf372ef0d3df55131a3",
+   "size": 7405022,
+   "composer": "",
+   "pictures": "🍻😅🍺",
+   "feels": [
+    "Grooving",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Bollywood Groove",
+   "file": "world/Bollywood Groove.mp3",
+   "category": "world",
+   "length": 150.07,
+   "md5": "e573f1258a1cf606d6049a3e97808f33",
+   "size": 6005067,
+   "composer": "Kevin MacLeod",
+   "pictures": "🇮🇳🕌😮🧘🏼‍♀️",
+   "feels": [
+    "Calming",
+    "Grooving",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Breaking Bollywood",
+   "file": "world/Breaking Bollywood.mp3",
+   "category": "world",
+   "length": 224.86,
+   "md5": "88471a120d1af4d9c7c43bd657108c34",
+   "size": 8996612,
+   "composer": "Kevin MacLeod",
+   "pictures": "🇮🇳🐫🐍🔮",
+   "feels": [
+    "Mystical",
+    "Mysterious",
+    "Grooving"
+   ]
+  },
+  {
+   "title": "Connecting Rainbows",
+   "file": "world/Connecting Rainbows.mp3",
+   "category": "world",
+   "length": 116.06,
+   "md5": "58f11cb3ca791fad70afb7a049cd02a0",
+   "size": 4646578,
+   "composer": "Kevin MacLeod",
+   "pictures": "😌💆🏻〰️",
+   "feels": [
+    "Calming",
+    "Grooving",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Coy Koi",
+   "file": "world/Coy Koi.mp3",
+   "category": "world",
+   "length": 48.07,
+   "md5": "06644d06547eb8d569c13ed957f074c7",
+   "size": 1540208,
+   "composer": "",
+   "pictures": "🧘🏻‍♀️🐲🗻",
+   "feels": [
+    "Calming",
+    "Grooving",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Cumbish",
+   "file": "world/Cumbish.mp3",
+   "category": "world",
+   "length": 192.05,
+   "md5": "dc10567d6ce8822a33102fd278fc3626",
+   "size": 7686186,
+   "composer": "Kevin MacLeod",
+   "pictures": "🙂💃🌴🦙",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Relaxed",
+    "Grooving"
+   ]
+  },
+  {
+   "title": "Del Rio Bravo",
+   "file": "world/Del Rio Bravo.mp3",
+   "category": "world",
+   "length": 204.07,
+   "md5": "df24b8fb94b17b87176b93df5bafe026",
+   "size": 8297535,
+   "composer": "Kevin MacLeod",
+   "pictures": "😀💃🌴🇲🇽",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Relaxed",
+    "Grooving"
+   ]
+  },
+  {
+   "title": "Desert Conflict",
+   "file": "world/Desert Conflict.mp3",
+   "category": "world",
+   "length": 159.71,
+   "md5": "ba412c30cca6fdd24f57e72249b33680",
+   "size": 6388506,
+   "composer": "",
+   "pictures": "🐍🥊🦂",
+   "feels": [
+    "Mysterious",
+    "Grooving",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Experimental Test Subject",
+   "file": "world/Experimental Test Subject.mp3",
+   "category": "world",
+   "length": 164.15,
+   "md5": "b66f0430866835fef8011e08c6dc96b3",
+   "size": 3287165,
+   "composer": "Kevin MacLeod",
+   "pictures": "😬💉🧿🧲",
+   "feels": [
+    "Intense",
+    "Dark",
+    "Grooving",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Eye of Forgiveness",
+   "file": "world/Eye of Forgiveness.mp3",
+   "category": "world",
+   "length": 98.61,
+   "md5": "503d46d78a2549ac5a4ba8707b460674",
+   "size": 3946701,
+   "composer": "Rafael Krux",
+   "pictures": "🙀☄️🌏😬",
+   "feels": [
+    "Intense",
+    "Grooving",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Midnight in the Green House",
+   "file": "world/Midnight in the Green House.mp3",
+   "category": "world",
+   "length": 212.06,
+   "md5": "409ea986ff306e62359136d0df3dee0b",
+   "size": 8486578,
+   "composer": "Kevin MacLeod",
+   "pictures": "🐍🤨🐉",
+   "feels": [
+    "Mystical",
+    "Mysterious",
+    "Grooving"
+   ]
+  },
+  {
+   "title": "Shenzhen Nightlife",
+   "file": "world/Shenzhen Nightlife.mp3",
+   "category": "world",
+   "length": 263.11,
+   "md5": "2936b4684ab74eee878b158084942d2f",
+   "size": 10659995,
+   "composer": "Kevin MacLeod",
+   "pictures": "😀🕺🥳🌃",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Grooving",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Village Tarantella",
+   "file": "world/Village Tarantella.mp3",
+   "category": "world",
+   "length": 53.03,
+   "md5": "086bc646823dec32441ac42cf1ece96c",
+   "size": 1699045,
+   "composer": "Kevin MacLeod",
+   "pictures": "🇮🇹💃🙂♾",
+   "feels": [
+    "Bright",
+    "Bouncy",
+    "Grooving",
+    "Mystical"
+   ]
+  },
+  {
+   "title": "Windy Old Weather",
+   "file": "world/Windy Old Weather.mp3",
+   "category": "world",
+   "length": 91.06,
+   "md5": "3a5819c139d0352020b3c4ca9ee280f9",
+   "size": 2916300,
+   "composer": "Kevin MacLeod",
+   "pictures": "🌊⚓🏴🙂",
+   "feels": [
+    "Bright",
+    "Calming",
+    "Grooving",
+    "Mystical"
+   ]
+  }
+ ]
+}

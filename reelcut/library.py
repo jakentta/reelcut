@@ -1,0 +1,464 @@
+"""Free music to choose from, from two places:
+
+1. Music that needs no credit at all: FreePD.com (2008-2025), which released its music as "Free for
+Commercial Use, Free Of Royalties, Free Of Attribution, Creative Commons 0". The site has closed;
+its files are kept by the Internet Archive. The list of pieces (freepd.json, beside this file) was
+made by tools/build_freepd_index.py from FreePD's own archived pages, and each download is checked
+against the file's known MD5. Each piece has a feel taken from FreePD's category and the mood
+pictures FreePD gave it; there is no tempo.
+
+2. A bigger choice that needs a credit in the video's description: Kevin MacLeod's library at
+incompetech.com. About 1,400 pieces, all free to use in any video under the Creative Commons Attribution 4.0
+licence. The library's own answers (incompetech.com/music/royalty-free/faq.html and youtubeFAQ.html,
+read 2026-12-10) about YouTube videos: "Yes, AND you can monetize the videos. Be sure to credit me",
+with the credit in the video's description. Reelcut writes the credit out in the form the composer
+gives. Only his own recordings are offered (their ISRC code starts with his USUAN), all of which the
+library publishes under that licence. Each piece is labelled with its feel
+(Bright, Calming, Driving...), tempo and length, and the whole list is a single file, so finding
+suitable music happens on this PC; only the song you choose is downloaded.
+
+What suits the video is decided from:
+  - the mood the AI sees in the shots (it is shown a few stills and what the shots show),
+  - the style: Calm wants slower music than Quick,
+  - the length: a song shorter than the video would have to start again.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import time
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import paths
+from .media import Cancelled
+
+SITE = "https://incompetech.com/music/royalty-free/"
+CATALOG_URL = SITE + "pieces.json"
+GENRES_URL = SITE + "genre.json"
+FILES_URL = SITE + "mp3-royaltyfree/"
+LICENSE_URL = "https://creativecommons.org/licenses/by/4.0/"
+COMPOSER = "Kevin MacLeod"
+REFRESH_DAYS = 14
+OWN_RECORDINGS = "USUAN"          # the composer's own ISRC prefix: every piece he licenses CC BY 4.0
+USER_AGENT = "Reelcut (video editor)"
+
+FREE = "freepd"                   # Track.source of the music that needs no credit
+CREDITED = "incompetech"
+FREEPD_LIST = Path(__file__).with_name("freepd.json")
+FREEPD_NAME = "FreePD.com"
+
+# The feels offered for a drone video, each placed by how happy (-1..1) and how lively (0..1)
+# it sounds, so pieces can be compared with the mood wanted even when the words differ.
+FEELS = {
+    "Bright": (0.9, 0.6), "Uplifting": (0.9, 0.7), "Bouncy": (0.8, 0.75), "Grooving": (0.4, 0.6),
+    "Relaxed": (0.5, 0.2), "Calming": (0.5, 0.1), "Mystical": (0.1, 0.3), "Mysterious": (-0.3, 0.4),
+    "Epic": (0.4, 0.9), "Driving": (0.2, 0.8), "Action": (0.0, 1.0), "Intense": (-0.2, 0.9),
+    "Somber": (-0.8, 0.2), "Dark": (-0.9, 0.5),
+}
+# Never suggested: they don't suit a flying video (the user can still choose any file).
+NOT_FOR_THIS = {"Eerie", "Unnerving", "Humorous", "Suspenseful", "Aggressive", "Ren Faire", "Medieval"}
+NOT_GENRES = {"Horror", "Holiday", "Stings", "Polka", "Silent Film Score"}
+
+# How lively each style is, and the tempo (beats per minute) that goes with it.
+STYLE_ENERGY = {"calm": 0.2, "balanced": 0.5, "upbeat": 0.7, "quick": 0.9}
+STYLE_TEMPO = {"calm": (60, 100), "balanced": (80, 125), "upbeat": (100, 140), "quick": (115, 170)}
+
+
+class LibraryError(RuntimeError):
+    pass
+
+
+@dataclass
+class Track:
+    title: str
+    filename: str
+    length: float
+    bpm: int | None
+    feels: list[str]
+    genre: str
+    instruments: str
+    description: str
+    isrc: str = ""
+    score: float = 0.0
+    why: list[str] = field(default_factory=list)
+    source: str = CREDITED
+    composer: str = COMPOSER
+    md5: str = ""                 # FreePD's pieces: the file's known MD5, checked after downloading
+    files_url: str = FILES_URL
+
+    @property
+    def url(self) -> str:
+        return self.files_url + urllib.parse.quote(self.filename)
+
+    @property
+    def needs_credit(self) -> bool:
+        return self.source != FREE
+
+    @property
+    def credit(self) -> str:
+        return credit_text(self.title) if self.needs_credit else ""
+
+    @property
+    def mood(self) -> tuple[float, float]:
+        known = [FEELS[f] for f in self.feels if f in FEELS]
+        if not known:
+            return (0.0, 0.5)
+        return (sum(v for v, _ in known) / len(known), sum(e for _, e in known) / len(known))
+
+
+def credit_text(title: str) -> str:
+    """The credit the licence asks for, word for word in the form the composer gives (his FAQ)."""
+    return (f"{title} {COMPOSER} (incompetech.com)\n"
+            f"Licensed under Creative Commons: By Attribution 4.0\n{LICENSE_URL}")
+
+
+# --- the list of pieces ----------------------------------------------------------------------
+def _dir() -> Path:
+    d = paths.cache_dir() / "music-library"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def music_dir() -> Path:
+    """Where chosen songs are kept (they stay, so a song is downloaded once)."""
+    d = paths.data_dir() / "music"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _get(url: str, timeout: float = 30) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def _fetch(url: str, name: str) -> list:
+    """A list from the library's site, kept for REFRESH_DAYS; the kept copy is used when offline."""
+    f = _dir() / name
+    fresh = f.exists() and time.time() - f.stat().st_mtime < REFRESH_DAYS * 86400
+    if not fresh:
+        try:
+            data = json.loads(_get(url))
+            if not isinstance(data, list) or not data:
+                raise ValueError("not a list")
+            tmp = f.with_suffix(".part")
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            tmp.replace(f)
+            return data
+        except (OSError, ValueError) as e:
+            if not f.exists():
+                raise LibraryError("Could not reach the free music library (incompetech.com). "
+                                   f"Is the PC online? ({e})") from e
+    return json.loads(f.read_text(encoding="utf-8"))
+
+
+def _seconds(text: str | None) -> float:
+    try:
+        parts = [float(x) for x in str(text).split(":")]
+    except ValueError:
+        return 0.0
+    total = 0.0
+    for p in parts:
+        total = total * 60 + p
+    return total
+
+
+def catalogue() -> list[Track]:
+    """Every piece in the library that could suit a drone video."""
+    pieces = _fetch(CATALOG_URL, "pieces.json")
+    try:
+        genres = {str(g["id"]): g["genre"] for g in _fetch(GENRES_URL, "genre.json")}
+    except (LibraryError, KeyError, TypeError):
+        genres = {}
+    out = []
+    for p in pieces:
+        try:
+            feels = [f.strip() for f in (p.get("feel") or "").split(",") if f.strip()]
+            genre = genres.get(str(p.get("genre")), "")
+            length = _seconds(p.get("length"))
+            if (not p.get("filename") or not feels or length < 45 or genre in NOT_GENRES
+                    or NOT_FOR_THIS.intersection(feels) or not any(f in FEELS for f in feels)):
+                continue
+            isrc = str(p.get("isrc") or "")
+            if not isrc.startswith(OWN_RECORDINGS):
+                continue                     # not one of his own recordings: never offered
+            bpm = int(p["bpm"]) if str(p.get("bpm") or "").isdigit() else None
+            out.append(Track(title=str(p.get("title") or p["filename"]), filename=str(p["filename"]),
+                             length=length, bpm=bpm if bpm and 30 <= bpm <= 250 else None, feels=feels,
+                             genre=genre, instruments=str(p.get("instruments") or ""),
+                             description=str(p.get("description") or ""), isrc=isrc))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def free_catalogue() -> list[Track]:
+    """FreePD's music, which needs no credit (the list comes with Reelcut: the site has closed)."""
+    try:
+        data = json.loads(FREEPD_LIST.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    files = str(data.get("files") or "")
+    out = []
+    for p in data.get("pieces", []):
+        try:
+            composer = str(p.get("composer") or "").strip()
+            category = str(p.get("category") or "").capitalize()
+            about = (f"By {composer}. " if composer else "") + f"From FreePD's {category} music."
+            out.append(Track(title=str(p["title"]), filename=str(p["file"]), length=float(p["length"]), bpm=None,
+                             feels=[f for f in p.get("feels", []) if f in FEELS], genre="", instruments="",
+                             description=about, source=FREE, composer=composer, md5=str(p["md5"]),
+                             files_url=files))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+# --- choosing --------------------------------------------------------------------------------
+@dataclass
+class Wanted:
+    feels: list[str]              # best first
+    style: str = "balanced"       # styles.py's key
+    length: float | None = None   # the video's length; None when the video follows the song
+    usual: float = 120.0          # the video's length with all the good moments (for "match the song")
+
+
+def _tie(title: str) -> float:
+    return int(hashlib.sha1(title.encode()).hexdigest()[:6], 16) / 0xFFFFFF * 0.01
+
+
+def rank(tracks: list[Track], w: Wanted) -> list[Track]:
+    """The pieces, best for the video first. Each gets a score and the reasons for it."""
+    weights = [3.0, 2.0, 1.5, 1.0, 1.0, 1.0]
+    want = [f for f in w.feels if f in FEELS]
+    if want:
+        tw = sum(weights[i] for i in range(len(want)))
+        mood = (sum(FEELS[f][0] * weights[i] for i, f in enumerate(want)) / tw,
+                sum(FEELS[f][1] * weights[i] for i, f in enumerate(want)) / tw)
+    else:
+        mood = (0.6, STYLE_ENERGY.get(w.style, 0.5))
+    energy = 0.5 * mood[1] + 0.5 * STYLE_ENERGY.get(w.style, 0.5)      # the style counts as much as the mood
+    lo, hi = STYLE_TEMPO.get(w.style, (80, 130))
+    out = []
+    for t in tracks:
+        why = []
+        same = [f for f in t.feels if f in want]
+        s = sum(weights[want.index(f)] for f in same) / 3.0              # 0..about 2.5
+        v, e = t.mood
+        s += 1.5 * (1 - min(1.0, math.hypot(v - mood[0], (e - energy) * 1.4) / 1.2))
+        if same:
+            why.append(", ".join(same))
+        if t.bpm:
+            if lo <= t.bpm <= hi:
+                s += 0.8
+                why.append(f"{t.bpm} beats a minute suits the style")
+            else:
+                off = (lo - t.bpm if t.bpm < lo else t.bpm - hi) / 20
+                s -= min(1.5, 0.4 * off)
+        need = w.length
+        if need:
+            if t.length < need - 1:
+                s -= 2.0 + (need - t.length) / 60           # it would have to start again
+            elif t.length <= need * 1.6 + 60:
+                s += 0.6
+                why.append("long enough")
+        else:
+            # The video will follow the song: about as long as all the good moments suits best.
+            r = t.length / max(w.usual, 30)
+            s += 0.6 if 0.6 <= r <= 1.5 else -0.3 * abs(math.log(max(r, 1e-3)))
+        t.score = s + _tie(t.title)
+        t.why = why
+        out.append(t)
+    out.sort(key=lambda t: -t.score)
+    return out
+
+
+# --- the AI's view of the mood ------------------------------------------------------------
+MOOD_SYSTEM = "You choose background music for short videos filmed with a drone. Answer only with JSON."
+MOOD_QUESTION = """These are stills from a video made of {n} shots, edited in a {style} style.
+What the shots show:
+{shots}
+
+What feel should the background music have? Choose up to three of these words, the best first:
+{feels}
+Bright scenery in sunshine usually suits Bright or Uplifting music; still water, fog or evening
+light suit Calming, Relaxed or Mystical; mountains, coast and big views suit Epic; grey weather,
+winter or ruins can be Somber or Mysterious. A {style} style of editing suits {pace} music."""
+MOOD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "feels": {"type": "array", "items": {"type": "string", "enum": list(FEELS)}, "minItems": 1, "maxItems": 3},
+        "why": {"type": "string"},
+    },
+    "required": ["feels", "why"],
+}
+PACE = {"calm": "slow, gentle", "balanced": "medium-paced", "upbeat": "lively", "quick": "fast, energetic"}
+
+
+def ask_mood(server, model: str, images: list[bytes], descriptions: list[str], style: str,
+             style_name: str) -> tuple[list[str], str]:
+    """The feels the AI suggests (best first) and why, in a sentence. Three stills at most: that
+    is what fits in what the AI can take in at once (see ai.NUM_CTX)."""
+    images = images[:3]
+    shots = "\n".join(f"- {d}" for d in descriptions[:12] if d) or "- (no descriptions)"
+    text = MOOD_QUESTION.format(n=len(descriptions), style=style_name.lower(), shots=shots,
+                                feels=", ".join(FEELS), pace=PACE.get(style, "medium-paced"))
+    r = server.chat(model, images, text, schema=MOOD_SCHEMA, system=MOOD_SYSTEM, timeout=180)
+    try:
+        d = json.loads(r["message"]["content"])
+        feels = [f for f in d.get("feels", []) if f in FEELS][:3]
+        why = str(d.get("why", "")).strip()
+    except (KeyError, TypeError, ValueError):
+        feels, why = [], ""
+    if not feels:
+        raise LibraryError("The AI gave no answer about the mood.")
+    return feels, why
+
+
+def pace_of(style) -> str:
+    """A styles.Style as one of the preset keys, for its pace: a Custom style counts as the preset
+    with the nearest shot lengths."""
+    from . import styles
+    key = styles.preset_of(style)
+    if key in STYLE_ENERGY:
+        return key
+    mean = (style.shortest + style.longest) / 2
+    return "calm" if mean >= 8 else "balanced" if mean >= 4.5 else "upbeat" if mean >= 2.2 else "quick"
+
+
+def style_feels(style: str) -> list[str]:
+    """The feels to start from when the AI can't be asked."""
+    return {"calm": ["Calming", "Relaxed", "Uplifting"], "balanced": ["Uplifting", "Bright", "Relaxed"],
+            "upbeat": ["Bright", "Bouncy", "Uplifting"], "quick": ["Driving", "Epic", "Action"]}.get(
+        style, ["Uplifting", "Bright"])
+
+
+# --- getting a song -----------------------------------------------------------------------
+def local_path(t: Track) -> Path:
+    if t.source == FREE:          # (its own folder: some titles are also in the other library)
+        return music_dir() / "FreePD" / Path(t.filename).name
+    return music_dir() / t.filename
+
+
+def _md5(p: Path) -> str:
+    h = hashlib.md5()
+    with open(p, "rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download(t: Track, progress=None, cancel=None) -> Path:
+    """Downloads the song once (a few MB) into Reelcut's music folder, with a note of its credit
+    beside it, and returns where it is."""
+    p = local_path(t)
+    if p.exists() and p.stat().st_size > 0:
+        _write_note(t, p)
+        return p
+    p.parent.mkdir(parents=True, exist_ok=True)
+    part = p.with_suffix(p.suffix + ".part")
+    try:
+        req = urllib.request.Request(t.url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=60) as r, open(part, "wb") as f:
+            total = int(r.headers.get("Content-Length") or 0)
+            done = 0
+            while True:
+                if cancel and cancel():
+                    raise Cancelled
+                chunk = r.read(1 << 16)
+                if not chunk:
+                    break
+                f.write(chunk)
+                done += len(chunk)
+                if progress and total:
+                    progress(done / total)
+    except Cancelled:
+        part.unlink(missing_ok=True)
+        raise
+    except OSError as e:
+        part.unlink(missing_ok=True)
+        raise LibraryError(f"Could not download {t.title}: {e}") from e
+    if t.md5 and _md5(part) != t.md5.lower():
+        part.unlink(missing_ok=True)
+        raise LibraryError(f"The download of {t.title} was not the file {FREEPD_NAME} published, so it was "
+                           "not used. Try again later, or choose another song.")
+    part.replace(p)
+    _write_note(t, p)
+    return p
+
+
+def _note_path(p: Path) -> Path:
+    return p.with_name(p.name + ".json")
+
+
+def _write_note(t: Track, p: Path) -> None:
+    if t.source == FREE:
+        try:
+            licence_page = str(json.loads(FREEPD_LIST.read_text(encoding="utf-8")).get("licence_source", ""))
+        except (OSError, ValueError):
+            licence_page = ""
+        note = {"title": t.title, "composer": t.composer, "from": FREEPD_NAME, "needs_credit": False,
+                "licence": "CC0 (public domain): free for any use, no credit needed",
+                "licence_url": licence_page, "credit": "", "md5": t.md5, "feels": t.feels, "source": t.url}
+    else:
+        note = {"title": t.title, "composer": COMPOSER, "from": "incompetech.com", "needs_credit": True,
+                "licence": "CC BY 4.0", "licence_url": LICENSE_URL, "credit": t.credit, "isrc": t.isrc,
+                "feels": t.feels, "bpm": t.bpm, "source": t.url}
+    _note_path(p).write_text(json.dumps(note, indent=1, ensure_ascii=False), encoding="utf-8")
+
+
+def _note(music: Path | None) -> dict:
+    if not music:
+        return {}
+    try:
+        d = json.loads(_note_path(Path(music)).read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def needs_no_credit(music: Path | None) -> bool:
+    """True for a song from the music that needs no credit (FreePD)."""
+    return _note(music).get("needs_credit") is False
+
+
+def credit_for(music: Path | None) -> str:
+    """The credit a song from the library needs; "" for any other music."""
+    if not music:
+        return ""
+    try:
+        return str(json.loads(_note_path(Path(music)).read_text(encoding="utf-8")).get("credit", ""))
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def credit_file_text(music: Path | None) -> str:
+    """What goes in the note next to the video. For music that needs a credit: the credit, and the
+    recording's ISRC code, which shows where the music came from if anyone ever claims it on
+    YouTube. For music that needs none: where it came from and its licence, for the same reason."""
+    n = _note(music)
+    if n.get("needs_credit") is False:
+        by = f" by {n['composer']}" if n.get("composer") else ""
+        return (f"The music needs no credit: “{n.get('title', '')}”{by}, from {n.get('from', FREEPD_NAME)}, "
+                "which gave it away as “Free for Commercial Use, Free Of Royalties, Free Of Attribution, "
+                "Creative Commons 0” (public domain).\n\n"
+                "(Not for the description: if YouTube ever shows a claim on the music, which can happen even "
+                "with public-domain music when someone has wrongly registered it, this shows where it came "
+                "from and that it is free to use.)\n"
+                f"Licence: {n.get('licence_url', '')}\nFile: {n.get('source', '')}\nMD5: {n.get('md5', '')}\n")
+    credit = credit_for(music)
+    if not credit:
+        return ""
+    try:
+        isrc = str(json.loads(_note_path(Path(music)).read_text(encoding="utf-8")).get("isrc", ""))
+    except (OSError, ValueError, AttributeError):
+        isrc = ""
+    text = "Put this in the video's description on YouTube:\n\n" + credit + "\n"
+    if isrc:
+        text += (f"\n(Not for the description: if YouTube ever shows a claim on the music, the recording's "
+                 f"ISRC code {isrc} and the licence above show it is free to use.)\n")
+    return text

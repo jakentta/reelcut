@@ -22,9 +22,10 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSplitter,
                                QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
 
-from . import ai, light, media, music, paths, pipeline, project, proxies, render, styles
+from . import ai, library, light, media, music, paths, pipeline, project, proxies, render, sound, styles
 from . import edit as edits
-from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, mmss, short_name
+from . import finder
+from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, mmss, picture_text, short_name
 
 log = logging.getLogger("reelcut")
 
@@ -362,6 +363,7 @@ class MainWindow(QMainWindow):
     def _apply_saved(self, saved: project.Saved, clips: dict, notes: list[str], song):
         """Puts the saved settings in the controls, then has the clips read (seconds, when the AI
         has seen them before); _analysis_done then puts the shots back."""
+        self._repick_timer.stop()              # a re-pick still waiting or running is for the old edit
         self.edit = None                       # nothing reacts to the controls while they are set
         self.analysis = None
         self.selected = None
@@ -387,14 +389,23 @@ class MainWindow(QMainWindow):
             mode = "target"
         {"picks": self.len_picks, "target": self.len_target, "song": self.len_song}.get(mode, self.len_picks).setChecked(True)
         (self.end_cut if saved.music_end == "cut" else self.end_fade).setChecked(True)
+        self.size_box.blockSignals(True)            # the saved size, without making it the default
         for i in range(self.size_box.count()):       # (findData doesn't match a pair of numbers)
             if tuple(self.size_box.itemData(i)) == tuple(saved.size):
                 self.size_box.setCurrentIndex(i)
+        self.size_box.blockSignals(False)
         i = self.codec_box.findData(saved.codec)
-        if i >= 0:
+        if i >= 0:                                  # (nor the saved codec)
+            self.codec_box.blockSignals(True)
             self.codec_box.setCurrentIndex(i)
+            self.codec_box.blockSignals(False)
         self.settings.setValue("colour", saved.colour)
         self.even_box.setChecked(saved.even_light)
+        if any(c.audio for c in clips.values()):    # (with drone clips alone it makes no difference)
+            self.sound_box.blockSignals(True)
+            self.sound_box.setCurrentIndex(max(0, self.sound_box.findData(saved.clip_sound)))
+            self.sound_box.blockSignals(False)
+            self.settings.setValue("clip_sound", saved.clip_sound)
         if saved.music and song is None:
             notes.append(f"the music ({Path(saved.music).name})")
         found = {i: c.path for i, c in clips.items()}
@@ -412,6 +423,7 @@ class MainWindow(QMainWindow):
         missing = (L - self.edit.total()) if L else 0
         self.edit.shortfall = missing if missing > 0.05 else 0.0
         edits.correct_light(self.edit, self.lights)
+        self._show_size()
         self.refresh()
         text = []
         if notes:
@@ -848,12 +860,18 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.length_info)
 
         # Music
-        lay.addWidget(heading("Music"))
+        lay.addWidget(heading("Music and sound"))
         row = QHBoxLayout()
-        pick_music = QPushButton("Choose music…")
+        self.find_music_btn = QPushButton("Find free music…")
+        self.find_music_btn.setToolTip("Songs from a free music library that suit the video: the AI judges "
+                                       "its mood, and the style sets the pace")
+        self.find_music_btn.clicked.connect(self._find_music)
+        pick_music = QPushButton("Your own…")
+        pick_music.setToolTip("Choose a music file on this PC")
         pick_music.clicked.connect(self._choose_music)
         self.no_music = QPushButton("No music")
         self.no_music.clicked.connect(lambda: self._set_song(None))
+        row.addWidget(self.find_music_btn)
         row.addWidget(pick_music)
         row.addWidget(self.no_music)
         row.addStretch(1)
@@ -876,6 +894,21 @@ class MainWindow(QMainWindow):
         self.music_note.setWordWrap(True)
         self.music_note.setStyleSheet("color:#e0a35f;")
         lay.addWidget(self.music_note)
+        row = QHBoxLayout()
+        self.sound_label = QLabel("Sound from the clips:")
+        row.addWidget(self.sound_label)
+        self.sound_box = QComboBox()
+        self.sound_box.addItem("Only where someone speaks", "speech")
+        self.sound_box.addItem("All of it, under the music", "all")
+        self.sound_box.addItem("None", "off")
+        self.sound_box.setCurrentIndex(max(0, self.sound_box.findData(self.settings.value("clip_sound", "speech"))))
+        self.sound_box.currentIndexChanged.connect(self._sound_changed)
+        row.addWidget(self.sound_box, 1)
+        lay.addLayout(row)
+        self.sound_note = QLabel("")
+        self.sound_note.setWordWrap(True)
+        self.sound_note.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(self.sound_note)
 
         # Output
         lay.addWidget(heading("Video"))
@@ -893,6 +926,11 @@ class MainWindow(QMainWindow):
         row.addWidget(self.size_box)
         row.addWidget(self.codec_box)
         lay.addLayout(row)
+        self.size_note = QLabel("")
+        self.size_note.setWordWrap(True)
+        self.size_note.setStyleSheet("color:#9aa0a8;")
+        self.size_note.hide()
+        lay.addWidget(self.size_note)
         row = QHBoxLayout()
         row.addWidget(QLabel("Colour:"))
         self.colour_box = QComboBox()
@@ -1077,6 +1115,7 @@ class MainWindow(QMainWindow):
             p = Path(self.settings.value("music"))
             if p.exists():
                 self._load_song(p)
+        self._suggest_size()
         self.refit()
 
     def refit(self):
@@ -1170,6 +1209,7 @@ class MainWindow(QMainWindow):
         elif self.song and e.length_mode == "song" and not e.shortfall:
             note = ""
         self.music_note.setText(note)
+        self._sound_state()
         self._light_note()
         self._colour_state()
         self._update_trim()
@@ -1209,10 +1249,38 @@ class MainWindow(QMainWindow):
             self.refit()
 
     def _output_changed(self, *_):
-        self.settings.setValue("size", self.size_box.currentIndex())
+        # The size is remembered only when the clips are 4K: with smaller clips 1080p is always
+        # suggested first, so choosing 4K once doesn't make it the default for 1080p clips.
+        if self._clips_4k():
+            self.settings.setValue("size", self.size_box.currentIndex())
         self.settings.setValue("codec", self.codec_box.currentIndex())
-        self.make_btn.setText("Make 4K video" if self.size_box.currentIndex() == 0 else "Make 1080p video")
+        self._show_size()
         self._colour_state()
+
+    def _clips_4k(self) -> bool:
+        a = self.analysis
+        return a is None or any(max(c.width, c.height) >= 3840 for c in a.clips)
+
+    def _suggest_size(self):
+        """4K only when there is 4K footage (and the last choice for 4K clips was 4K); smaller
+        clips get 1080p, so nothing is enlarged unless you choose it."""
+        index = int(self.settings.value("size", 0)) if self._clips_4k() else 1
+        self.size_box.blockSignals(True)
+        self.size_box.setCurrentIndex(index)
+        self.size_box.blockSignals(False)
+        self._show_size()
+
+    def _show_size(self):
+        big = self.size_box.currentIndex() == 0
+        self.make_btn.setText("Make 4K video" if big else "Make 1080p video")
+        a = self.analysis
+        if big and a is not None and not self._clips_4k():
+            largest = max(a.clips, key=lambda c: c.width * c.height)
+            self.size_note.setText(f"The clips are {picture_text(largest).split()[0]}, so 4K only "
+                                   "enlarges them. (YouTube does stream 4K uploads a little sharper.)")
+            self.size_note.show()
+        else:
+            self.size_note.hide()
 
     def _picks_hdr(self) -> bool:
         """True when every moment the AI picked is HLG (HDR) footage."""
@@ -1284,6 +1352,8 @@ class MainWindow(QMainWindow):
 
         def done(b):
             self._busy(None)
+            if self.analysis is not a:         # an edit was reopened meanwhile: this is for the old one
+                return
             self.analysis = b
             self.selected = None
             self._new_edit()
@@ -1447,16 +1517,142 @@ class MainWindow(QMainWindow):
         self.run_job("music", lambda job: music.load(path), done=done,
                      failed=lambda msg: (self.music_label.setText("No music"), msg and self.problem(msg)))
 
+    def _find_music(self):
+        """Asks the AI the video's mood (a few seconds), then shows the songs that suit it."""
+        e, a = self.edit, self.analysis
+        if e is None or a is None or self.is_busy("render") or self.is_busy("findmusic"):
+            return
+        shots = e.active() or e.visible()
+        if not shots:
+            return
+        stills = [shots[0], shots[len(shots) // 2], shots[-1]] if len(shots) >= 3 else shots
+        stills = [s.still for s in stills if s.still and Path(s.still).is_file()]
+        descriptions = [s.description for s in shots]
+        pace = library.pace_of(self.style)
+        wanted = library.Wanted([], pace, e.wanted_length() if e.length_mode != "song" else None,
+                                edits.picks_length(e))
+        if e.length_mode == "picks":
+            wanted.length = e.total()
+        model = a.model.model
+        self.find_music_btn.setText("Finding music…")
+        self.find_music_btn.setEnabled(False)
+
+        def work(job):
+            tracks, missing = library.free_catalogue(), ""
+            try:
+                tracks += library.catalogue()
+            except library.LibraryError as ex:      # the music that needs no credit is still offered
+                if not tracks:
+                    raise
+                missing = str(ex)
+            try:
+                self.server.start()
+                images = [a.scorer._image(Path(p)) for p in stills]
+                feels, why = library.ask_mood(self.server, model, images, descriptions, pace, styles.NAMES[pace])
+                note = ""
+            except Exception as ex:          # the music is still found, from the style alone
+                log.warning("asking the mood: %s", ex)
+                feels, why, note = [], "", "the AI couldn't be asked"
+            return tracks, missing, feels, why, note
+
+        def done(result):
+            self._found_music()
+            tracks, missing, feels, why, note = result
+            wanted.feels = list(feels) or library.style_feels(pace)
+            box = finder.MusicFinder(self, tracks, wanted, feels, why, note,
+                                     source=str(self.settings.value("music_source", library.FREE)), missing=missing)
+            chose = box.exec()
+            self.settings.setValue("music_source", box.source)
+            if chose and box.chosen is not None:
+                self._get_song(box.chosen)
+
+        def failed(msg):
+            self._found_music()
+            if msg:
+                self.problem(msg)
+        self.run_job("findmusic", work, done=done, failed=failed)
+
+    def _found_music(self):
+        self.find_music_btn.setText("Find free music…")
+        self.find_music_btn.setEnabled(True)
+
+    def _get_song(self, track):
+        """Downloads a song from the library (once; a few MB) and uses it."""
+        self.music_label.setText(f"Downloading {track.title}…")
+
+        def work(job):
+            return library.download(track, progress=lambda f: job.progress.emit(f), cancel=job.cancelled)
+
+        def progress(f):
+            self.music_label.setText(f"Downloading {track.title}… {f:.0%}")
+
+        def done(path):
+            self._load_song(path, switch_to_song=self.song is None)
+
+        def failed(msg):
+            self._set_song(self.song)
+            if msg:
+                self.problem(msg)
+        self.run_job("music", work, progress, done, failed)
+
     def _set_song(self, song):
         self.song = song
         self.settings.setValue("music", str(song.path) if song else "")
         if song:
-            self.music_label.setText(f"<b>{song.name}</b>  ·  {mmss(song.duration)}")
+            text = f"<b>{song.name}</b>  ·  {mmss(song.duration)}"
+            if library.credit_for(song.path):
+                text += ("<br><span style='color:#9aa0a8'>Free music by Kevin MacLeod: the credit it needs "
+                         "is saved next to the video.</span>")
+            elif library.needs_no_credit(song.path):
+                text += "<br><span style='color:#9aa0a8'>Free music from FreePD: it needs no credit.</span>"
+            self.music_label.setText(text)
         else:
             self.music_label.setText("No music")
             if self.len_song.isChecked():
                 self.len_picks.setChecked(True)
         self.refit()
+
+    def _sound_mode(self) -> str:
+        return self.sound_box.currentData()
+
+    def _sound_changed(self, *_):
+        self.settings.setValue("clip_sound", self._sound_mode())
+        self.refresh()
+
+    def _sound_state(self):
+        a, e = self.analysis, self.edit
+        with_sound = [c for c in a.clips if c.audio] if a else []
+        on = bool(with_sound)
+        # Drones record no sound: with drone clips alone there is nothing to choose, so the
+        # choice only shows when some clip has sound of its own.
+        for wdg in (self.sound_label, self.sound_box):
+            wdg.setVisible(on)
+        mode = self._sound_mode()
+        if not on:
+            text = ""
+        elif e is not None and not any(s.clip.audio for s in e.active()):
+            text = "None of the shots in the video has sound of its own."
+        elif mode == "speech":
+            text = "Speech is kept and the noise between left out; the music dips while someone speaks."
+        elif mode == "all":
+            text = "The clips' sound plays under the music, which dips while someone speaks."
+        else:
+            text = "Only the music is heard."
+        if on and mode != "off" and len(with_sound) < len(a.clips):
+            names = ", ".join(short_name(c) for c in with_sound[:4]) + (" …" if len(with_sound) > 4 else "")
+            text += f" Clips with sound: {names}."
+        self.sound_note.setText(text)
+        self.sound_note.setVisible(bool(text))
+
+    def _soundtrack(self, job, shots, opts):
+        """Finds speech and mixes the clips' own sound with the music, when it's wanted. Done in
+        the job (seconds; speech is looked for once per clip)."""
+        def progress(p):
+            job.progress.emit(p)
+        track = sound.soundtrack(shots, opts, self._sound_mode(), progress=progress, cancel=job.cancelled)
+        if track:
+            opts.soundtrack = track
+        return track
 
     def _music_options(self) -> dict:
         e = self.edit
@@ -1506,13 +1702,22 @@ class MainWindow(QMainWindow):
             for i, c in enumerate(missing):
                 job.progress.emit(("copies", i, len(missing)))
                 proxies.make(c, cancel=job.cancelled)
-            render.render(shots, out, opts, progress=lambda f: job.progress.emit(("render", f)),
-                          cancel=job.cancelled)
+            track = self._soundtrack(job, shots, opts)
+            try:
+                render.render(shots, out, opts, progress=lambda f: job.progress.emit(("render", f)),
+                              cancel=job.cancelled)
+            finally:
+                if track:
+                    track.unlink(missing_ok=True)
             return out
 
         def progress(p):
             if p[0] == "copies":
                 self.preview_btn.setText(f"Making preview copies {p[1] + 1}/{p[2]}…")
+            elif p[0] == "speech":
+                self.preview_btn.setText(f"Listening for speech {p[1] + 1}/{p[2]}…")
+            elif p[0] == "mix":
+                self.preview_btn.setText("Mixing the sound…")
             else:
                 self.preview_btn.setText(f"Making the preview… {p[1]:.0%}")
 
@@ -1549,18 +1754,30 @@ class MainWindow(QMainWindow):
         length = render.video_length(shots, opts)
         self.player.media.pause()
         name = ("4K" if w == 3840 else "1080p") + (" HDR" if hdr else "")
+        credit = library.credit_for(self.song.path) if self.song and opts.music else ""
+        about_music = library.credit_file_text(self.song.path) if self.song and opts.music else ""
         saved = project.snapshot(e, self.analysis.clips, self.analysis.settings.interests,
                                  self.song.path if self.song else None, (w, h), self.codec_box.currentData(),
-                                 self.settings.value("colour", "hdr"), out, shots)
+                                 self.settings.value("colour", "hdr"), out, shots,
+                                 clip_sound=self._sound_mode(), music_credit=credit)
         self._busy(f"Making the {name} video from the original clips…")
         t0 = time.time()
 
         def work(job):
             self.server.stop()     # all of the graphics card for the video
-            render.render(shots, out, opts, progress=job.progress.emit, cancel=job.cancelled)
+            track = self._soundtrack(job, shots, opts)
+            try:
+                render.render(shots, out, opts, progress=job.progress.emit, cancel=job.cancelled)
+            finally:
+                if track:
+                    track.unlink(missing_ok=True)
             return out
 
         def progress(f):
+            if isinstance(f, tuple):
+                self.busy_label.setText(f"Listening for speech in the clips ({f[1] + 1} of {f[2]})…"
+                                        if f[0] == "speech" else "Mixing the sound…")
+                return
             self.busy_bar.setValue(int(f * 1000))
             spent = time.time() - t0
             left = f" · about {pipeline.minutes(spent / f * (1 - f))} left" if f > 0.03 else ""
@@ -1576,15 +1793,37 @@ class MainWindow(QMainWindow):
             except OSError as ex:
                 log.warning("saving the edit: %s", ex)
                 kept = ""
+            if credit:
+                note = path.with_name(f"{path.stem} - music credit.txt")
+                try:
+                    note.write_text(library.credit_file_text(self.song.path if self.song else None) or credit + "\n",
+                                    encoding="utf-8")
+                    kept += (f"<br><br>The music is free with a credit: put this in the video's description "
+                             f"(it is also in “{note.name}”):<br><i>{credit.replace(chr(10), '<br>')}</i>")
+                except OSError as ex:
+                    log.warning("saving the music credit: %s", ex)
+                    kept += f"<br><br>The music needs this credit in the video's description:<br><i>{credit}</i>"
+            elif about_music:
+                note = path.with_name(f"{path.stem} - music.txt")
+                try:
+                    note.write_text(about_music, encoding="utf-8")
+                    kept += (f"<br><br>The music needs no credit. Where it came from is noted in “{note.name}”, "
+                             f"in case YouTube ever asks.")
+                except OSError as ex:
+                    log.warning("saving the music note: %s", ex)
             box = QMessageBox(self)
             box.setWindowTitle("Reelcut")
             box.setText(f"<b>The video is ready.</b><br><br>{path.name}<br>{mmss(length)} · {size:,.0f} MB · "
                         f"made in {pipeline.minutes(spent)}<br><br>Saved in {path.parent}{kept}")
             play = box.addButton("Play it", QMessageBox.ButtonRole.AcceptRole)
             show = box.addButton("Show in folder", QMessageBox.ButtonRole.ActionRole)
+            copy = box.addButton("Copy the music credit", QMessageBox.ButtonRole.ActionRole) if credit else None
             box.addButton("Close", QMessageBox.ButtonRole.RejectRole)
             box.exec()
-            if box.clickedButton() is play:
+            if copy is not None and box.clickedButton() is copy:
+                QApplication.clipboard().setText(credit)
+                self.statusBar().showMessage("The music credit is copied: paste it in the video's description.", 10000)
+            elif box.clickedButton() is play:
                 os.startfile(path)
             elif box.clickedButton() is show:
                 subprocess.Popen(["explorer", "/select,", str(path)])
@@ -1641,6 +1880,8 @@ def dark(app: QApplication):
         QPushButton {{ padding: 7px 14px; border-radius: 5px; background: #30333a; border: 1px solid #44474e; }}
         QPushButton:hover {{ background: #3a3e46; }}
         QPushButton:disabled {{ color: #6e7176; }}
+        QPushButton:checked {{ background: #4a3f1c; border-color: {ACCENT.name()}; color: {ACCENT.name()}; }}
+        QPushButton:checked:hover {{ background: #5a4c20; }}
         QPushButton#primary {{ background: {ACCENT.name()}; color: #111; font-weight: bold; border: none;
                                padding: 10px 20px; font-size: 14px; }}
         QPushButton#primary:hover {{ background: #f7cf55; }}

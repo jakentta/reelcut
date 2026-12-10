@@ -49,6 +49,8 @@ class Saved:
     shots: list[dict]
     video: str = ""
     video_shots: list[dict] = field(default_factory=list)
+    clip_sound: str = "off"        # the clips' own sound (see sound.py); videos before it had none
+    music_credit: str = ""
 
 
 def edit_file(video: Path) -> Path:
@@ -77,7 +79,8 @@ def _shot(s: edits.EditShot, clip_index: dict[str, int], shot_index: dict[int, i
 
 
 def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | None,
-             size: tuple[int, int], codec: str, colour: str, video: Path, video_shots: list) -> dict:
+             size: tuple[int, int], codec: str, colour: str, video: Path, video_shots: list,
+             clip_sound: str = "off", music_credit: str = "") -> dict:
     """Everything needed to reopen the edit, taken when the video is started (the edit may
     change while it is being made). `video_shots` are the render.Shot objects that went in."""
     clip_index = {c.key: i for i, c in enumerate(clips)}
@@ -101,6 +104,8 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
         "music_end": edit.music_end,
         "size": list(size), "codec": codec, "colour": colour,
         "even_light": edit.even_light,
+        "clip_sound": clip_sound,
+        "music_credit": music_credit,
         "shots": [_shot(s, clip_index, shot_index) for s in edit.shots],
         # A record of exactly what is in the video, shot by shot, and how each joins the next.
         "video_shots": [{"clip": clip_index[v.clip.key], "start": round(v.start, 3), "end": round(v.end, 3),
@@ -142,7 +147,9 @@ def load(path: Path) -> Saved:
             music=d.get("music"), music_end=d.get("music_end", "fade"),
             size=(int(size[0]), int(size[1])), codec=d.get("codec", "hevc"), colour=d.get("colour", "hdr"),
             even_light=bool(d.get("even_light", True)), shots=list(d["shots"]),
-            video=d.get("video", ""), video_shots=list(d.get("video_shots", [])))
+            video=d.get("video", ""), video_shots=list(d.get("video_shots", [])),
+            clip_sound=d.get("clip_sound", "off") if d.get("clip_sound") in ("speech", "all", "off") else "off",
+            music_credit=str(d.get("music_credit") or ""))
     except (KeyError, TypeError, ValueError, IndexError) as ex:
         raise NotAnEdit(f"{f.name} is damaged and can't be opened ({ex}).") from None
 

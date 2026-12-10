@@ -25,7 +25,7 @@ from PySide6.QtGui import QDropEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea  # noqa: E402
 
 from reelcut import app as rapp  # noqa: E402
-from reelcut import light, media, paths, render  # noqa: E402
+from reelcut import finder, library, light, media, paths, render, sound  # noqa: E402
 
 
 def main() -> int:
@@ -42,6 +42,8 @@ def main() -> int:
     problems: list[str] = []
     rapp.MainWindow.problem = lambda self, msg: problems.append(msg)
     QMessageBox.exec = lambda self: 0                       # the "video is ready" box
+    for name in ("information", "warning", "critical", "question"):   # any other box fails the test at once
+        setattr(QMessageBox, name, staticmethod(lambda *a, **k: problems.append(f"a box: {a[2] if len(a) > 2 else a}")))
     render_out = args.out / "window-test.mp4"
     render.output_path = lambda folder, name="Reelcut": render_out
     w = rapp.MainWindow()
@@ -91,7 +93,32 @@ def main() -> int:
     w.start_analysis()
     wait(lambda: w.pages.currentIndex() != 1, "analysis of 3 clips")
     check(w.analysis is not None and len(w.analysis.clips) == 3, "with 3 clips on the list, only those 3 are used")
+    check(not w.size_note.isVisible(), "4K clips: no note about enlarging")
+    check(not w.sound_box.isVisible() and not w.sound_note.isVisible(),
+          "drone clips have no sound: no clip sound choice is shown")
     w._back()
+
+    # Clips smaller than 4K: 1080p is suggested, and choosing 4K says it only enlarges them
+    small = [c for c in all_clips if max(c.width, c.height) < 3840]
+    if small:
+        remembered = w.settings.value("size", 0)
+        drop([small[0].path])
+        wait(lambda: not w._adding, "adding the 1080p clip")
+        w._remove_clips([x for x in list(w.clips) if x != str(small[0].path)])
+        check(len(w.clips) == 1, f"just {small[0].name} on the list")
+        w.start_analysis()
+        wait(lambda: w.pages.currentIndex() != 1, "analysis of a 1080p clip")
+        check(w.size_box.currentIndex() == 1 and w.make_btn.text() == "Make 1080p video",
+              f"only 1080p clips ({small[0].name}): 1080p suggested, not 4K")
+        w.size_box.setCurrentIndex(0)
+        wait(lambda: True, "")
+        check(w.size_note.isVisible() and "1080p" in w.size_note.text() and "enlarges" in w.size_note.text(),
+              f"choosing 4K anyway says so: '{w.size_note.text()[:60]}...'")
+        check(w.settings.value("size", 0) == remembered, "and doesn't make 4K the choice for 4K clips")
+        w._back()
+        drop([args.folder])
+        wait(lambda: not w._adding, "adding the folder back")
+        w._remove_clips([x for x in list(w.clips) if x not in keep])
     drop([all_clips[5].path, all_clips[6].path])
     wait(lambda: not w._adding, "adding 2 clips")
     check(len(w.clips) == 5, "dropping two more clips adds them to the list")
@@ -125,7 +152,7 @@ def main() -> int:
     wait(lambda: True, "")
     check(abs(e.total() - 120) < 0.06, f"set length 2:00 -> {e.total():.2f} s")
     w._load_song(args.music, switch_to_song=True)
-    wait(lambda: w.song is not None, "music")
+    wait(lambda: w.song is not None and w.song.path == args.music and not w.is_busy("music"), "music")
     w.len_song.setChecked(True)
     wait(lambda: True, "")
     song = w.song.duration
@@ -247,6 +274,74 @@ def main() -> int:
           "back to Balanced: its settings are filled in again")
     shot("5-balanced-again")
 
+    # The clips' own sound: a shot from a clip with sound goes through the whole path (speech is
+    # looked for, the sound is mixed and handed to the Preview). The drone clip has no sound
+    # stream, so its "sound" is silence and the music plays on, not lowered.
+    e = w.edit
+    voiced = e.active()[0].clip
+    voiced.audio = True
+    w.refresh()
+    w.preview_timer.stop()          # this test makes the Preview itself
+    check(w.sound_box.isVisible() and w._sound_mode() == "speech", "a clip with sound: the choice is offered")
+    shot("7-clip-sound")
+    n = w.preview_n
+    w.make_preview(autoplay=False)
+    wait(lambda: w.preview_n > n and not w.is_busy("preview"), "preview with the clips' sound")
+    prev = w.preview_dir / f"preview-{w.preview_n}.mp4"
+    streams = subprocess.run([str(paths.ffmpeg_tool("ffprobe")), "-v", "error", "-show_entries",
+                              "stream=codec_type", "-of", "csv=p=0", str(prev)], capture_output=True,
+                             text=True, creationflags=media.NO_WINDOW).stdout.split()
+    check(streams == ["video", "audio"] and not list(sound.sound_dir().glob("track-*.f32")),
+          "the Preview has the mixed sound, and the mixed track file is tidied away")
+    voiced.audio = False
+    w.refresh()
+
+    # Free music: the AI judges the mood, the songs are ranked, the first one is used. First the
+    # music that needs no credit (shown first), then the bigger choice that needs a credit.
+    seen = {}
+    w.settings.setValue("music_source", library.FREE)
+
+    def choose_first(box, source):
+        box.show()
+        if box.source != source:
+            box.source_buttons[source].setChecked(True)
+        for _ in range(10):
+            qapp.processEvents()
+        seen["feels"], seen["first"], seen["source"] = list(box.ai_feels), box._track(), box.source
+        box.grab().save(str(args.out / f"8-music-finder-{source}.png"))
+        box._use()
+        box.player.stop()
+        return 1
+    finder.MusicFinder.exec = lambda box: choose_first(box, library.FREE)
+    t = time.time()
+    w._find_music()
+    wait(lambda: "feels" in seen, "the music finder", timeout=300)
+    first = seen["first"]
+    check(seen["source"] == library.FREE and first is not None and not first.needs_credit,
+          f"the music that needs no credit comes first: '{first.title}' ({', '.join(first.feels)}), "
+          f"in {time.time() - t:.0f} s")
+    wait(lambda: w.song is not None and w.song.path == library.local_path(first), "downloading the song", timeout=300)
+    check(library.needs_no_credit(w.song.path) and library.credit_for(w.song.path) == ""
+          and "no credit" in w.music_label.text(),
+          f"downloaded {w.song.path.name} from FreePD's copy, checked to be FreePD's file; no credit needed")
+    free_song = w.song.path
+    shot("8-music-free-chosen")
+
+    seen.clear()
+    finder.MusicFinder.exec = lambda box: choose_first(box, library.CREDITED)
+    t = time.time()
+    w._find_music()
+    wait(lambda: "feels" in seen, "the music finder", timeout=300)
+    check(seen["feels"] and seen["first"] is not None and seen["first"].needs_credit
+          and w.settings.value("music_source") == library.CREDITED,
+          f"the AI says the video feels {', '.join(seen['feels'])}; first song with a credit "
+          f"'{seen['first'].title}' ({', '.join(seen['first'].feels)}), in {time.time() - t:.0f} s")
+    wait(lambda: w.song is not None and w.song.path == library.local_path(seen["first"]), "downloading the song",
+         timeout=300)
+    check(library.credit_for(w.song.path).startswith(seen["first"].title + " Kevin MacLeod")
+          and "credit" in w.music_label.text(), f"downloaded {w.song.path.name}; its credit is kept and mentioned")
+    shot("8-music-chosen")
+
     # A short real video: 0:20, 1080p HDR
     w.target_box.setTime(QTime(0, 0, 20))
     w.size_box.setCurrentIndex(1)
@@ -274,6 +369,9 @@ def main() -> int:
     check("width=1920" in probe and "arib-std-b67" in probe and "Main 10" in probe, "1080p HDR (HLG, 10-bit)")
     length = float(probe.split("duration=")[1].split("|")[0])
     check(abs(length - e.total()) < 0.1, f"{length:.2f} s long, with cuts and dissolves mixed")
+    credit_file = render_out.with_name(f"{render_out.stem} - music credit.txt")
+    check(credit_file.exists() and library.credit_for(w.song.path) in credit_file.read_text(encoding="utf-8"),
+          f"the music credit is saved next to it ({credit_file.name})")
 
     # Its edit is saved next to it, and reopening it puts everything back
     saved = render_out.with_suffix(".reelcut")
@@ -287,14 +385,40 @@ def main() -> int:
     w.open_edit(render_out)
     wait(lambda: w.reopened and w.pages.currentIndex() == 2 and not w.is_busy("analysis"), "reopening")
     r = w.edit
+    parts = {"shots": state(r) == before, "style": w.style == before_style, "length": abs(r.total() - 20) < 0.01,
+             "size": w.size_box.currentIndex() == 1, "target": w._target_seconds() == 20,
+             "label": "Reopened" in w.folder_label.text()}
+    if not all(parts.values()):
+        print("     differs:", [k for k, v in parts.items() if not v], f"length {r.total():.2f}")
+        if not parts["shots"]:
+            for a, b in zip(state(r), before):
+                if a != b:
+                    print("       now", a, "\n       was", b)
     check(state(r) == before and w.style == before_style and abs(r.total() - 20) < 0.01
           and w.size_box.currentIndex() == 1 and w._target_seconds() == 20 and "Reopened" in w.folder_label.text(),
           f"reopened in {time.time() - t:.1f} s: the same {len(r.active())} shots, trims, ticks, brightness and settings")
     shot("7-reopened")
+
+    # A short video with the music that needs no credit: a note of where it came from, no credit
+    w._load_song(free_song)
+    wait(lambda: w.song is not None and w.song.path == free_song and not w.is_busy("music"), "the free song")
+    w.target_box.setTime(QTime(0, 0, 8))
+    w.len_target.setChecked(True)
+    free_out = args.out / "window-test-free-music.mp4"
+    render.output_path = lambda folder, name="Reelcut": free_out
+    w.make_video()
+    wait(lambda: not w.is_busy("render"), "render")
+    about = free_out.with_name(f"{free_out.stem} - music.txt")
+    check(free_out.exists() and about.exists() and "needs no credit" in about.read_text(encoding="utf-8")
+          and not free_out.with_name(f"{free_out.stem} - music credit.txt").exists(),
+          f"a video with no-credit music: no credit file, just a note of where the music came from ({about.name})")
+    w.settings.setValue("music_source", library.FREE)
     # Leave the remembered settings as a person would expect them.
     w._show_details(False)
     w.size_box.setCurrentIndex(0)
     w.target_box.setTime(QTime(0, 2, 0))
+    w._load_song(args.music)
+    wait(lambda: w.song is not None and w.song.path == args.music, "the usual music back")
     w.len_song.setChecked(True)
     w.close()
     print("All window checks passed")

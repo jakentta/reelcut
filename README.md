@@ -28,6 +28,21 @@ You choose how long the video is: all the good moments, a set length (for exampl
 or exactly as long as your song. Shots are added, dropped, lengthened or shortened to fit, and
 when the song is longer than the video it fades out or stops at the end, as you prefer.
 
+The video is 4K when there is 4K footage, and 1080p when the clips are smaller (you can still
+choose 4K; Reelcut then says it only enlarges them).
+
+No music to hand? "Find free music…" suggests songs that suit the video: the AI judges its mood
+from the shots and the style sets the pace. Every song offered is free to use on YouTube, also on
+videos that earn money. You choose from:
+
+- music that needs no credit at all: about 160 songs from FreePD.com (public domain), or
+- a bigger choice, about 800 songs from Kevin MacLeod's library (incompetech.com), which need a
+  credit in the video's description. Reelcut saves the credit next to the video.
+
+Drones record no sound, so with drone clips you hear only the music. Clips from a phone or an
+action camera have their own sound: Reelcut keeps what people say (or all of it, under the music)
+and lowers the music smoothly while someone speaks.
+
 When every shot is HLG (HDR) footage, the video stays HDR: 10-bit H.265 in HLG, labelled so
 that YouTube recognises it as HDR. Otherwise everything is converted to normal colour.
 
@@ -45,7 +60,9 @@ It can also save a cut list that Adobe Premiere Pro opens as a ready-made timeli
 ## Privacy
 
 - Your clips, stills and videos never leave your computer.
-- The only internet connection is the one-time download of the AI model.
+- Reelcut goes online only to download, once, the AI model and the small speech finder, and,
+  when you click "Find free music…", to read the free music library's list and download the song
+  you choose (from incompetech.com, or FreePD's music from archive.org). Nothing about your clips is sent anywhere.
 - The AI model, the stills, the AI's answers and the small preview copies are kept in a
   `.reelcut` folder in your user folder (`%USERPROFILE%\.reelcut`).
 
@@ -65,6 +82,21 @@ Parts that will come with the program, and their licences:
 | NVIDIA CUDA runtime libraries | Come with Ollama, let it use the graphics card | NVIDIA CUDA licence (may be shared with programs) |
 | [Python](https://www.python.org), [NumPy](https://numpy.org), [OpenCV](https://opencv.org), [Pillow](https://python-pillow.org) | The program itself, image checks | PSF, BSD, Apache 2.0, MIT-CMU |
 | [Qt for Python (PySide6)](https://www.qt.io/qt-for-python) | The window and the video player | LGPL 3 |
+| [ONNX Runtime](https://onnxruntime.ai) | Runs the speech finder on the main processor | MIT |
+| [Silero VAD](https://github.com/snakers4/silero-vad) | Finds where someone speaks in a clip (2 MB, downloaded on first use) | MIT |
+
+The free music is not part of Reelcut: a song is downloaded only when you choose it.
+
+- Music from FreePD.com was given away as "Free for Commercial Use, Free Of Royalties, Free Of
+  Attribution, Creative Commons 0" ([its front page](http://web.archive.org/web/20240528025710/https://www.freepd.com/),
+  as archived in 2024). The site closed in 2025; the songs come from its copy at the
+  [Internet Archive](https://archive.org/details/freepd). Reelcut offers only songs listed on
+  FreePD's own pages, leaves out any whose file is tagged with a licence that asks for credit,
+  and checks every download against the file's known MD5. `tools\build_freepd_index.py` made the
+  list (`reelcut\freepd.json`).
+- Music from [incompetech.com](https://incompetech.com) is by Kevin MacLeod, under
+  [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/), which asks for
+  the credit Reelcut writes out.
 
 These licences all allow Reelcut to include them. The full licence texts will be included with
 the program.
@@ -155,6 +187,31 @@ folder was moved, Reelcut looks for them next to the `Output` folder. If the AI'
 changed since (other interests, a newer Reelcut), the shots that were in the video are kept
 exactly as they were. Making the video again saves a new file; nothing is overwritten.
 
+**Music and sound.** "Find free music…" asks the AI (shown three stills and what every shot
+shows) which feel the music should have, from Bright, Uplifting, Calming, Epic and ten more, and
+ranks the songs by that feel and by length, so a song doesn't have to start again. Two kinds are
+offered, and Reelcut remembers which you looked at last:
+
+- "Needs no credit": FreePD's songs (about 160 that suit a flying video). Their feel comes from
+  FreePD's category and the mood pictures FreePD gave each song. When the video is made, a note
+  of where the music came from is saved as "… - music.txt" next to it, in case YouTube ever shows
+  a claim on the music (it can happen even with public-domain music, when someone has wrongly
+  registered it).
+- "Bigger choice, needs a credit": incompetech's pieces that suit a flying video (about 800 of
+  its 1,400), also ranked by a tempo that goes with the style. Its list is kept for two weeks.
+  When the video is made, the credit the licence asks for is shown and saved as
+  "… - music credit.txt" next to the video.
+
+You can listen to each song, change the feel, and use one: it is downloaded once (a few MB) into
+`%USERPROFILE%\.reelcut\music`. "Your own…" uses any music file instead.
+
+The clips' own sound ("Sound from the clips"): "Only where someone speaks" keeps speech and leaves
+out the wind and engine noise in between; "All of it, under the music" keeps everything, quietly,
+and brings speech up. Either way the music goes down by 15 dB while someone speaks and comes back
+up after a moment. Speech is found by Silero VAD (about a second per 30 seconds of sound,
+remembered per clip). The shots' sound crossfades over the same dissolves as the picture, and
+speech is brought to an even level, whatever the camera recorded.
+
 Without the window, make the video from the picks: cut from the original clips, joined with dissolves, with music,
 fading in and out. It goes to a new `Output` folder next to the clips; the clips are never changed.
 
@@ -164,10 +221,12 @@ fading in and out. It goes to a new `Output` folder next to the clips; the clips
 
 Options: `--resolution 4k|1080p`, `--codec hevc|h264`, `--transition 1` (seconds, 0 = cuts),
 `--colour auto|hdr|normal` (auto = HDR when every shot is HLG), `--as-filmed` (don't even out the
-brightness), plus the same options as `proof_of_picks.py`.
+brightness), `--clip-sound speech|all|off` (the clips' own sound), plus the same options as
+`proof_of_picks.py`.
 
 Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
-`tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`.
+`tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
+`tools\test_library.py`.
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell

@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import light, media, paths, pipeline, render, sheet  # noqa: E402
+from reelcut import light, media, paths, pipeline, render, sheet, sound  # noqa: E402
 
 
 def main() -> int:
@@ -30,6 +30,9 @@ def main() -> int:
                     help="auto = HDR (HLG) when every shot is HLG footage, otherwise normal colour")
     ap.add_argument("--as-filmed", action="store_true",
                     help="leave each shot's brightness as filmed (normally dark and bright shots are evened out)")
+    ap.add_argument("--clip-sound", choices=list(sound.MODES), default="speech",
+                    help="the clips' own sound: only where someone speaks (the music is lowered then), "
+                         "all of it under the music, or none (drone clips have none anyway)")
     ap.add_argument("--shots", type=int, default=0, help="only the first N shots (for a quick test)")
     ap.add_argument("--out", type=Path, help="where to save the video (default: Output folder next to the clips)")
     args = ap.parse_args()
@@ -71,7 +74,15 @@ def main() -> int:
         spent = time.time() - t0
         left = spent / f * (1 - f) if f > 0.02 else None
         print(f"\r  {f:.0%}" + (f", about {pipeline.minutes(left)} left" if left else "") + "     ", end="", flush=True)
-    render.render(shots, out, opts, progress=show)
+    track = sound.soundtrack(shots, opts, args.clip_sound)
+    if track:
+        opts.soundtrack = track
+        print("  The clips' own sound is mixed in, with the music lowered where someone speaks.")
+    try:
+        render.render(shots, out, opts, progress=show)
+    finally:
+        if track:
+            track.unlink(missing_ok=True)
     spent = time.time() - t0
     size = out.stat().st_size / 1e6
     print(f"\nDone in {pipeline.minutes(spent)} ({length / spent:.2f}x real time). {size:,.0f} MB")

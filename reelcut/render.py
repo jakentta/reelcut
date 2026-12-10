@@ -7,7 +7,8 @@ One ffmpeg run does it all, so the footage is compressed only once:
     frame rate,
   - neighbouring shots are joined with a hard cut or a transition (a dissolve, wipe, zoom and so
     on, see styles.py), the video fades in from black and out to black,
-  - the music is laid underneath, faded in and out, and cut to the video's length,
+  - the music is laid underneath, faded in and out, and cut to the video's length; or, when the
+    clips' own sound is kept, the finished soundtrack from sound.py is used instead,
   - the result is compressed on the graphics card (NVENC).
 The original clips are only read, never changed; the video goes to a new file.
 
@@ -59,6 +60,7 @@ class RenderOptions:
     music: Path | None = None
     music_fade_in: float = 0.5
     music_fade_out: float = 3.0      # 0 = the song plays to its own end (the video matches it)
+    soundtrack: Path | None = None   # a finished soundtrack from sound.py (replaces `music`)
     codec: str = "hevc"              # "hevc" (H.265) or "h264"
     quality: int = 19                # lower = better and bigger (NVENC constant quality)
     preview: bool = False            # made from the small preview copies
@@ -70,6 +72,7 @@ def can_be_hdr(shots: list[Shot]) -> bool:
     return bool(shots) and all(s.clip.colour == "hlg" for s in shots)
 
 
+SOUND_RATE = 48000                   # the soundtrack from sound.py: stereo 32-bit float samples
 HDR_TAGS = "color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv"
 
 
@@ -190,8 +193,11 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
         if not opts.preview:
             cmd += ["-hwaccel", "cuda"]
         cmd += ["-ss", f"{s.start:.3f}", "-t", f"{s.length:.3f}", "-i", str(Path(_source(s, opts)).absolute())]
-    music_index = None
-    if opts.music:
+    music_index = track_index = None
+    if opts.soundtrack:
+        track_index = len(shots)
+        cmd += ["-f", "f32le", "-ar", str(SOUND_RATE), "-ac", "2", "-i", str(Path(opts.soundtrack).absolute())]
+    elif opts.music:
         music_index = len(shots)
         cmd += ["-stream_loop", "-1", "-i", str(Path(opts.music).absolute())]
 
@@ -225,8 +231,9 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
         parts.append(f"[{music_index}:a]{','.join(chain)}[aout]")
 
     cmd += ["-filter_complex", ";".join(parts), "-map", "[vout]"]
-    if music_index is not None:
-        cmd += ["-map", "[aout]", "-c:a", "aac", "-b:a", "128k" if opts.preview else "256k"]
+    if music_index is not None or track_index is not None:
+        cmd += ["-map", "[aout]" if music_index is not None else f"{track_index}:a",
+                "-c:a", "aac", "-b:a", "128k" if opts.preview else "256k"]
     if opts.hdr:
         # H.264 cannot be 10-bit on the graphics card, so HDR is always H.265 (YouTube takes it).
         cmd += ["-c:v", "hevc_nvenc", "-profile:v", "main10", "-tag:v", "hvc1"]

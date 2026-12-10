@@ -40,6 +40,7 @@ class Clip:
     recorded: datetime
     size: int
     mtime_ns: int
+    audio: bool = False      # has sound of its own (drones record none)
 
     @property
     def name(self) -> str:
@@ -107,17 +108,19 @@ def _recorded(path: Path, tags: dict, mtime: float) -> datetime:
 
 
 def probe(path: Path) -> Clip:
-    cmd = [str(paths.ffmpeg_tool("ffprobe")), "-v", "error", "-select_streams", "v:0",
-           "-show_entries", "stream=codec_name,width,height,r_frame_rate,avg_frame_rate,pix_fmt,"
+    cmd = [str(paths.ffmpeg_tool("ffprobe")), "-v", "error",
+           "-show_entries", "stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,pix_fmt,"
            "bits_per_raw_sample,color_transfer,color_primaries,color_space:format=duration:format_tags",
            "-of", "json", str(path)]
     out = subprocess.run(cmd, capture_output=True, text=True, creationflags=NO_WINDOW)
     if out.returncode != 0:
         raise ValueError(f"Could not read {path.name}: {out.stderr.strip()[:200]}")
     info = json.loads(out.stdout)
-    if not info.get("streams"):
+    streams = info.get("streams") or []
+    video = [s for s in streams if s.get("codec_type") == "video"]
+    if not video:
         raise ValueError(f"{path.name} has no video in it.")
-    s = info["streams"][0]
+    s = video[0]
     fmt = info.get("format", {})
     tags = fmt.get("tags", {}) or {}
     rate = s.get("avg_frame_rate") or s.get("r_frame_rate") or "0/1"
@@ -143,6 +146,7 @@ def probe(path: Path) -> Clip:
         recorded=_recorded(path, tags, st.st_mtime),
         size=st.st_size,
         mtime_ns=st.st_mtime_ns,
+        audio=any(x.get("codec_type") == "audio" for x in streams),
     )
 
 
