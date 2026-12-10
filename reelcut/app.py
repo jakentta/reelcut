@@ -19,11 +19,13 @@ from pathlib import Path
 from PySide6.QtCore import QSettings, Qt, QThread, QTime, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-                               QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPlainTextEdit,
+                               QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
+                               QPlainTextEdit,
                                QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSpinBox, QSplitter,
                                QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
 
-from . import ai, camera, library, light, media, music, paths, pipeline, project, proxies, render, sound, space, steady, styles
+from . import (ai, camera, library, light, media, music, paths, pipeline, project, proxies, render, shape, sound, space,
+               standout, steady, styles, titles)
 from . import edit as edits
 from . import finder, spacebox
 from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, mmss, picture_text, short_name
@@ -103,6 +105,7 @@ class MainWindow(QMainWindow):
         self._steadies: dict[tuple, steady.Steady] = {}
         self.cameras: dict[str, camera.Camera | None] = {}   # the camera's record of each frame (DJI), by clip key
         self._holds: dict[tuple, light.Hold | None] = {}
+        self.standouts: dict[str, standout.Standout] = {}   # what stands out where, in each clip (by key)
         self._restore: tuple | None = None            # a saved edit waiting for its clips' analysis
         self.reopened: str = ""                      # the video whose edit is open, if reopened
         self.reopen_note: str = ""
@@ -447,11 +450,19 @@ class MainWindow(QMainWindow):
             mode = "target"
         {"picks": self.len_picks, "target": self.len_target, "song": self.len_song}.get(mode, self.len_picks).setChecked(True)
         (self.end_cut if saved.music_end == "cut" else self.end_fade).setChecked(True)
-        self.size_box.blockSignals(True)            # the saved size, without making it the default
-        for i in range(self.size_box.count()):       # (findData doesn't match a pair of numbers)
-            if tuple(self.size_box.itemData(i)) == tuple(saved.size):
-                self.size_box.setCurrentIndex(i)
+        self.shape_box.blockSignals(True)           # the saved shape and size, without making them the default
+        self.shape_box.setCurrentIndex(max(0, self.shape_box.findData(shape.of(*saved.size))))
+        self.shape_box.blockSignals(False)
+        self._size_labels()
+        self.size_box.blockSignals(True)
+        self.size_box.setCurrentIndex(0 if max(saved.size) >= 3840 else 1)
         self.size_box.blockSignals(False)
+        for box, text in ((self.title_edit, saved.titles.title), (self.subtitle_edit, saved.titles.subtitle),
+                          (self.end_edit, saved.titles.end)):
+            box.blockSignals(True)
+            box.setText(text)
+            box.blockSignals(False)
+        self._show_more_text(False)                 # shown when there is text in them
         i = self.codec_box.findData(saved.codec)
         if i >= 0:                                  # (nor the saved codec)
             self.codec_box.blockSignals(True)
@@ -659,6 +670,12 @@ class MainWindow(QMainWindow):
                     self.motions[c.key] = got
         todo = [c for c in clips if c.key not in self.motions]
         self.motion_progress = (0, len(todo)) if todo else None
+        for c in clips:
+            if c.key not in self.standouts:
+                got = standout.cached(c)
+                if got is not None:
+                    self.standouts[c.key] = got
+        looks = [c for c in clips if c.key not in self.standouts]
 
         def work(job):
             for i, c in enumerate(clips):
@@ -678,6 +695,16 @@ class MainWindow(QMainWindow):
                     log.warning("steady: %s: %s", c.name, ex)
                     got = None
                 job.progress.emit(("motion", i + 1, len(todo), c.key, got))
+            for c in looks:
+                # What stands out where (for a tall or square video): a second or two a clip.
+                if job.cancelled():
+                    raise media.Cancelled
+                try:
+                    job.progress.emit(("standout", c.key, standout.measure(c, cancel=job.cancelled)))
+                except media.Cancelled:
+                    raise
+                except Exception as ex:
+                    log.warning("standout: %s: %s", c.name, ex)
 
         def done(_):
             self.motion_progress = None
@@ -690,6 +717,11 @@ class MainWindow(QMainWindow):
         self.run_job("proxies", work, self._proxy_progress, done, failed)
 
     def _proxy_progress(self, p):
+        if p[0] == "standout":
+            self.standouts[p[1]] = p[2]
+            if self.edit is not None and shape.of(*self._video_size()) != "wide":
+                self.refresh()
+            return
         if p[0] == "motion":
             _, i, n, key, got = p
             if got is not None:
@@ -790,6 +822,8 @@ class MainWindow(QMainWindow):
 
         self.player = Player()
         self.player.position.connect(lambda t: self.timeline.set_playhead(t))
+        self.player.video.moving.connect(self._window_dragged)
+        self.player.video.moved.connect(lambda _: self._place_released())
         lay.addWidget(self.player, 1)
 
         row = QHBoxLayout()
@@ -851,6 +885,29 @@ class MainWindow(QMainWindow):
         self.bright_auto.setToolTip("Undo your change to this shot's brightness")
         self.bright_auto.clicked.connect(self._bright_reset)
         row.addWidget(self.bright_auto)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        self.place_title = QLabel("Window of the tall video:   left")
+        row.addWidget(self.place_title)
+        self.place = QSlider(Qt.Orientation.Horizontal)
+        self.place.setRange(0, 100)
+        self.place.setFixedWidth(260)
+        self.place.setPalette(pal)                       # no filled bar here either
+        self.place.setToolTip("Where this shot's window sits in the picture. You can also drag it on the picture above.")
+        self.place.valueChanged.connect(self._place_moved)
+        self.place.sliderReleased.connect(self._place_released)
+        row.addWidget(self.place)
+        self.place_more = QLabel("right")
+        row.addWidget(self.place_more)
+        row.addSpacing(16)
+        self.place_label = QLabel("")
+        self.place_label.setMinimumWidth(240)
+        row.addWidget(self.place_label)
+        row.addStretch(1)
+        self.place_auto = QPushButton("Reelcut's choice")
+        self.place_auto.setToolTip("Undo your change to where this shot's window sits")
+        self.place_auto.clicked.connect(self._place_reset)
+        row.addWidget(self.place_auto)
         lay.addLayout(row)
 
         split = QSplitter(Qt.Orientation.Horizontal)
@@ -1068,18 +1125,28 @@ class MainWindow(QMainWindow):
         # Output
         lay.addWidget(heading("Video"))
         row = QHBoxLayout()
+        row.addWidget(QLabel("Shape:"))
+        self.shape_box = QComboBox()
+        for key in ("wide", "tall", "square"):
+            self.shape_box.addItem(shape.NAMES[key], key)
+        self.shape_box.setCurrentIndex(max(0, self.shape_box.findData(self.settings.value("shape", "wide"))))
+        self.shape_box.setToolTip("Tall (9:16) is for phones: YouTube Shorts, Instagram Reels, TikTok. A tall or "
+                                  "square video is cut from the wide picture, keeping what stands out in each "
+                                  "shot; drag the window over the picture to move it.")
+        self.shape_box.currentIndexChanged.connect(self._shape_changed)
+        row.addWidget(self.shape_box, 1)
         self.size_box = QComboBox()
-        self.size_box.addItem("4K (3840 × 2160)", (3840, 2160))
-        self.size_box.addItem("1080p (1920 × 1080)", (1920, 1080))
-        self.size_box.setCurrentIndex(int(self.settings.value("size", 0)))
+        self.size_box.addItem("4K", True)
+        self.size_box.addItem("1080p", False)
+        self.size_box.setCurrentIndex(int(self.settings.value(self._size_key(), 1 if self._video_shape() == "tall" else 0)))
+        self._size_labels()
         self.size_box.currentIndexChanged.connect(self._output_changed)
         self.codec_box = QComboBox()
         self.codec_box.addItem("H.265 (smaller file)", "hevc")
         self.codec_box.addItem("H.264 (plays everywhere)", "h264")
         self.codec_box.setCurrentIndex(int(self.settings.value("codec", 0)))
         self.codec_box.currentIndexChanged.connect(self._output_changed)
-        row.addWidget(self.size_box)
-        row.addWidget(self.codec_box)
+        row.addWidget(self.size_box, 1)
         lay.addLayout(row)
         self.size_note = QLabel("")
         self.size_note.setWordWrap(True)
@@ -1094,6 +1161,7 @@ class MainWindow(QMainWindow):
         self.colour_box.setCurrentIndex(max(0, self.colour_box.findData(self.settings.value("colour", "hdr"))))
         self.colour_box.currentIndexChanged.connect(self._colour_changed)
         row.addWidget(self.colour_box, 1)
+        row.addWidget(self.codec_box)
         lay.addLayout(row)
         self.colour_note = QLabel("")
         self.colour_note.setWordWrap(True)
@@ -1132,6 +1200,33 @@ class MainWindow(QMainWindow):
         self.steady_note.setWordWrap(True)
         self.steady_note.setStyleSheet("color:#9aa0a8;")
         lay.addWidget(self.steady_note)
+        # Text: the title in one row; the smaller line and the end text one click away.
+        grid = QGridLayout()
+        self.title_edit = QLineEdit()
+        self.title_edit.setPlaceholderText("none")
+        self.subtitle_edit = QLineEdit()
+        self.subtitle_edit.setPlaceholderText("none (a place or a date)")
+        self.end_edit = QLineEdit()
+        self.end_edit.setPlaceholderText("none")
+        tip = ("White, with a soft shadow, fading in and out: the title over the first few seconds, "
+               "the end text over the last five.")
+        self.more_text = QPushButton("More text ▸")
+        self.more_text.setCheckable(True)
+        self.more_text.setToolTip("A smaller line under the title, and text at the end")
+        self.more_text.toggled.connect(self._show_more_text)
+        self.text_labels = []
+        for r, (label, box) in enumerate((("Title:", self.title_edit), ("Under it:", self.subtitle_edit),
+                                          ("At the end:", self.end_edit))):
+            text = QLabel(label)
+            text.setToolTip(tip)
+            box.setToolTip(tip)
+            grid.addWidget(text, r, 0)
+            grid.addWidget(box, r, 1)
+            box.textChanged.connect(self._titles_changed)
+            self.text_labels.append(text)
+        grid.addWidget(self.more_text, 0, 2)
+        lay.addLayout(grid)
+        self._show_more_text(False)
         out_note = QLabel("Saved in an “Output” folder next to the clips. Nothing is ever overwritten.")
         out_note.setWordWrap(True)
         out_note.setStyleSheet("color:#9aa0a8;")
@@ -1443,11 +1538,35 @@ class MainWindow(QMainWindow):
                 edits.apply_order(self.edit)
             self.refit()
 
+    def _video_shape(self) -> str:
+        return self.shape_box.currentData() or "wide"
+
+    def _video_size(self) -> tuple[int, int]:
+        return shape.size(self._video_shape(), bool(self.size_box.currentData()))
+
+    def _size_key(self) -> str:
+        """The setting that remembers the size: one for each shape (tall is best at 1080p)."""
+        return {"wide": "size", "tall": "size_tall", "square": "size_square"}[self._video_shape()]
+
+    def _size_labels(self):
+        for i, big in enumerate((True, False)):
+            w, h = shape.size(self._video_shape(), big)
+            self.size_box.setItemText(i, f"{'4K' if big else '1080p'} ({w} × {h})")
+
+    def _shape_changed(self, *_):
+        self.settings.setValue("shape", self._video_shape())
+        self._size_labels()
+        self._suggest_size()
+        if self.selected is not None and self.player.mode == "shot":
+            self._show_window(self.selected)
+        self._show_place()
+        self.refresh()
+
     def _output_changed(self, *_):
         # The size is remembered only when the clips are 4K: with smaller clips 1080p is always
         # suggested first, so choosing 4K once doesn't make it the default for 1080p clips.
         if self._clips_4k():
-            self.settings.setValue("size", self.size_box.currentIndex())
+            self.settings.setValue(self._size_key(), self.size_box.currentIndex())
         self.settings.setValue("codec", self.codec_box.currentIndex())
         self._show_size()
         self._colour_state()
@@ -1459,7 +1578,8 @@ class MainWindow(QMainWindow):
     def _suggest_size(self):
         """4K only when there is 4K footage (and the last choice for 4K clips was 4K); smaller
         clips get 1080p, so nothing is enlarged unless you choose it."""
-        index = int(self.settings.value("size", 0)) if self._clips_4k() else 1
+        first = 1 if self._video_shape() == "tall" else 0     # tall: 1080 x 1920 is as sharp as it gets
+        index = int(self.settings.value(self._size_key(), first)) if self._clips_4k() else 1
         self.size_box.blockSignals(True)
         self.size_box.setCurrentIndex(index)
         self.size_box.blockSignals(False)
@@ -1467,12 +1587,23 @@ class MainWindow(QMainWindow):
 
     def _show_size(self):
         big = self.size_box.currentIndex() == 0
-        self.make_btn.setText("Make 4K video" if big else "Make 1080p video")
+        kind = {"wide": "", "tall": "tall ", "square": "square "}[self._video_shape()]
+        self.make_btn.setText(f"Make {kind}{'4K' if big else '1080p'} video")
         a = self.analysis
+        w, h = self._video_size()
+        clips = a.clips if a is not None else []
+        kept = [shape.window(c.width, c.height, w, h)[:2] for c in clips]
         if big and a is not None and not self._clips_4k():
             largest = max(a.clips, key=lambda c: c.width * c.height)
             self.size_note.setText(f"The clips are {picture_text(largest).split()[0]}, so 4K only "
                                    "enlarges them. (YouTube does stream 4K uploads a little sharper.)")
+            self.size_note.show()
+        elif big and kept and max(cw for cw, _ in kept) < w * 0.9:
+            most = max(cw for cw, _ in kept)
+            self.size_note.setText(f"A {kind.strip()} window from these clips is {most} pixels wide, so "
+                                   f"{w} × {h} enlarges it. {shape.size(self._video_shape(), False)[0]} × "
+                                   f"{shape.size(self._video_shape(), False)[1]} is just as sharp, and is what "
+                                   f"phones show.")
             self.size_note.show()
         else:
             self.size_note.hide()
@@ -1591,6 +1722,7 @@ class MainWindow(QMainWindow):
             self.trim_label.setText("")
             self.untrim.setEnabled(False)
             self._show_bright()
+            self._show_place()
             return
         others = [(o.start, o.end) for o in e.active() if o.clip is s.clip and o is not s]
         self.clipbar.set_shot(s, others, max(1.0, 2 * e.style.overlap() + 0.1), s.clip.duration)
@@ -1601,6 +1733,7 @@ class MainWindow(QMainWindow):
                                 + self._steady_line(s))
         self.untrim.setEnabled(s.locked)
         self._show_bright()
+        self._show_place()
 
     def _show_bright(self):
         s, e = self.selected, self.edit
@@ -1794,6 +1927,100 @@ class MainWindow(QMainWindow):
         else:
             self.steady_note.setText(f"{which}. Tick the box to steady {'them' if len(shaky) > 1 else 'it'}.")
 
+    def _crop(self, clip: media.Clip) -> tuple[float, str] | None:
+        """For the video's shape: the share of this clip's picture its window keeps, and which way
+        the window moves ("x" across, "y" up and down); None when the clip already has that shape."""
+        w, h = self._video_size()
+        axis = shape.cuts(clip.width, clip.height, w, h)
+        if axis is None:
+            return None
+        cw, ch, _, _ = shape.window(clip.width, clip.height, w, h)
+        return (cw / clip.width if axis == "x" else ch / clip.height), axis
+
+    def window_at(self, s: edits.EditShot) -> float:
+        """Where the shot's window sits: set by hand, or where what stands out is (standout.py)."""
+        if s.window_at is not None:
+            return s.window_at
+        crop = self._crop(s.clip)
+        if crop is None:
+            return 0.5
+        return standout.place(self.standouts.get(s.clip.key), s.start, s.end, *crop)
+
+    def _show_window(self, s: edits.EditShot | None):
+        crop = self._crop(s.clip) if s is not None else None
+        if crop is None:
+            self.player.video.set_window(None)
+        else:
+            self.player.video.set_window(crop[0], self.window_at(s), crop[1])
+
+    def _show_place(self):
+        s, e = self.selected, self.edit
+        crop = self._crop(s.clip) if s is not None and e is not None and s in e.shots else None
+        for w in (self.place_title, self.place, self.place_more, self.place_label, self.place_auto):
+            w.setVisible(crop is not None)
+        if crop is None:
+            return
+        axis = crop[1]
+        kind = {"wide": "wide", "tall": "tall", "square": "square"}[self._video_shape()]
+        self.place_title.setText(f"Window of the {kind} video:   {'left' if axis == 'x' else 'top'}")
+        self.place_more.setText("right" if axis == "x" else "bottom")
+        at = self.window_at(s)
+        self.place.blockSignals(True)
+        self.place.setValue(int(round(at * 100)))
+        self.place.blockSignals(False)
+        where = ("in the middle" if abs(at - 0.5) < 0.02 else
+                 f"{round(abs(at - 0.5) * 200)} % of the way to the {'left' if at < 0.5 else 'right'}"
+                 if axis == "x" else
+                 f"{round(abs(at - 0.5) * 200)} % of the way to the {'top' if at < 0.5 else 'bottom'}")
+        who = ("set by you" if s.window_at is not None else
+               "measuring the clip…" if s.clip.key not in self.standouts else "Reelcut's choice")
+        self.place_label.setText(f"{where}  ·  <span style='color:#9aa0a8'>{who}</span>")
+        self.place_auto.setEnabled(s.window_at is not None)
+
+    def _window_dragged(self, at: float):
+        s = self.selected
+        if s is None or self.player.mode != "shot":
+            return
+        s.window_at = at
+        self._show_place()
+
+    def _place_moved(self, v):
+        s = self.selected
+        if s is None:
+            return
+        s.window_at = v / 100
+        if self.player.mode == "shot":
+            self._show_window(s)
+        self._show_place()
+        if not self.place.isSliderDown():
+            self.refresh()
+
+    def _place_released(self):
+        self.refresh()          # the Preview follows
+
+    def _place_reset(self):
+        if self.selected is not None:
+            self.selected.window_at = None
+            if self.player.mode == "shot":
+                self._show_window(self.selected)
+            self.refresh()
+
+    def _titles(self) -> titles.Titles:
+        return titles.Titles(self.title_edit.text(), self.subtitle_edit.text(), self.end_edit.text())
+
+    def _show_more_text(self, on: bool):
+        on = on or bool(self.subtitle_edit.text() or self.end_edit.text())
+        for w in (self.text_labels[1], self.subtitle_edit, self.text_labels[2], self.end_edit):
+            w.setVisible(on)
+        self.more_text.blockSignals(True)
+        self.more_text.setChecked(on)
+        self.more_text.blockSignals(False)
+        self.more_text.setText("Less ▾" if on else "More text ▸")
+
+    def _titles_changed(self, *_):
+        if self.edit is not None and (self.player.mode == "preview" or self.preview_wanted):
+            self.preview_timer.start(1200)      # once the typing stops
+
     def _trimmed(self, a, b):
         s = self.selected
         if s is None:
@@ -1819,9 +2046,13 @@ class MainWindow(QMainWindow):
             self.player.media.pause()
             self.player.mode = None
         state = "in the video" if shot.enabled else "not in the video"
-        self.player.show_shot(proxies.proxy_path(shot.clip), shot.start, shot.end,
-                              f"Shot from {short_name(shot.clip)}, {mmss(shot.start, True)} – "
-                              f"{mmss(shot.end, True)} ({state})")
+        crop = self._crop(shot.clip)
+        drag = (f"  ·  the {self._video_shape()} video keeps the bright window: drag it to move it"
+                if crop is not None else "")
+        if self.player.show_shot(proxies.proxy_path(shot.clip), shot.start, shot.end,
+                                 f"Shot from {short_name(shot.clip)}, {mmss(shot.start, True)} – "
+                                 f"{mmss(shot.end, True)} ({state}){drag}"):
+            self._show_window(shot)
 
     # ------------------------------------------------------------------ music
     def _choose_music(self):
@@ -2052,8 +2283,9 @@ class MainWindow(QMainWindow):
             return
         self.preview_wanted = True
         shots = [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light), steady=self._video_steady(s),
-                             hold=self._video_hold(s)) for s in e.active()]
-        opts = render.preview_options(joins=e.joins(), **self._music_options())
+                             hold=self._video_hold(s), at=self.window_at(s)) for s in e.active()]
+        opts = render.preview_options(self._video_shape(), joins=e.joins(), titles=self._titles(),
+                                      **self._music_options())
         marks = e.starts()
         self.preview_n += 1
         out = self.preview_dir / f"preview-{self.preview_n}.mp4"
@@ -2111,23 +2343,25 @@ class MainWindow(QMainWindow):
         if e is None or not e.active():
             QMessageBox.information(self, "Reelcut", "There are no shots ticked.")
             return
-        w, h = self.size_box.currentData()
+        w, h = self._video_size()
         out = render.output_path(self.analysis.folder)
         shots = [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light), steady=self._video_steady(s),
-                             hold=self._video_hold(s)) for s in e.active()]
+                             hold=self._video_hold(s), at=self.window_at(s)) for s in e.active()]
         hdr = self._hdr()
         opts = render.RenderOptions(width=w, height=h, joins=e.joins(), codec=self.codec_box.currentData(),
-                                    hdr=hdr, **self._music_options())
+                                    hdr=hdr, titles=self._titles(), **self._music_options())
         length = render.video_length(shots, opts)
         self.player.media.pause()
-        name = ("4K" if w == 3840 else "1080p") + (" HDR" if hdr else "")
+        kind = {"wide": "", "tall": "tall ", "square": "square "}[self._video_shape()]
+        name = kind + ("4K" if max(w, h) == 3840 else "1080p") + (" HDR" if hdr else "")
         credit = library.credit_for(self.song.path) if self.song and opts.music else ""
         about_music = library.credit_file_text(self.song.path) if self.song and opts.music else ""
         saved = project.snapshot(e, self.analysis.clips, self.analysis.settings.interests,
                                  self.song.path if self.song else None, (w, h), self.codec_box.currentData(),
                                  self.settings.value("colour", "hdr"), out, shots,
                                  clip_sound=self._sound_mode(), music_credit=credit,
-                                 beat_offset=self.beat_offset_box.value(), bar_shift=self.bar_shift)
+                                 beat_offset=self.beat_offset_box.value(), bar_shift=self.bar_shift,
+                                 titles=self._titles())
         self._busy(f"Making the {name} video from the original clips…")
         t0 = time.time()
 

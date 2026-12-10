@@ -29,7 +29,11 @@ or exactly as long as your song. Shots are added, dropped, lengthened or shorten
 when the song is longer than the video it fades out or stops at the end, as you prefer.
 
 The video is 4K when there is 4K footage, and 1080p when the clips are smaller (you can still
-choose 4K; Reelcut then says it only enlarges them).
+choose 4K; Reelcut then says it only enlarges them). It can be wide (16:9), tall (9:16, for
+YouTube Shorts, Instagram Reels and TikTok) or square (1:1): a tall or square video is cut from
+the wide picture, and in each shot the window goes where something stands out (a lone tree, a
+house, a road), which you can see and drag on the picture. A title can fade in at the start, with
+a smaller line under it, and a line of text at the end.
 
 No music to hand? "Find free music…" suggests songs that suit the video: the AI judges its mood
 from the shots and the style sets the pace. Every song offered is free to use on YouTube, also on
@@ -271,6 +275,28 @@ second, and "Bars start a beat later" fixes bars that were found a beat off. "Cu
 turns it all off. Every cut falls on the video frame nearest its time (before this, with many
 hard cuts, the cuts drifted later by about a frame a shot).
 
+**Tall and square videos.** A tall video keeps a window the full height of the picture and a
+third of its width (1216 pixels of a 4K frame, so 1080 × 1920 is as sharp as it gets; Reelcut
+suggests it and says so if you choose 4K). The middle of the picture is a fair guess, but a lone
+tree or a house off to one side would be cut away, so Reelcut looks for what stands out from its
+surroundings: the "spectral residual" method (Hou and Zhang, 2007), which finds what is unlike the
+rest of the picture's texture, with no AI. It looks at the preview copy's keyframes, twice a
+second (a second or two a clip, in the background, remembered afterwards), and puts each shot's
+window where it holds the most of what stands out during that shot, as long as that is clearly
+more than the middle holds (otherwise the window stays in the middle). On 16 shots of a test video
+it kept the lone trees, a farm road and the silos that the middle would have cut in half or left
+out. Hover over a shot to see its window (the rest of the picture dimmed), drag it over the
+picture or use the slider under the shot, and "Reelcut's choice" puts it back. A square video
+works the same way (from 4K, a 2160 × 2160 window, no scaling). Footage of another shape (a tall
+phone clip in a wide video) gets a window that moves up and down instead.
+
+**Title and end text.** Type a title, a smaller line under it (a place or a date) and text for the
+end, under Text. They are drawn once as pictures (Windows' own Segoe UI font, white with a soft
+shadow so they read on a bright sky or a yellow field) and faded in and out over the video: the
+title from just after the start for about four seconds, the end text over the last five, fading
+out with the video. A long title is made smaller, or put on two lines, to fit a tall video. In an
+HDR video the text is the white of paper (about 200 nits), not the brightest the screen can show.
+
 **Reopening a video.** Next to "Reelcut 2026-12-10 14-05.mp4" Reelcut saves
 "Reelcut 2026-12-10 14-05.reelcut", a small text file with the clips, every setting, and each
 shot's start, end, tick and brightness, plus a record of exactly what went into the video. Drop
@@ -318,7 +344,8 @@ fading in and out. It goes to a new `Output` folder next to the clips; the clips
 .venv\Scripts\python.exe tools\make_video.py "D:\Videos\Flight" --music "D:\Music\song.mp3"
 ```
 
-Options: `--resolution 4k|1080p`, `--codec hevc|h264`, `--transition 1` (seconds, 0 = cuts),
+Options: `--resolution 4k|1080p`, `--shape wide|tall|square`, `--title "..."`, `--subtitle "..."`,
+`--end-text "..."`, `--codec hevc|h264`, `--transition 1` (seconds, 0 = cuts),
 `--colour auto|hdr|normal` (auto = HDR when every shot is HLG), `--as-filmed` (don't even out the
 brightness), `--no-hold` (leave the camera's exposure changes within shots as filmed),
 `--no-steady` (leave shots that shake as filmed), `--clip-sound speech|all|off` (the
@@ -328,7 +355,7 @@ clips' own sound), plus the same options as
 Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
 `tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`, `tools\test_space.py`,
-`tools\test_hold.py`.
+`tools\test_hold.py`, `tools\test_shape.py`.
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell

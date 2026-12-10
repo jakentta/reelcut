@@ -6,12 +6,13 @@ import re
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
-from PySide6.QtMultimediaWidgets import QVideoWidget
-from PySide6.QtWidgets import (QAbstractItemView, QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget,
-                               QListWidgetItem, QSlider, QStackedWidget, QStyle, QStyledItemDelegate, QToolButton,
-                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
+from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGraphicsRectItem, QGraphicsScene, QGraphicsView,
+                               QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QSlider,
+                               QStackedWidget, QStyle, QStyledItemDelegate, QToolButton, QTreeWidget,
+                               QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import music
 from .edit import EditShot
@@ -635,6 +636,141 @@ class ClipBar(QWidget):
 
 
 # --- the player ------------------------------------------------------------------------------------
+class VideoView(QGraphicsView):
+    """The picture. For a tall or square video it shows the window that will be kept, the rest of
+    the picture dimmed, and the window can be dragged across (or up and down) with the mouse."""
+    moving = Signal(float)          # the window being dragged: where it is (0 = left/top, 1 = right/bottom)
+    moved = Signal(float)           # ... and where it was let go
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setScene(QGraphicsScene(self))
+        self.item = QGraphicsVideoItem()
+        self.scene().addItem(self.item)
+        self.dims = []
+        for _ in range(2):
+            r = QGraphicsRectItem()
+            r.setBrush(QBrush(QColor(0, 0, 0, 165)))
+            r.setPen(QPen(Qt.PenStyle.NoPen))
+            r.setZValue(1)
+            r.hide()
+            self.scene().addItem(r)
+            self.dims.append(r)
+        self.edge = QGraphicsRectItem()
+        pen = QPen(QColor(255, 255, 255, 200), 1)
+        pen.setCosmetic(True)
+        self.edge.setPen(pen)
+        self.edge.setZValue(2)
+        self.edge.hide()
+        self.scene().addItem(self.edge)
+        self.setBackgroundBrush(QColor("#000"))
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        self.item.nativeSizeChanged.connect(lambda _: self._fit())
+        self.window_: tuple[float, float, str] | None = None     # (share kept, where, "x" or "y")
+        self._grab: float | None = None
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def picture(self) -> QRectF:
+        """Where the picture is drawn, in the view."""
+        return self.item.boundingRect().translated(self.item.pos())
+
+    def _fit(self):
+        r = QRectF(self.viewport().rect())
+        self.scene().setSceneRect(r)
+        self.item.setPos(0, 0)
+        self.item.setSize(r.size())
+        self._show_window()
+
+    def set_window(self, share: float | None, at: float = 0.5, axis: str = "x"):
+        """Shows the window kept for a video of another shape: `share` of the picture's width
+        (axis "x") or height ("y"), at `at`. None hides it."""
+        self.window_ = None if share is None or share >= 0.999 else (share, min(1.0, max(0.0, at)), axis)
+        self._show_window()
+
+    def _window_rect(self) -> QRectF | None:
+        if self.window_ is None:
+            return None
+        share, at, axis = self.window_
+        p = self.picture()
+        if p.width() < 2 or p.height() < 2:
+            return None
+        if axis == "x":
+            w = p.width() * share
+            return QRectF(p.left() + (p.width() - w) * at, p.top(), w, p.height())
+        h = p.height() * share
+        return QRectF(p.left(), p.top() + (p.height() - h) * at, p.width(), h)
+
+    def _show_window(self):
+        r = self._window_rect()
+        if r is None:
+            for d in self.dims + [self.edge]:
+                d.hide()
+            self.unsetCursor()
+            return
+        p = self.picture()
+        if self.window_[2] == "x":
+            self.dims[0].setRect(QRectF(p.left(), p.top(), r.left() - p.left(), p.height()))
+            self.dims[1].setRect(QRectF(r.right(), p.top(), p.right() - r.right(), p.height()))
+            self.setCursor(Qt.CursorShape.SizeHorCursor)
+        else:
+            self.dims[0].setRect(QRectF(p.left(), p.top(), p.width(), r.top() - p.top()))
+            self.dims[1].setRect(QRectF(p.left(), r.bottom(), p.width(), p.bottom() - r.bottom()))
+            self.setCursor(Qt.CursorShape.SizeVerCursor)
+        self.edge.setRect(r.adjusted(0.5, 0.5, -0.5, -0.5))
+        for d in self.dims + [self.edge]:
+            d.show()
+
+    def _at(self, pos) -> float | None:
+        if self.window_ is None:
+            return None
+        share, at, axis = self.window_
+        p = self.picture()
+        if axis == "x":
+            room = p.width() * (1 - share)
+            return None if room < 1 else (pos.x() - self._grab - p.left()) / room
+        room = p.height() * (1 - share)
+        return None if room < 1 else (pos.y() - self._grab - p.top()) / room
+
+    def mousePressEvent(self, e):
+        r = self._window_rect()
+        if r is None or e.button() != Qt.MouseButton.LeftButton:
+            return super().mousePressEvent(e)
+        pos = e.position()
+        axis = self.window_[2]
+        # Grabbed where it was clicked inside the window; a click outside it brings its middle there.
+        if r.contains(pos):
+            self._grab = pos.x() - r.left() if axis == "x" else pos.y() - r.top()
+        else:
+            self._grab = r.width() / 2 if axis == "x" else r.height() / 2
+            self.mouseMoveEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._grab is None:
+            return super().mouseMoveEvent(e)
+        at = self._at(e.position())
+        if at is not None:
+            at = min(1.0, max(0.0, at))
+            self.window_ = (self.window_[0], at, self.window_[2])
+            self._show_window()
+            self.moving.emit(at)
+
+    def mouseReleaseEvent(self, e):
+        if self._grab is None:
+            return super().mouseReleaseEvent(e)
+        self._grab = None
+        if self.window_ is not None:
+            self.moved.emit(self.window_[1])
+
+    def wheelEvent(self, e):
+        e.ignore()          # no scrolling the picture
+
+
 class Player(QWidget):
     """Plays either the Preview of the whole edit or one shot (from its clip's preview copy)."""
     position = Signal(float)        # seconds into the Preview (None when showing one shot)
@@ -649,9 +785,8 @@ class Player(QWidget):
                            "Hover over a shot below to see just that shot.")
         self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.hint.setStyleSheet("background:#000; color:#9aa0a8; font-size:15px;")
-        self.video = QVideoWidget()
-        self.video.setStyleSheet("background:#000;")
-        self.media.setVideoOutput(self.video)
+        self.video = VideoView()
+        self.media.setVideoOutput(self.video.item)
         self.stack.addWidget(self.hint)
         self.stack.addWidget(self.video)
 
@@ -698,6 +833,7 @@ class Player(QWidget):
     # Loading
     def show_preview(self, path: Path, marks: list[float], at: float = 0.0, play: bool = True):
         self.mode = "preview"
+        self.video.set_window(None)
         self.marks = marks
         self.caption.setText("Preview of the whole video (small copy; the real video is made from the originals)")
         self._load(path, at, play)
@@ -743,6 +879,7 @@ class Player(QWidget):
         self.media.setSource(QUrl())
         self.source = None
         self.mode = None
+        self.video.set_window(None)
         self.stack.setCurrentWidget(self.hint)
 
     # Controls

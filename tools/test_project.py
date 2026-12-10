@@ -77,6 +77,36 @@ def test_steadying_off_is_kept_and_older_edits_had_none():
         assert old.steady is False and old.hold_exposure is False   # those videos had neither: reopen them so
 
 
+def test_tall_video_windows_and_text_are_kept():
+    from reelcut import titles
+    e = make(4)
+    act = e.active()
+    act[1].window_at = 0.2                        # this shot's window moved by hand
+    clips = list({s.clip.key: s.clip for s in e.shots}.values())
+    with tempfile.TemporaryDirectory() as d:
+        video = Path(d) / "Reelcut 2026-12-11 10-00.mp4"
+        shots = [render.Shot(s.clip, s.start, s.end, at=s.window_at if s.window_at is not None else 0.7)
+                 for s in act]
+        t = titles.Titles("Summer", "from above", "The end")
+        data = project.snapshot(e, clips, "", None, (1080, 1920), "h264", "normal", video, shots, titles=t)
+        project.save(data, project.edit_file(video))
+        assert [v.get("at") for v in data["video_shots"]] == [0.7, 0.2, 0.7, 0.7]
+        saved = project.load(project.edit_file(video))
+        assert saved.size == (1080, 1920) and saved.titles == t
+        base = make(4)
+        again, _ = project.restore(base, [s.clip for s in base.shots], saved, found_all(saved))
+        assert [s.window_at for s in again.active()] == [None, 0.2, None, None]
+        # Videos made before: wide, no text, every window Reelcut's.
+        del data["titles"]
+        for x in data["shots"]:
+            x.pop("window_at", None)
+        project.edit_file(video).write_text(json.dumps(data), encoding="utf-8")
+        old = project.load(project.edit_file(video))
+        assert old.titles == titles.Titles() and not old.titles
+        again, _ = project.restore(make(4), [s.clip for s in base.shots], old, found_all(old))
+        assert all(s.window_at is None for s in again.shots)
+
+
 def test_cuts_on_the_beat_are_kept_and_older_edits_had_none():
     e = make(6, styles.PRESETS["balanced"])
     e.beats = made_up_beats()

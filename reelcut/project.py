@@ -21,6 +21,7 @@ import numpy as np
 from . import edit as edits
 from .media import Clip
 from .styles import Style
+from .titles import Titles
 
 SUFFIX = ".reelcut"
 VERSION = 1
@@ -56,6 +57,7 @@ class Saved:
     on_beat: bool = False          # cuts on the music's beats (see edit.py); videos before it weren't
     beat_offset: int = 0           # the user's nudge to the beats, in thousandths of a second
     bar_shift: int = 0             # ... and how many beats later the bars start
+    titles: Titles = field(default_factory=Titles)   # text at the start and the end (videos before it had none)
 
 
 def edit_file(video: Path) -> Path:
@@ -80,12 +82,14 @@ def _shot(s: edits.EditShot, clip_index: dict[str, int], shot_index: dict[int, i
         "score": round(s.score, 2), "description": s.description, "problems": s.problems, "notes": s.notes,
         "user": s.user, "auto": s.auto, "locked": s.locked, "exposure": s.exposure, "note": s.note,
         "repeat_of": shot_index.get(id(s.repeat_of)) if s.repeat_of else None,
+        **({"window_at": round(s.window_at, 3)} if s.window_at is not None else {}),
     }
 
 
 def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | None,
              size: tuple[int, int], codec: str, colour: str, video: Path, video_shots: list,
-             clip_sound: str = "off", music_credit: str = "", beat_offset: int = 0, bar_shift: int = 0) -> dict:
+             clip_sound: str = "off", music_credit: str = "", beat_offset: int = 0, bar_shift: int = 0,
+             titles: Titles | None = None) -> dict:
     """Everything needed to reopen the edit, taken when the video is started (the edit may
     change while it is being made). `video_shots` are the render.Shot objects that went in."""
     clip_index = {c.key: i for i, c in enumerate(clips)}
@@ -116,12 +120,14 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
             "tempo": round(edit.beats.tempo, 3)} if edit.beat is not None else {}),
         "clip_sound": clip_sound,
         "music_credit": music_credit,
+        **({"titles": titles.to_dict()} if titles else {}),
         "shots": [_shot(s, clip_index, shot_index) for s in edit.shots],
         # A record of exactly what is in the video, shot by shot, and how each joins the next.
         "video_shots": [{"clip": clip_index[v.clip.key], "start": round(v.start, 3), "end": round(v.end, 3),
                          "stops": v.stops, "black": v.black,
                          **({"zoom": round(v.steady.zoom, 4)} if v.steady is not None and v.steady.steadied else {}),
-                         **({"held": round(v.hold.range, 2)} if v.hold is not None else {})}
+                         **({"held": round(v.hold.range, 2)} if v.hold is not None else {}),
+                         **({"at": round(v.at, 3)} if abs(v.at - 0.5) > 1e-4 else {})}
                         for v in video_shots],
         "joins": [[j.xfade or "cut", j.duration] for j in joins],
     }
@@ -165,7 +171,8 @@ def load(path: Path) -> Saved:
             music_credit=str(d.get("music_credit") or ""), steady=bool(d.get("steady", False)),
             hold_exposure=bool(d.get("hold_exposure", False)),
             on_beat=bool(d.get("on_beat", False)), beat_offset=int(d.get("beat_offset", 0)),
-            bar_shift=int(d.get("bar_shift", 0)) % 4)
+            bar_shift=int(d.get("bar_shift", 0)) % 4,
+            titles=Titles.from_dict(d.get("titles") if isinstance(d.get("titles"), dict) else None))
     except (KeyError, TypeError, ValueError, IndexError) as ex:
         raise NotAnEdit(f"{f.name} is damaged and can't be opened ({ex}).") from None
 
@@ -256,6 +263,8 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
                 s.user = False
         exp = d.get("exposure")
         s.exposure = float(exp) if exp is not None else None
+        at = d.get("window_at")
+        s.window_at = min(1.0, max(0.0, float(at))) if at is not None else None
         if d.get("note") and not s.note:
             s.note = str(d["note"])
         used.add(id(s))

@@ -3,7 +3,7 @@
 Everything is in Reelcut's own folder (%USERPROFILE%\\.reelcut), never next to the clips:
   cache\\<clip>\\   one folder for each clip Reelcut has seen, named after the clip and a code made
                   from its place, size and date (a clip that is moved or changed counts as new):
-      ai-*.json, technical.json, light-*.json, motion-*.npz
+      ai-*.json, technical.json, light-*.json, motion-*.npz, camera-*.json, standout-*.npz
                   the AI's answers and the measurements: small (under half a MB a clip). Always
                   kept, so the AI never has to look at a clip again.
       stills\\     the stills the AI looked at (about a third of the space): made again in a few
@@ -37,7 +37,7 @@ UNUSED_DAYS = 60
 MARK = "last-used"
 BIG = ("stills",)                                   # folders of a clip that can be made again
 BIG_FILES = re.compile(r"preview-v\d+\.mp4$")       # ... and files
-VERSIONED = re.compile(r"^(preview|light|motion|camera)-v(\d+)\.(mp4|json|npz)$")
+VERSIONED = re.compile(r"^(preview|light|motion|camera|standout)-v(\d+)\.(mp4|json|npz)$")
 NOT_CLIPS = {"luts", "music", "music-library", "preview", "sound"}
 
 
@@ -71,8 +71,9 @@ def _size(p: Path) -> int:
 
 
 def _current_versions() -> dict[str, int]:
-    from . import camera, light, proxies, steady
-    return {"preview": proxies.VERSION, "light": light.VERSION, "motion": steady.VERSION, "camera": camera.VERSION}
+    from . import camera, light, proxies, standout, steady
+    return {"preview": proxies.VERSION, "light": light.VERSION, "motion": steady.VERSION, "camera": camera.VERSION,
+            "standout": standout.VERSION}
 
 
 @dataclass

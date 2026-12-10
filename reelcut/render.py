@@ -5,9 +5,11 @@ One ffmpeg run does it all, so the footage is compressed only once:
   - a shot that shakes is steadied (see steady.py): a slightly smaller window follows the shake,
   - each shot's exposure correction is applied (see light.py), in the footage's own colour,
   - HLG footage is converted to normal colour, everything is brought to the same size and
-    frame rate,
+    frame rate; for a tall or square video, a window of that shape is cut from each shot (see
+    shape.py), where the user placed it,
   - neighbouring shots are joined with a hard cut or a transition (a dissolve, wipe, zoom and so
     on, see styles.py), the video fades in from black and out to black,
+  - the title and the end text, if any, fade in and out over the picture (see titles.py),
   - the music is laid underneath, faded in and out, and cut to the video's length; or, when the
     clips' own sound is kept, the finished soundtrack from sound.py is used instead,
   - the result is compressed on the graphics card (NVENC).
@@ -33,7 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import light, paths, proxies, steady
+from . import light, paths, proxies, shape, steady, titles
 from .media import NO_WINDOW, Cancelled, Clip
 from .styles import Join
 
@@ -47,6 +49,7 @@ class Shot:
     black: float = 0.0       # black point, in scene light (1.0 = diffuse white)
     steady: "steady.Steady | None" = None   # how the shot is steadied; None or zoom 1.0 = as filmed
     hold: "light.Hold | None" = None        # the camera's exposure changes within the shot, undone
+    at: float = 0.5          # for a video of another shape: where the window sits (0 = left/top, 1 = right/bottom)
 
     @property
     def length(self) -> float:
@@ -70,6 +73,7 @@ class RenderOptions:
     quality: int = 19                # lower = better and bigger (NVENC constant quality)
     preview: bool = False            # made from the small preview copies
     hdr: bool = False                # keep HLG HDR (every shot must be HLG); always H.265 10-bit
+    titles: "titles.Titles | None" = None   # text at the start and the end
 
 
 def can_be_hdr(shots: list[Shot]) -> bool:
@@ -81,8 +85,9 @@ SOUND_RATE = 48000                   # the soundtrack from sound.py: stereo 32-b
 HDR_TAGS = "color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv"
 
 
-def preview_options(**kw) -> RenderOptions:
-    return RenderOptions(width=proxies.WIDTH, height=proxies.HEIGHT, fps=Fraction(30000, 1001),
+def preview_options(video_shape: str = "wide", **kw) -> RenderOptions:
+    w, h = shape.preview_size(video_shape, proxies.WIDTH, proxies.HEIGHT)
+    return RenderOptions(width=w, height=h, fps=Fraction(30000, 1001),
                          codec="h264", quality=27, preview=True, **kw)
 
 
@@ -231,9 +236,13 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: in
         step, size = steady.crop_filter(s.steady, f"st{i}", size, rate, s.length, luts_dir(),
                                         finer=2 if opts.preview else 1)
         chain.append(step)
-    if size != (W, H):
-        # Fill the frame (a clip of another shape is cropped in the middle).
-        chain.append(f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}")
+    # Fill the frame: a window of the video's shape, where the user put it (the middle unless
+    # moved), cut first and then scaled, so only the pixels kept are scaled.
+    cw, ch, x, y = shape.window(size[0], size[1], W, H, s.at)
+    if (cw, ch) != tuple(size):
+        chain.append(f"crop={cw}:{ch}:{x}:{y}")
+    if (cw, ch) != (W, H):
+        chain.append(f"scale={W}:{H}:flags=lanczos")
     chain += [f"fps={fps.numerator}/{fps.denominator}", "setsar=1", "settb=AVTB", "setpts=PTS-STARTPTS"]
     if frames:
         # Exactly the frames this shot covers in the video: left to itself a shot comes out about
@@ -272,12 +281,19 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
             cmd += ["-hwaccel", "cuda"]
         cmd += ["-ss", f"{s.start:.3f}", "-t", f"{s.length:.3f}", "-i", str(Path(_source(s, opts)).absolute())]
     music_index = track_index = None
+    inputs = len(shots)
     if opts.soundtrack:
-        track_index = len(shots)
+        track_index = inputs
+        inputs += 1
         cmd += ["-f", "f32le", "-ar", str(SOUND_RATE), "-ac", "2", "-i", str(Path(opts.soundtrack).absolute())]
     elif opts.music:
-        music_index = len(shots)
+        music_index = inputs
+        inputs += 1
         cmd += ["-stream_loop", "-1", "-i", str(Path(opts.music).absolute())]
+    cards = titles.cards(opts.titles, opts.width, opts.height, length, opts.hdr, luts_dir())
+    for c in cards:
+        cmd += ["-loop", "1", "-framerate", f"{fps.numerator}/{fps.denominator}", "-t", f"{c.end - c.start:.3f}",
+                "-i", str(c.path.absolute())]
 
     counts = _frame_counts(shots, joins, fps)
     parts = [_shot_filter(i, s, opts, fps, counts[i]) for i, s in enumerate(shots)]
@@ -293,6 +309,15 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
             parts.append(f"[{last}][v{i}]concat=n=2:v=1:a=0[{label}]")
             acc += shots[i].length
         last = label
+    for k, c in enumerate(cards):
+        # The text fades in and out, from its own time in the video (after it, the video goes on).
+        n, d = inputs + k, c.end - c.start
+        fade = min(titles.FADE, d / 3)
+        out_fade = "" if c.end >= length - 1e-3 else f",fade=t=out:st={d - fade:.3f}:d={fade:.3f}:alpha=1"
+        parts.append(f"[{n}:v]format=rgba,fade=t=in:st=0:d={fade:.3f}:alpha=1{out_fade},"
+                     f"setpts=PTS-STARTPTS+{c.start:.3f}/TB[t{k}]")
+        parts.append(f"[{last}][t{k}]overlay=x=(W-w)/2:y=(H-h)/2:eof_action=pass:repeatlast=0:format=auto[o{k}]")
+        last = f"o{k}"
     fades = []
     if opts.fade_in:
         fades.append(f"fade=t=in:st=0:d={opts.fade_in:.3f}")

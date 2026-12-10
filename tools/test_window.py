@@ -20,8 +20,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtCore import QEventLoop, QMimeData, QPointF, Qt, QTime, QUrl  # noqa: E402
+from PySide6.QtCore import QEventLoop, QMimeData, QPoint, QPointF, Qt, QTime, QUrl  # noqa: E402
 from PySide6.QtGui import QDropEvent  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea  # noqa: E402
 
 from reelcut import app as rapp  # noqa: E402
@@ -54,6 +55,9 @@ def main() -> int:
     w.steady_box.setChecked(True)
     w.hold_box.setChecked(True)
     w.order_box.setCurrentIndex(w.order_box.findData("time"))
+    w.shape_box.setCurrentIndex(w.shape_box.findData("wide"))
+    for box in (w.title_edit, w.subtitle_edit, w.end_edit):
+        box.setText("")
 
     def wait(cond, what, timeout=900):
         t = time.time()
@@ -337,6 +341,88 @@ def main() -> int:
     wait(lambda: w.preview_n > n and not w.is_busy("preview") and w.player.media.duration() > 0, "auto preview")
     check(w.preview_n > n, "unticking a shot updates the Preview by itself")
 
+    # A tall video for phones: each shot's window goes where something stands out, it can be
+    # dragged on the picture, and the Preview is tall, with the title on it.
+    def frame_at(video: Path, t: float, size: tuple[int, int]):
+        import numpy as np
+        raw = subprocess.run([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-ss", f"{t:.2f}", "-i", str(video),
+                              "-frames:v", "1", "-vf", "format=gray", "-f", "rawvideo", "-"], capture_output=True,
+                             creationflags=media.NO_WINDOW).stdout
+        return np.frombuffer(raw, np.uint8).reshape(size[1], size[0]).astype(float)
+
+    def video_size(video: Path) -> tuple[int, int]:
+        out = subprocess.run([str(paths.ffmpeg_tool("ffprobe")), "-v", "error", "-select_streams", "v:0",
+                              "-show_entries", "stream=width,height", "-of", "csv=p=0", str(video)],
+                             capture_output=True, text=True, creationflags=media.NO_WINDOW).stdout.strip()
+        return tuple(int(v) for v in out.split(","))
+
+    e = w.edit
+    plain_preview = w.preview_dir / f"preview-{w.preview_n}.mp4"
+    plain = frame_at(plain_preview, 2.5, (960, 540))
+    w.shape_box.setCurrentIndex(w.shape_box.findData("tall"))
+    wait(lambda: True, "")
+    check(w.size_box.currentIndex() == 1 and w.make_btn.text() == "Make tall 1080p video"
+          and w.size_box.itemText(1) == "1080p (1080 × 1920)",
+          "tall: 1080 × 1920 suggested (the window from 4K is 1216 pixels wide)")
+    w.size_box.setCurrentIndex(0)
+    wait(lambda: True, "")
+    check(w.size_note.isVisible() and "enlarges" in w.size_note.text(), f"4K tall says it enlarges: {w.size_note.text()}")
+    w.size_box.setCurrentIndex(1)
+    act = e.active()
+    wait(lambda: all(x.clip.key in w.standouts for x in act), "what stands out in the clips", timeout=600)
+    places = [w.window_at(x) for x in act]
+    # The Preview follows the change of shape by itself.
+    n = w.preview_n
+    w.refresh()
+    wait(lambda: w.preview_n > n and not w.preview_timer.isActive() and not w.is_busy("preview")
+         and w.player.mode == "preview", "the Preview made tall by itself")
+    tall_plain = w.preview_dir / f"preview-{w.preview_n}.mp4"
+    check(video_size(tall_plain) == (304, 540), "the Preview turns tall by itself (304 × 540)")
+    first = frame_at(tall_plain, 2.5, (304, 540))
+    if w._video_steady(act[0]) is None:
+        # The same moment in the wide Preview, where the first shot's window is.
+        x0 = int(round((960 - 304) * places[0] / 2)) * 2
+        away = abs(first - plain[:, x0:x0 + 304]).mean()
+        check(away < 12, f"its first shot is the window placed for it (differs by {away:.1f} of 255)")
+    print("      windows (0 = left, 1 = right):", ", ".join(f"{i + 1}: {p:.2f}" for i, p in enumerate(places)))
+    check(all(0.0 <= p <= 1.0 for p in places),
+          f"{sum(abs(p - 0.5) > 0.01 for p in places)} of {len(places)} shots' windows moved to what stands out")
+    x = act[0]
+    w._select(x, play=True)
+    wait(lambda: w.player.mode == "shot" and w.player.video.window_ is not None
+         and w.player.video.picture().width() > 10, "the shot with its window", timeout=60)
+    check(abs(w.player.video.window_[0] - 1216 / 3840) < 0.01 and w.place.isVisible()
+          and "Reelcut's choice" in w.place_label.text(),
+          f"the shot shows the tall window, a third of the picture wide: {w.place_label.text()}")
+    vp, r = w.player.video.viewport(), w.player.video._window_rect()
+    left = QPoint(int(w.player.video.picture().left()) + 2, int(r.center().y()))
+    QTest.mousePress(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, r.center().toPoint())
+    QTest.mouseMove(vp, left)
+    QTest.mouseRelease(vp, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, left)
+    wait(lambda: True, "")
+    check(x.window_at is not None and x.window_at < 0.05 and "set by you" in w.place_label.text()
+          and w.place.value() < 5, f"dragging it to the left edge puts it there: {w.place_label.text()}")
+    shot("5-tall-shot")
+    w.place_auto.click()
+    check(x.window_at is None and abs(w.player.video.window_[1] - places[0]) < 1e-6, "Reelcut's choice puts it back")
+    w.title_edit.setText("Window test")
+    w.preview_timer.stop()
+    n = w.preview_n
+    w.make_preview(autoplay=True)
+    wait(lambda: w.preview_n > n and not w.is_busy("preview") and w.player.mode == "preview"
+         and w.player.media.duration() > 0, "the tall Preview with a title")
+    titled = frame_at(w.preview_dir / f"preview-{w.preview_n}.mp4", 2.5, (304, 540))
+    away = abs(titled[:200] - first[:200]).mean()         # above the title: the same picture
+    text = (titled[240:330] - first[240:330]).max()        # where the title is: white letters
+    check(away < 3 and text > 80, f"the title is on it (letters up to {text:.0f} brighter), the rest unchanged")
+    wait(lambda: w.player.media.position() > 1500, "the tall Preview plays", timeout=30)
+    shown = w.player.video.picture()
+    check(abs(shown.width() / shown.height() - 304 / 540) < 0.02, "and plays here, tall")
+    shot("5-tall-preview")
+    w.title_edit.setText("")
+    w.shape_box.setCurrentIndex(w.shape_box.findData("wide"))
+    wait(lambda: not w.is_busy("preview"), "")
+
     # Style change: picks again without the AI looking at everything again
     def restyled(what):
         wait(lambda: not w._repick_timer.isActive() and not w.is_busy("repick"), what)
@@ -452,19 +538,23 @@ def main() -> int:
           and "credit" in w.music_label.text(), f"downloaded {w.song.path.name}; its credit is kept and mentioned")
     shot("8-music-chosen")
 
-    # A short real video: 0:20, 1080p HDR
+    # A short real video: 0:20, tall 1080p HDR, with a title, one shot's window moved by hand
     w.target_box.setTime(QTime(0, 0, 20))
+    w.shape_box.setCurrentIndex(w.shape_box.findData("tall"))
     w.size_box.setCurrentIndex(1)
+    w.title_edit.setText("Reelcut")
+    w.end_edit.setText("The end")
     wait(lambda: True, "")
     e = w.edit
     w._toggle_shot(next(x for x in e.shots if not x.enabled and x.kind == "pick"))    # one ticked in by hand
     w._select(e.active()[1])
     w.bright.setValue(-3)                                                            # one darkened by hand
+    w.place.setValue(80)                                                             # its window moved
     w._select(None)
 
     def state(ed):
-        return [(x.clip.key, x.kind, round(x.start, 3), round(x.end, 3), x.enabled, x.locked, x.exposure)
-                for x in ed.shots]
+        return [(x.clip.key, x.kind, round(x.start, 3), round(x.end, 3), x.enabled, x.locked, x.exposure,
+                 x.window_at) for x in ed.shots]
     before, before_style = state(e), w.style
     t = time.time()
     w.make_video()
@@ -476,7 +566,8 @@ def main() -> int:
                             "-of", "compact=p=0", str(render_out)], capture_output=True, text=True,
                            creationflags=media.NO_WINDOW).stdout.strip()
     print("     ", probe)
-    check("width=1920" in probe and "arib-std-b67" in probe and "Main 10" in probe, "1080p HDR (HLG, 10-bit)")
+    check("width=1080" in probe and "height=1920" in probe and "arib-std-b67" in probe and "Main 10" in probe,
+          "tall 1080 × 1920 HDR (HLG, 10-bit)")
     length = float(probe.split("duration=")[1].split("|")[0])
     check(abs(length - e.total()) < 0.1, f"{length:.2f} s long, with cuts and dissolves mixed")
     credit_file = render_out.with_name(f"{render_out.stem} - music credit.txt")
@@ -493,11 +584,17 @@ def main() -> int:
           f"its edit is saved next to it ({saved.stat().st_size / 1000:.0f} kB), "
           f"{sum('zoom' in v for v in kept['video_shots'])} shots steadied, "
           f"{sum('held' in v for v in kept['video_shots'])} with the exposure held")
+    check(kept["size"] == [1080, 1920] and kept["titles"]["title"] == "Reelcut"
+          and kept["video_shots"][1].get("at") == 0.8,
+          "the shape, the text and the window moved by hand are saved too")
     w.preset_box.setCurrentIndex(w.preset_box.findData("calm"))          # change things, to see them come back
     w.size_box.setCurrentIndex(0)
     w.target_box.setTime(QTime(0, 1, 0))
     w.steady_box.setChecked(False)
     w.hold_box.setChecked(False)
+    w.shape_box.setCurrentIndex(w.shape_box.findData("wide"))
+    w.title_edit.setText("")
+    w.end_edit.setText("")
     wait(lambda: not w.is_busy("repick"), "re-picking")
     t = time.time()
     w.open_edit(render_out)
@@ -507,7 +604,9 @@ def main() -> int:
              "size": w.size_box.currentIndex() == 1, "target": w._target_seconds() == 20,
              "label": "Reopened" in w.folder_label.text(), "steady": w.steady_box.isChecked() and r.steady,
              "hold": w.hold_box.isChecked() and r.hold_exposure,
-             "beat": w.beat_box.isChecked() and r.on_beat and r.beat is not None}
+             "beat": w.beat_box.isChecked() and r.on_beat and r.beat is not None,
+             "shape": w._video_shape() == "tall" and w._video_size() == (1080, 1920),
+             "text": w.title_edit.text() == "Reelcut" and w.end_edit.text() == "The end"}
     if not all(parts.values()):
         print("     differs:", [k for k, v in parts.items() if not v], f"length {r.total():.2f}")
         if not parts["shots"]:
@@ -516,8 +615,9 @@ def main() -> int:
                     print("       now", a, "\n       was", b)
     check(state(r) == before and w.style == before_style and abs(r.total() - 20) < 0.01
           and w.size_box.currentIndex() == 1 and w._target_seconds() == 20 and "Reopened" in w.folder_label.text()
-          and parts["steady"] and parts["hold"] and parts["beat"],
-          f"reopened in {time.time() - t:.1f} s: the same {len(r.active())} shots, trims, ticks, brightness and settings")
+          and parts["steady"] and parts["hold"] and parts["beat"] and parts["shape"] and parts["text"],
+          f"reopened in {time.time() - t:.1f} s: the same {len(r.active())} shots, trims, ticks, brightness, "
+          f"windows, text and settings")
     shot("7-reopened")
 
     # A short video with the music that needs no credit: a note of where it came from, no credit
@@ -525,6 +625,9 @@ def main() -> int:
     wait(lambda: w.song is not None and w.song.path == free_song and not w.is_busy("music"), "the free song")
     w.target_box.setTime(QTime(0, 0, 8))
     w.len_target.setChecked(True)
+    w.shape_box.setCurrentIndex(w.shape_box.findData("wide"))
+    for box in (w.title_edit, w.subtitle_edit, w.end_edit):
+        box.setText("")
     free_out = args.out / "window-test-free-music.mp4"
     render.output_path = lambda folder, name="Reelcut": free_out
     w.make_video()

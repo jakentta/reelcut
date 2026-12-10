@@ -66,6 +66,8 @@ class EditShot:
     auto_light: tuple[float, float] = (0.0, 0.0)   # Reelcut's exposure correction: (stops, black)
     exposure: float | None = None   # brightness set by hand, in stops; None = Reelcut decides
     note: str = ""                  # shown on the shot instead of Reelcut's own note (e.g. reopened edits)
+    window_at: float | None = None  # for a tall or square video: where its window sits, set by hand
+                                    # (0 = left or top, 1 = right or bottom); None = Reelcut decides
 
     def __post_init__(self):
         if self.start < 0:

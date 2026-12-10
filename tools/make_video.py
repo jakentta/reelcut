@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import camera, light, media, paths, pipeline, render, sheet, sound, steady  # noqa: E402
+from reelcut import camera, light, media, paths, pipeline, render, shape, sheet, sound, standout, steady, titles  # noqa: E402
 
 
 def main() -> int:
@@ -25,6 +25,12 @@ def main() -> int:
     ap.add_argument("--music", type=Path, help="music file (mp3, wav, m4a, flac)")
     ap.add_argument("--transition", type=float, default=1.0, help="dissolve length in seconds (0 = hard cuts)")
     ap.add_argument("--resolution", choices=["4k", "1080p"], default="4k")
+    ap.add_argument("--shape", choices=list(shape.SHAPES), default="wide",
+                    help="wide (16:9), tall (9:16, for phones) or square (1:1); a tall or square window is "
+                         "placed on what stands out in each shot")
+    ap.add_argument("--title", default="", help="title text at the start")
+    ap.add_argument("--subtitle", default="", help="a smaller line under the title")
+    ap.add_argument("--end-text", default="", help="text at the end")
     ap.add_argument("--codec", choices=["hevc", "h264"], default="hevc")
     ap.add_argument("--colour", choices=["auto", "hdr", "normal"], default="auto",
                     help="auto = HDR (HLG) when every shot is HLG footage, otherwise normal colour")
@@ -82,15 +88,23 @@ def main() -> int:
             s.steady = st if st is not None and st.steadied else None
         done = [f"{i} ({(s.steady.zoom - 1) * 100:.0f} %)" for i, s in enumerate(shots, 1) if s.steady]
         print("Steadied (enlarged): shots " + ", ".join(done) if done else "No shot shakes.")
-    w, h = (3840, 2160) if args.resolution == "4k" else (1920, 1080)
+    w, h = shape.size(args.shape, args.resolution == "4k")
+    for s in shots:
+        axis = shape.cuts(s.clip.width, s.clip.height, w, h)
+        if axis:
+            cw, ch, _, _ = shape.window(s.clip.width, s.clip.height, w, h)
+            s.at = standout.place(standout.measure(s.clip), s.start, s.end,
+                                  cw / s.clip.width if axis == "x" else ch / s.clip.height, axis)
+    if args.shape != "wide":
+        print("Window of each shot (0 = left, 1 = right): " + ", ".join(f"{s.at:.2f}" for s in shots))
     hdr = args.colour == "hdr" or (args.colour == "auto" and render.can_be_hdr(shots))
     opts = render.RenderOptions(width=w, height=h, transition=args.transition, music=args.music, codec=args.codec,
-                                hdr=hdr)
+                                hdr=hdr, titles=titles.Titles(args.title, args.subtitle, args.end_text))
     out = args.out or render.output_path(args.folder)
     length = render.video_length(shots, opts)
 
     colour = "HDR (HLG, 10-bit H.265)" if hdr else "normal colour"
-    print(f"\n\nMaking a {args.resolution} {colour} video of {len(shots)} shots, {sheet.mmss(length)} long:")
+    print(f"\n\nMaking a {args.shape} {w} x {h} {colour} video of {len(shots)} shots, {sheet.mmss(length)} long:")
     for i, s in enumerate(shots, 1):
         print(f"  {i:2}. {s.clip.name}  {sheet.mmss(s.start)} - {sheet.mmss(s.end)}")
     t0 = time.time()
