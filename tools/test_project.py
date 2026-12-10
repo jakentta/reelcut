@@ -11,8 +11,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
-from reelcut import edit, project, render  # noqa: E402
-from test_edit import DISSOLVES, clip, make, shot  # noqa: E402
+from reelcut import edit, project, render, styles  # noqa: E402
+from test_edit import DISSOLVES, clip, made_up_beats, make, shot  # noqa: E402
 
 
 def state(e: edit.Edit) -> list:
@@ -70,6 +70,30 @@ def test_steadying_off_is_kept_and_older_edits_had_none():
         del data["steady"]                       # saved before steadying existed
         f.write_text(json.dumps(data), encoding="utf-8")
         assert project.load(f).steady is False   # those videos weren't steadied, so reopen them so
+
+
+def test_cuts_on_the_beat_are_kept_and_older_edits_had_none():
+    e = make(6, styles.PRESETS["balanced"])
+    e.beats = made_up_beats()
+    edit.fit(e)
+    clips = list({s.clip.key: s.clip for s in e.shots}.values())
+    with tempfile.TemporaryDirectory() as d:
+        video = Path(d) / "Reelcut 2026-12-10 10-00.mp4"
+        shots = [render.Shot(s.clip, s.start, s.end) for s in e.active()]
+        data = project.snapshot(e, clips, "", Path("song.mp3"), (1920, 1080), "hevc", "normal", video, shots,
+                                beat_offset=40, bar_shift=5)
+        f = project.save(data, project.edit_file(video))
+        saved = project.load(f)
+        assert (saved.on_beat, saved.beat_offset, saved.bar_shift) == (True, 40, 1)
+        assert saved.style.cut_on == "beat"
+        again, kept = project.restore(e, clips, saved, found_all(saved))
+        assert again.on_beat and kept == 0
+        for key in ("on_beat", "beat_offset", "bar_shift", "tempo"):
+            del data[key]                        # saved before cutting on the beat existed
+        del data["style"]["cut_on"]
+        project.save(data, f)
+        old = project.load(f)
+        assert (old.on_beat, old.beat_offset, old.bar_shift) == (False, 0, 0) and old.style.cut_on == "beat"
 
 
 def test_changed_moments_are_kept_as_in_the_video():

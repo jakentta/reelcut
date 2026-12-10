@@ -49,6 +49,10 @@ def main() -> int:
     w = rapp.MainWindow()
     w.resize(1600, 1000)
     w.show()
+    # Start from the usual choices, whatever an earlier run that stopped half-way left remembered.
+    w.beat_box.setChecked(True)
+    w.steady_box.setChecked(True)
+    w.order_box.setCurrentIndex(w.order_box.findData("time"))
 
     def wait(cond, what, timeout=900):
         t = time.time()
@@ -157,6 +161,36 @@ def main() -> int:
     wait(lambda: True, "")
     song = w.song.duration
     check(abs(e.total() - song) < 0.06, f"match the song ({song:.2f} s) -> {e.total():.2f} s")
+
+    # Cutting on the beat
+    def cut_times(e):
+        return [st + x.length for st, x in zip(e.starts(), e.active())][:-1]
+
+    def on_grid(e, beats):
+        grid = beats.grid(e.style.cut_on, song + 30)
+        return all(min(abs(grid - t)) < 1e-6 for t in cut_times(e))
+    b = w.song.beats
+    check(b is not None and e.beat is not None and w.beat_box.isChecked() and "beats a minute" in w.beat_info.text()
+          and w.timeline.beats is not None and on_grid(e, b),
+          f"the song's beat found ({w.beat_info.text()}); all {len(cut_times(e))} cuts land on it")
+    check(all(abs(j.duration - round(j.duration / b.beat) * b.beat) < 0.001 for j in e.joins()),
+          f"transitions last whole beats ({sorted({round(j.duration, 3) for j in e.joins()})} s, a beat is {b.beat:.3f} s)")
+    w.beat_offset_box.setValue(40)
+    check(on_grid(e, b.moved(0.04)) and abs(e.total() - song) < 0.06, "moving the beats 40 ms later moves the cuts with them")
+    w.beat_offset_box.setValue(0)
+    w.order_box.setCurrentIndex(w.order_box.findData("music"))
+    act = e.active()
+    k = act.index(max(act, key=lambda x: x.score))
+    if b.drop is not None:
+        check(k > 0 and abs(cut_times(e)[k - 1] - b.drop) < 1e-6 and "big moment" in w.beat_info.text(),
+              f"the best shot (shot {k + 1}) comes in on the song's big moment at {b.drop:.1f} s")
+    shot("2-on-the-beat")
+    w.order_box.setCurrentIndex(w.order_box.findData("time"))
+    w.beat_box.setChecked(False)
+    check(e.beat is None and not w.nudge.isVisible() and w.timeline.beats is None
+          and all(j.duration in (0.0, e.style.overlap()) for j in e.joins()) and abs(e.total() - song) < 0.06,
+          "unticking 'Cut on the beat' puts the cuts back where they were")
+    w.beat_box.setChecked(True)
     check(w.colour_box.isEnabled() and w._hdr(), "all shots HLG -> HDR offered and chosen")
     shot("2-review-song")
     options = next(a for a in w.findChildren(QScrollArea) if a.widget().findChild(type(w.preset_box)))
@@ -271,16 +305,21 @@ def main() -> int:
     t = time.time()
     w.preset_box.setCurrentIndex(w.preset_box.findData("upbeat"))
     e = restyled("upbeat")
-    check(all(sh.length <= 4.0 + 1e-6 for sh in e.active()) and abs(e.total() - song) < 0.06,
-          f"upbeat style: {len(e.active())} shots of 2-4 s, {e.total():.2f} s, in {time.time() - t:.0f} s")
+    check(all(2.0 - 1e-6 <= sh.length <= 4.0 + 1e-6 for sh in e.active()) and abs(e.total() - song) < 0.06
+          and on_grid(e, e.beats),
+          f"upbeat style: {len(e.active())} shots of 2-4 s, all cuts on the beat, {e.total():.2f} s, "
+          f"in {time.time() - t:.0f} s")
     joins = [j.xfade for j in e.joins()]
     check(joins.count(None) > len(joins) / 2 and {"wipeleft", "zoomin"} <= set(joins),
           f"upbeat: mostly hard cuts ({joins.count(None)} of {len(joins)}), some wipes and zooms")
     w.preset_box.setCurrentIndex(w.preset_box.findData("calm"))
     e = restyled("calm")
+    calm_join = e.style.overlap(e.beat)
     check(all(6.0 - 1e-6 <= sh.length <= 12.0 + 1e-6 for sh in e.active()) and kinds(e) == {"fade"}
-          and all(j.duration == 2.0 for j in e.joins()) and abs(e.total() - song) < 0.06,
-          f"calm style: {len(e.active())} shots of 6-12 s, 2 s dissolves, {e.total():.2f} s")
+          and all(j.duration == calm_join for j in e.joins()) and abs(calm_join - 2.0) <= e.beat / 2
+          and abs(e.total() - song) < 0.06 and on_grid(e, e.beats),
+          f"calm style: {len(e.active())} shots of 6-12 s, {calm_join:.2f} s dissolves (whole beats), "
+          f"cuts on the bar, {e.total():.2f} s")
     w._show_details(True)
     w.tick_boxes["fadeblack"].setChecked(True)
     e = restyled("tick a transition")
@@ -405,6 +444,7 @@ def main() -> int:
     saved = render_out.with_suffix(".reelcut")
     kept = json.loads(saved.read_text(encoding="utf-8"))
     check(saved.exists() and len(kept["video_shots"]) == len(e.active()) and kept["steady"] is True
+          and kept["on_beat"] is True
           and sum("zoom" in v for v in kept["video_shots"]) == sum(w._video_steady(x) is not None for x in e.active()),
           f"its edit is saved next to it ({saved.stat().st_size / 1000:.0f} kB), "
           f"{sum('zoom' in v for v in kept['video_shots'])} shots steadied")
@@ -419,7 +459,8 @@ def main() -> int:
     r = w.edit
     parts = {"shots": state(r) == before, "style": w.style == before_style, "length": abs(r.total() - 20) < 0.01,
              "size": w.size_box.currentIndex() == 1, "target": w._target_seconds() == 20,
-             "label": "Reopened" in w.folder_label.text(), "steady": w.steady_box.isChecked() and r.steady}
+             "label": "Reopened" in w.folder_label.text(), "steady": w.steady_box.isChecked() and r.steady,
+             "beat": w.beat_box.isChecked() and r.on_beat and r.beat is not None}
     if not all(parts.values()):
         print("     differs:", [k for k, v in parts.items() if not v], f"length {r.total():.2f}")
         if not parts["shots"]:
@@ -428,7 +469,7 @@ def main() -> int:
                     print("       now", a, "\n       was", b)
     check(state(r) == before and w.style == before_style and abs(r.total() - 20) < 0.01
           and w.size_box.currentIndex() == 1 and w._target_seconds() == 20 and "Reopened" in w.folder_label.text()
-          and parts["steady"],
+          and parts["steady"] and parts["beat"],
           f"reopened in {time.time() - t:.1f} s: the same {len(r.active())} shots, trims, ticks, brightness and settings")
     shot("7-reopened")
 

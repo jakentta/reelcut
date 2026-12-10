@@ -375,7 +375,8 @@ class ShotStrip(QListWidget):
 
 # --- the timeline: shots and the song's waveform --------------------------------------------------
 class Timeline(QWidget):
-    """The whole video from start to end: where each shot sits, with the song's waveform under it."""
+    """The whole video from start to end: where each shot sits, with the song's waveform under it,
+    its beats (taller marks where a bar starts) and its big moment."""
     seek = Signal(float)
     picked = Signal(object)
 
@@ -385,13 +386,15 @@ class Timeline(QWidget):
         self.total = 0.0
         self.song: music.Song | None = None
         self.song_end = "fade"
+        self.beats = None                # the song's beats (beats.Beats), when the cuts are on them
         self.playhead: float | None = None
         self.selected = None
         self.setMinimumHeight(86)
         self.setMouseTracking(True)
 
-    def set_edit(self, spans, total, song, song_end):
+    def set_edit(self, spans, total, song, song_end, beats=None):
         self.spans, self.total, self.song, self.song_end = spans, total, song, song_end
+        self.beats = beats
         self.update()
 
     def set_playhead(self, t):
@@ -464,6 +467,7 @@ class Timeline(QWidget):
                     v *= max(0.0, (self.total - self._t(x)) / 3)
                 p.setPen(QPen(QColor("#7fb77e") if in_video else QColor("#4a4d52"), 1.4))
                 p.drawLine(QPointF(x, mid - v * half), QPointF(x, mid + v * half))
+            self._draw_beats(p, wave)
             if dur < self.total:
                 k = 1
                 while dur * k < self.total:
@@ -482,6 +486,35 @@ class Timeline(QWidget):
             x = self._x(self.playhead)
             p.setPen(QPen(ACCENT, 2))
             p.drawLine(QPointF(x, 12), QPointF(x, H))
+
+    def _draw_beats(self, p: QPainter, wave: QRectF):
+        b = self.beats
+        if b is None or not len(b.times):
+            return
+        end = max(self.total, 0.0)
+        per_px = self.axis() / max(1, self.width() - 20)
+        top, bottom = wave.y(), wave.bottom()
+        if b.beat / per_px >= 4:                     # beats only when they are 4 pixels apart
+            p.setPen(QPen(QColor(255, 255, 255, 34), 1))
+            for t0 in b.grid("beat", end):
+                x = self._x(t0)
+                p.drawLine(QPointF(x, bottom - 6), QPointF(x, bottom))
+        if b.beat * 4 / per_px >= 3:
+            p.setPen(QPen(QColor(255, 255, 255, 80), 1))
+            for t0 in b.grid("bar", end):
+                x = self._x(t0)
+                p.drawLine(QPointF(x, bottom - 16), QPointF(x, bottom))
+        if b.drop is not None:
+            k = 0
+            while b.drop + k * b.duration < end:
+                x = self._x(b.drop + k * b.duration)
+                p.setPen(QPen(QColor("#f2c14e"), 1.5, Qt.PenStyle.DotLine))
+                p.drawLine(QPointF(x, top), QPointF(x, bottom))
+                p.drawText(QRectF(x + 3, top, 120, 12), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
+                           "big moment")
+                k += 1
+                if b.duration <= 0:
+                    break
 
     def mousePressEvent(self, e):
         t = min(max(0.0, self._t(e.position().x())), self.total)

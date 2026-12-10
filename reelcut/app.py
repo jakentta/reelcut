@@ -13,13 +13,14 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QThread, QTime, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QMainWindow, QMessageBox, QPlainTextEdit,
-                               QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSplitter,
+                               QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSpinBox, QSplitter,
                                QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
 
 from . import ai, library, light, media, music, paths, pipeline, project, proxies, render, sound, steady, styles
@@ -29,8 +30,8 @@ from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, mms
 
 log = logging.getLogger("reelcut")
 
-ORDERS = [("time", "In the order they were filmed"), ("buildup", "Build up to the best shot"),
-          ("custom", "My own order (drag the shots)")]
+ORDERS = [("time", "In the order they were filmed"), ("music", "Best shot on the song's big moment"),
+          ("buildup", "Build up to the best shot"), ("custom", "My own order (drag the shots)")]
 STAGES = {
     "stills": (0.00, 0.06, "Pulling stills from the clips"),
     "checks": (0.06, 0.10, "Checking sharpness and camera movement"),
@@ -347,7 +348,7 @@ class MainWindow(QMainWindow):
             song = None
             if saved.music and Path(saved.music).is_file():
                 try:
-                    song = music.load(Path(saved.music))
+                    song = music.load(Path(saved.music), with_beats=True)
                 except Exception as ex:
                     log.warning("music %s: %s", saved.music, ex)
             return clips, notes, song
@@ -413,6 +414,10 @@ class MainWindow(QMainWindow):
         self.steady_box.blockSignals(True)          # as in the saved video, without changing the default
         self.steady_box.setChecked(saved.steady)
         self.steady_box.blockSignals(False)
+        self.beat_box.blockSignals(True)            # (the same for the cuts on the beat)
+        self.beat_box.setChecked(saved.on_beat)
+        self.beat_box.blockSignals(False)
+        self._set_nudge(saved.beat_offset, saved.bar_shift)
         if any(c.audio for c in clips.values()):    # (with drone clips alone it makes no difference)
             self.sound_box.blockSignals(True)
             self.sound_box.setCurrentIndex(max(0, self.sound_box.findData(saved.clip_sound)))
@@ -866,6 +871,16 @@ class MainWindow(QMainWindow):
         row.addWidget(self.dissolve, 1)
         row.addWidget(self.dissolve_label)
         grid.addLayout(row, r + 1, 0, 1, 3)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("With music, cut:"))
+        self.cut_on_box = QComboBox()
+        for key, name in styles.CUT_ON.items():
+            self.cut_on_box.addItem(name, key)
+        self.cut_on_box.setToolTip("Where in the music the cuts may go. When the bars are too far apart "
+                                   "for the shot lengths, closer beats are used.")
+        self.cut_on_box.currentIndexChanged.connect(lambda _: self._cut_on_changed())
+        row.addWidget(self.cut_on_box, 1)
+        grid.addLayout(row, r + 2, 0, 1, 3)
         lay.addWidget(self.details)
         row = QHBoxLayout()
         row.addWidget(QLabel("Order:"))
@@ -931,6 +946,37 @@ class MainWindow(QMainWindow):
         self.music_label = QLabel("No music")
         self.music_label.setWordWrap(True)
         lay.addWidget(self.music_label)
+        row = QHBoxLayout()
+        self.beat_box = QCheckBox("Cut on the beat")
+        self.beat_box.setToolTip("Every cut lands on a beat of the music (or the first beat of a bar, as the "
+                                 "style says), and each transition lasts whole beats")
+        self.beat_box.setChecked(self.settings.value("on_beat", True, type=bool))
+        self.beat_box.toggled.connect(self._on_beat_changed)
+        row.addWidget(self.beat_box)
+        self.beat_info = QLabel("")
+        self.beat_info.setStyleSheet("color:#9aa0a8;")
+        row.addWidget(self.beat_info, 1)
+        lay.addLayout(row)
+        self.nudge = QWidget()
+        row = QHBoxLayout(self.nudge)
+        row.setContentsMargins(22, 0, 0, 0)
+        row.addWidget(QLabel("Beats a little off? Move them:"))
+        self.beat_offset_box = QSpinBox()
+        self.beat_offset_box.setRange(-400, 400)
+        self.beat_offset_box.setSingleStep(10)
+        self.beat_offset_box.setSuffix(" ms")
+        self.beat_offset_box.setKeyboardTracking(False)
+        self.beat_offset_box.setToolTip("Later (more) or earlier (less), in thousandths of a second")
+        self.beat_offset_box.valueChanged.connect(lambda _: self.refit())
+        row.addWidget(self.beat_offset_box)
+        self.bar_btn = QPushButton("Bars start a beat later")
+        self.bar_btn.setToolTip("For when the cuts that should fall on the first beat of a bar fall on "
+                                "another beat: each press moves the bars on by one beat")
+        self.bar_btn.clicked.connect(self._shift_bars)
+        row.addWidget(self.bar_btn)
+        row.addStretch(1)
+        lay.addWidget(self.nudge)
+        self.bar_shift = 0
         self.end_label = QLabel("When the song is longer than the video:")
         lay.addWidget(self.end_label)
         self.end_group = QButtonGroup(self)
@@ -1085,7 +1131,8 @@ class MainWindow(QMainWindow):
     def _show_style(self):
         """Shows the current style in the controls (without them reacting to it)."""
         st = self.style
-        controls = [self.preset_box, self.shortest_box, self.longest_box, self.dissolve, *self.tick_boxes.values()]
+        controls = [self.preset_box, self.shortest_box, self.longest_box, self.dissolve, self.cut_on_box,
+                    *self.tick_boxes.values()]
         for w in controls:
             w.blockSignals(True)
         self.preset_box.setCurrentIndex(self.preset_box.findData(styles.preset_of(st)))
@@ -1094,6 +1141,7 @@ class MainWindow(QMainWindow):
         for key, box in self.tick_boxes.items():
             box.setChecked(key in st.kinds())
         self.dissolve.setValue(int(round(st.duration * 10)))
+        self.cut_on_box.setCurrentIndex(max(0, self.cut_on_box.findData(st.cut_on)))
         for w in controls:
             w.blockSignals(False)
         T = st.overlap()
@@ -1132,18 +1180,21 @@ class MainWindow(QMainWindow):
                 lo = max(styles.SHORTEST, hi - 0.5)
                 hi = lo + 0.5
         st = self.style
-        self._set_style(styles.Style(lo, hi, st.transitions, st.duration))
+        self._set_style(replace(st, shortest=lo, longest=hi))
 
     def _ticks_changed(self):
         ticked = [k for k, b in self.tick_boxes.items() if b.isChecked()]
         st = styles.with_ticks(self.style, ticked)
         if st.overlap() > 0 and self.style.overlap() == 0 and st.duration < 0.5:
-            st = styles.Style(st.shortest, st.longest, st.transitions, 0.5)   # from hard cuts: a sensible length
+            st = replace(st, duration=0.5)   # from hard cuts: a sensible length
         self._set_style(st)
+
+    def _cut_on_changed(self):
+        self._set_style(replace(self.style, cut_on=self.cut_on_box.currentData()))
 
     def _duration_changed(self):
         st = self.style
-        self._set_style(styles.Style(st.shortest, st.longest, st.transitions, self.dissolve.value() / 10))
+        self._set_style(replace(st, duration=self.dissolve.value() / 10))
 
     def _save_custom(self, st: styles.Style):
         self.settings.setValue("custom_style", json.dumps(st.to_dict()))
@@ -1201,6 +1252,8 @@ class MainWindow(QMainWindow):
         e.hdr_only = self._picks_hdr() and self.settings.value("colour", "hdr") == "hdr"
         e.even_light = self.even_box.isChecked()
         e.steady = self.steady_box.isChecked()
+        e.on_beat = self.beat_box.isChecked()
+        e.beats = self._song_beats()
 
     def _relight(self):
         """New light measurements: only the brightness corrections change, not the shots."""
@@ -1242,7 +1295,7 @@ class MainWindow(QMainWindow):
         spans = [(st, st + s.length, i + 1, s) for i, (st, s) in enumerate(zip(starts, active))]
         total = e.total()
         self.timeline.selected = self.selected
-        self.timeline.set_edit(spans, total, self.song, e.music_end)
+        self.timeline.set_edit(spans, total, self.song, e.music_end, e.beats if e.beat else None)
 
         # The length line
         n_extra = sum(1 for s in active if s.kind == "extra")
@@ -1279,6 +1332,7 @@ class MainWindow(QMainWindow):
             note = ""
         self.music_note.setText(note)
         self._sound_state()
+        self._beat_state()
         self._light_note()
         self._steady_note()
         self._colour_state()
@@ -1314,7 +1368,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("order", key)
         if self.edit:
             self.edit.order = key
-            if key == "time":
+            if key in ("time", "music"):
                 edits.apply_order(self.edit)
             self.refit()
 
@@ -1653,7 +1707,7 @@ class MainWindow(QMainWindow):
             self._set_song(song)
             if switch_to_song and not self.len_target.isChecked():
                 self.len_song.setChecked(True)
-        self.run_job("music", lambda job: music.load(path), done=done,
+        self.run_job("music", lambda job: music.load(path, with_beats=True), done=done,
                      failed=lambda msg: (self.music_label.setText("No music"), msg and self.problem(msg)))
 
     def _find_music(self):
@@ -1735,6 +1789,8 @@ class MainWindow(QMainWindow):
         self.run_job("music", work, progress, done, failed)
 
     def _set_song(self, song):
+        if (song.path if song else None) != (self.song.path if self.song else None):
+            self._set_nudge(0, 0)                   # a nudge belongs to the song it was made for
         self.song = song
         self.settings.setValue("music", str(song.path) if song else "")
         if song:
@@ -1750,6 +1806,44 @@ class MainWindow(QMainWindow):
             if self.len_song.isChecked():
                 self.len_picks.setChecked(True)
         self.refit()
+
+    def _set_nudge(self, offset_ms: int, bar_shift: int):
+        self.beat_offset_box.blockSignals(True)
+        self.beat_offset_box.setValue(int(offset_ms))
+        self.beat_offset_box.blockSignals(False)
+        self.bar_shift = int(bar_shift) % 4
+
+    def _shift_bars(self):
+        self.bar_shift = (self.bar_shift + 1) % 4
+        self.refit()
+
+    def _on_beat_changed(self, on):
+        self.settings.setValue("on_beat", on)
+        self.refit()
+
+    def _song_beats(self):
+        """The song's beats, moved as the user nudged them; None without music or beats."""
+        b = self.song.beats if self.song is not None else None
+        if b is None or len(b.times) < 8:
+            return None
+        return b.moved(self.beat_offset_box.value() / 1000.0, self.bar_shift)
+
+    def _beat_state(self):
+        e = self.edit
+        b = self._song_beats()
+        on = self.beat_box.isChecked()
+        self.beat_box.setEnabled(b is not None)
+        self.nudge.setVisible(b is not None and on)
+        if self.song is None:
+            text = ""
+        elif b is None:
+            text = "No steady beat found in this song."
+        else:
+            text = f"{b.tempo:.0f} beats a minute"
+            if on and e is not None and e.order == "music":
+                text += (f"; big moment at {mmss(b.drop)}" if b.drop is not None else
+                         "; no big moment found in it, so the shots stay in the order they were filmed")
+        self.beat_info.setText(text)
 
     def _sound_mode(self) -> str:
         return self.sound_box.currentData()
@@ -1900,7 +1994,8 @@ class MainWindow(QMainWindow):
         saved = project.snapshot(e, self.analysis.clips, self.analysis.settings.interests,
                                  self.song.path if self.song else None, (w, h), self.codec_box.currentData(),
                                  self.settings.value("colour", "hdr"), out, shots,
-                                 clip_sound=self._sound_mode(), music_credit=credit)
+                                 clip_sound=self._sound_mode(), music_credit=credit,
+                                 beat_offset=self.beat_offset_box.value(), bar_shift=self.bar_shift)
         self._busy(f"Making the {name} video from the original clips…")
         t0 = time.time()
 

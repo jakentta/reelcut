@@ -43,6 +43,11 @@ Drones record no sound, so with drone clips you hear only the music. Clips from 
 action camera have their own sound: Reelcut keeps what people say (or all of it, under the music)
 and lowers the music smoothly while someone speaks.
 
+With music, every cut lands on a beat (or on the first beat of a bar, in the Calm style), and
+each dissolve lasts whole beats and finishes on its beat. Shots are a little longer where the
+music is quiet and shorter where it is loud, and "Best shot on the song's big moment" brings the
+best shot in exactly where the chorus or the drop begins.
+
 Wind can make a drone shot shake. Reelcut finds the shots that shake and steadies just those
 (you can turn it off); each one is labelled "Steadied" in the window, and shots that don't shake
 are left exactly as filmed.
@@ -157,17 +162,18 @@ whole edit is ready in seconds and every change updates it by itself.
 
 The Style at the top of the options sets how the video feels:
 
-| Style    | Shots    | Between the shots                        |
-|----------|----------|------------------------------------------|
-| Calm     | 6–12 s   | slow dissolves (2 s)                      |
-| Balanced | 4–8 s    | short dissolves (0.8 s) and hard cuts    |
-| Upbeat   | 2–4 s    | mostly hard cuts, some quick wipes and zooms |
-| Quick    | 1–2.5 s  | hard cuts                                |
+| Style    | Shots    | Between the shots                            | With music, cuts on    |
+|----------|----------|----------------------------------------------|------------------------|
+| Calm     | 6–12 s   | slow dissolves (2 s)                          | the first beat of a bar |
+| Balanced | 4–8 s    | short dissolves (0.8 s) and hard cuts        | any beat               |
+| Upbeat   | 2–4 s    | mostly hard cuts, some quick wipes and zooms | any beat               |
+| Quick    | 1–2.5 s  | hard cuts                                    | any beat               |
 
 "More choices" shows the details: the shortest and longest shot, which transitions to use (hard
 cut, dissolve, fade through black or white, blur dissolve, wipe, soft wipe, push, slide over,
-zoom, circle, pixelate; tick one to use it throughout or several to take turns) and how long they
-last. Changing any of them makes the style "Custom". New shot lengths pick the moments again in
+zoom, circle, pixelate; tick one to use it throughout or several to take turns), how long they
+last, and where in the music the cuts may go (any beat, the first beat of a bar, every 2 bars or
+every 4 bars). Changing any of them makes the style "Custom". New shot lengths pick the moments again in
 about a second, without the AI.
 
 **Evening out the brightness.** A drone's auto exposure leaves some moments darker or brighter
@@ -198,6 +204,27 @@ shake", under Video); the note under it names the shots it steadies, and so does
 each. With it off, the same shots are labelled "Shakes". No AI is needed for this: it is the
 standard way of stabilising video. It takes out the small, quick shake well (in a test, 10 pixels
 of made-up shake came down to about 1); a gust that throws the camera about can still show.
+
+**Cutting on the beat.** When a song is chosen, Reelcut listens to it once (about a second,
+remembered afterwards; NumPy only, no AI): it finds where notes and drums hit, the tempo at which
+those hits repeat, every beat (allowed to drift a little where the musician speeds up or slows
+down), the first beat of each bar (where the chords change and the bass hits hardest), how loud
+the music is at each beat, and its big moment (the bar where it gets much louder and stays loud).
+On 18 songs with a known tempo it found 13 exactly, one at double speed, and was off on a slow
+ballad and three swing songs; on made-up drum tracks it finds the beats within 17 ms and every bar.
+Then every cut is moved onto the music: all of them at once, so the video keeps its exact length
+and no shot runs out of footage, while each shot stays as near its length as the beats allow,
+within the style's shortest and longest (the shots are chosen for the lengths the beats allow
+there; only when the footage runs short does a shot go a little over). Dissolves last whole beats
+and finish on their beat.
+Shots are up to 20 % longer where the music is quiet and 20 % shorter where it is loud, and with
+"Match the song" the last shot is a long one. When the bars are too far apart for the style's
+shot lengths, closer beats are used. Shots you trimmed by hand keep their exact start and end.
+The beats are drawn under the shots (taller marks where a bar starts) with the big moment marked.
+If the beats sound a little early or late, "Move them" shifts them by a few thousandths of a
+second, and "Bars start a beat later" fixes bars that were found a beat off. "Cut on the beat"
+turns it all off. Every cut falls on the video frame nearest its time (before this, with many
+hard cuts, the cuts drifted later by about a frame a shot).
 
 **Reopening a video.** Next to "Reelcut 2026-12-10 14-05.mp4" Reelcut saves
 "Reelcut 2026-12-10 14-05.reelcut", a small text file with the clips, every setting, and each
@@ -250,7 +277,7 @@ clips' own sound), plus the same options as
 
 Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
-`tools\test_library.py`, `tools\test_steady.py`.
+`tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`.
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell

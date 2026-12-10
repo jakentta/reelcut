@@ -150,7 +150,7 @@ def _light_filter(s: Shot, opts: RenderOptions) -> list[str]:
             f"scale=out_color_matrix={matrix}:in_range=pc:out_range=tv:threads=0", "format=yuv444p10le"]
 
 
-def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction) -> str:
+def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: int | None = None) -> str:
     W, H = opts.width, opts.height
     c = s.clip
     size = proxies._size(c) if opts.preview else (c.width, c.height)
@@ -180,7 +180,22 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction) -> str:
         # Fill the frame (a clip of another shape is cropped in the middle).
         chain.append(f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}")
     chain += [f"fps={fps.numerator}/{fps.denominator}", "setsar=1", "settb=AVTB", "setpts=PTS-STARTPTS"]
+    if frames:
+        # Exactly the frames this shot covers in the video: left to itself a shot comes out about
+        # a frame long, and over many hard cuts the cuts drifted late (0.2 s after 30 cuts).
+        chain += ["tpad=stop_mode=clone:stop=2", f"trim=end_frame={frames}"]
     return f"[{i}:v]{','.join(chain)}[v{i}]"
+
+
+def _frame_counts(shots: list[Shot], joins: list[Join], fps: Fraction) -> list[int]:
+    """How many frames each shot has, from where it starts and ends in the video, so every cut
+    falls on the frame nearest its time."""
+    out, t = [], 0.0
+    for i, s in enumerate(shots):
+        a, b = t, t + s.length
+        out.append(max(1, round(b * fps) - round(a * fps)))
+        t = b - (joins[i].duration if i < len(joins) else 0.0)
+    return out
 
 
 def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[list[str], float]:
@@ -209,7 +224,8 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
         music_index = len(shots)
         cmd += ["-stream_loop", "-1", "-i", str(Path(opts.music).absolute())]
 
-    parts = [_shot_filter(i, s, opts, fps) for i, s in enumerate(shots)]
+    counts = _frame_counts(shots, joins, fps)
+    parts = [_shot_filter(i, s, opts, fps, counts[i]) for i, s in enumerate(shots)]
     last, acc = "v0", shots[0].length
     for i in range(1, len(shots)):
         label = f"x{i}"

@@ -10,7 +10,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import edit, styles  # noqa: E402
+from reelcut import beats, edit, styles  # noqa: E402
 from reelcut.media import Clip  # noqa: E402
 
 
@@ -28,6 +28,13 @@ def shot(c: Clip, start: float, end: float, score: float, kind: str = "pick", go
     s = edit.EditShot(c, start, end, score, "test", [], [], Path("x.jpg"), kind, times, scores)
     s.auto = kind == "pick"
     return s
+
+
+def made_up_beats(bpm=120.0, seconds=200.0, first=1, drop=64.25) -> beats.Beats:
+    """Beats without a song: even, a bar starting on the second beat, loud after `drop`."""
+    times = np.arange(0.25, seconds, 60 / bpm)
+    energy = np.where(times >= drop, 0.9, 0.3)
+    return beats.Beats(times, first, bpm, energy, drop, seconds)
 
 
 DISSOLVES = styles.Style(4.0, 8.0, (("fade", 1),), 1.0)     # 1-second dissolves throughout

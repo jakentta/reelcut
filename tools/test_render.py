@@ -8,6 +8,8 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from reelcut import render, styles  # noqa: E402
@@ -35,6 +37,24 @@ def test_dissolve_offsets_and_length():
     assert offsets == [5.0, 12.0], offsets
     assert "fade=t=out:st=15.000:d=2.000" in graph(cmd)
     assert cmd[cmd.index("-t", cmd.index("-filter_complex")) + 1] == "17.000"
+
+
+def test_every_cut_falls_on_its_frame():
+    # Hard cuts at times that aren't whole frames: each shot gets exactly the frames it covers, so
+    # the cuts can't drift later shot by shot (they did, by a frame a shot, before).
+    lengths = (1.517, 2.033, 1.25, 3.001, 0.987, 2.5)
+    shots = [render.Shot(clip(), 10 + i, 10 + i + L) for i, L in enumerate(lengths)]
+    fps = Fraction(60000, 1001)
+    cmd, length = render.build_command(shots, Path("out.mp4"), render.RenderOptions(transition=0, fps=fps))
+    counts = [int(x) for x in re.findall(r"trim=end_frame=(\d+)", graph(cmd))]
+    assert len(counts) == len(shots)
+    cuts = [round(t * fps) for t in np.cumsum(lengths)]
+    assert list(np.cumsum(counts)) == cuts, (counts, cuts)
+    # With dissolves, each shot covers its own stretch of the video, overlaps included.
+    cmd, length = render.build_command(shots, Path("out.mp4"), render.RenderOptions(transition=0.5, fps=fps))
+    counts = [int(x) for x in re.findall(r"trim=end_frame=(\d+)", graph(cmd))]
+    starts = np.concatenate([[0], np.cumsum(lengths)[:-1] - 0.5 * np.arange(1, len(lengths))])
+    assert counts == [round((a + L) * fps) - round(a * fps) for a, L in zip(starts, lengths)]
 
 
 def test_inputs_are_cut_from_the_originals():
