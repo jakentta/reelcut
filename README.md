@@ -75,6 +75,21 @@ It can also save a cut list that Adobe Premiere Pro opens as a ready-made timeli
 - The AI model, the stills, the AI's answers and the small preview copies are kept in a
   `.reelcut` folder in your user folder (`%USERPROFILE%\.reelcut`).
 
+## The space it uses
+
+Nothing is ever written next to your clips except the videos you make (in an `Output` folder).
+In Reelcut's own folder it keeps, for each clip it has seen:
+
+- the AI's answers and the measurements (light, shake): small, under half a MB a clip, and always
+  kept, so the AI never has to look at a clip again;
+- the stills the AI looked at and a small preview copy: about 30 MB a minute of footage. They can
+  be made again (the stills in a few seconds, the preview copy in the background), so those of
+  clips not used for two months are cleared by themselves.
+
+"Free up space…" on the first page shows what it all takes, clears the stills and preview copies
+of every clip not on the list, and offers to remove an AI model this PC doesn't use (one that was
+tried and found too big for the graphics card).
+
 ## Source code and licence
 
 Reelcut is open source under the [MIT licence](LICENSE): you may use, change and share it, also
@@ -277,7 +292,7 @@ clips' own sound), plus the same options as
 
 Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
-`tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`.
+`tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`, `tools\test_space.py`.
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell

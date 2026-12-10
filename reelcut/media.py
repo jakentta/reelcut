@@ -73,13 +73,19 @@ class Clip:
     @property
     def key(self) -> str:
         """Identifies this exact file for the caches: path, size and modification time."""
-        raw = f"{str(self.path.resolve()).lower()}|{self.size}|{self.mtime_ns}"
-        return f"{self.path.stem}-{hashlib.sha1(raw.encode()).hexdigest()[:12]}"
+        return cache_key(self.path, self.size, self.mtime_ns)
 
     def describe(self) -> str:
         colour = {"hlg": "HLG", "pq": "HDR (PQ)", "normal": "normal colour"}[self.colour]
         return (f"{self.width}x{self.height}, {self.fps:.2f} fps, {self.codec.upper()} {self.bit_depth}-bit, "
                 f"{colour}, {self.duration:.1f} s")
+
+
+def cache_key(path: Path, size: int, mtime_ns: int) -> str:
+    """The name of a clip's folder in Reelcut's cache: its name and a code from its place, size
+    and date, so a clip that is moved or changed counts as new."""
+    raw = f"{str(path.resolve()).lower()}|{size}|{mtime_ns}"
+    return f"{path.stem}-{hashlib.sha1(raw.encode()).hexdigest()[:12]}"
 
 
 def _bit_depth(pix_fmt: str, bits_raw: str | None) -> int:

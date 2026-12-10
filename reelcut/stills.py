@@ -14,7 +14,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import paths
+from . import paths, space
 from .media import NO_WINDOW, Cancelled, Clip
 
 STILL_WIDTH = 768
@@ -95,6 +95,7 @@ def pull(clip: Clip, progress=None, cancel=None) -> Stills:
     """Stills for one clip, from the cache when this clip was done before."""
     folder = paths.cache_dir() / clip.key / "stills"
     index = folder / "index.json"
+    space.mark_used(clip.key)
     if index.exists():
         data = json.loads(index.read_text())
         if data.get("version") == VERSION:

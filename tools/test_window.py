@@ -25,7 +25,7 @@ from PySide6.QtGui import QDropEvent  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea  # noqa: E402
 
 from reelcut import app as rapp  # noqa: E402
-from reelcut import finder, library, light, media, paths, render, sound  # noqa: E402
+from reelcut import finder, library, light, media, paths, render, sound, space, spacebox  # noqa: E402
 
 
 def main() -> int:
@@ -129,6 +129,22 @@ def main() -> int:
     drop([args.folder])
     wait(lambda: not w._adding, "adding the folder again")
     check(len(w.clips) == len(all_clips), "dropping the folder again adds the rest, no doubles")
+
+    # Free up space: shown, but nothing cleared here (this is the real saved data)
+    spaces = []
+    spacebox.SpaceBox.exec = lambda box: spaces.append(box) or 0
+    wait(lambda: not w.is_busy("tidy"), "tidying at the start")
+    w._show_space()
+    wait(lambda: spaces, "the space window")
+    box = spaces[0]
+    on_list = {c.key for c in w.clips.values()}
+    box.grab().save(str(args.out / "1-space.png"))
+    check(box.usage.big > 0 and box.usage.small > 0 and any(m.used for m in box.usage.models)
+          and box.keep >= on_list and not any(c.key in on_list for c in box._clearable())
+          and "Reelcut uses" in box.total.text(),
+          f"'Free up space': {space.size_text(box.usage.total)} in all, {space.size_text(box.usage.big)} of stills and "
+          f"preview copies, {len(box._clearable())} clips not on the list could be cleared, models: "
+          f"{', '.join(f'{m.name} ({space.size_text(m.size)}, used: {m.used})' for m in box.usage.models)}")
 
     w.preset_box.setCurrentIndex(w.preset_box.findData("balanced"))
     w.even_box.setChecked(True)

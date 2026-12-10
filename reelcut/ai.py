@@ -129,11 +129,11 @@ class OllamaServer:
         self.url = f"http://127.0.0.1:{port}"
         self.proc: subprocess.Popen | None = None
 
-    def _call(self, path: str, body: dict | None = None, timeout: float = 600):
+    def _call(self, path: str, body: dict | None = None, timeout: float = 600, method: str | None = None):
         data = json.dumps(body).encode() if body is not None else None
         req = urllib.request.Request(self.url + path, data=data,
                                      headers={"Content-Type": "application/json"},
-                                     method="POST" if body is not None else "GET")
+                                     method=method or ("POST" if body is not None else "GET"))
         with urllib.request.urlopen(req, timeout=timeout) as r:
             return json.loads(r.read())
 
@@ -196,6 +196,13 @@ class OllamaServer:
                     layers[msg["digest"]] = (msg.get("completed", 0), msg["total"])
                     if progress:
                         progress(sum(c for c, _ in layers.values()), sum(t for _, t in layers.values()))
+
+    def remove(self, model: str) -> None:
+        """Deletes a model from this PC (its files are shared with no other model)."""
+        req = urllib.request.Request(self.url + "/api/delete", json.dumps({"model": model}).encode(),
+                                     {"Content-Type": "application/json"}, method="DELETE")
+        with urllib.request.urlopen(req, timeout=120) as r:
+            r.read()
 
     def unload(self, model: str) -> None:
         try:

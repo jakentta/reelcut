@@ -23,9 +23,9 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSpinBox, QSplitter,
                                QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
 
-from . import ai, library, light, media, music, paths, pipeline, project, proxies, render, sound, steady, styles
+from . import ai, library, light, media, music, paths, pipeline, project, proxies, render, sound, space, steady, styles
 from . import edit as edits
-from . import finder
+from . import finder, spacebox
 from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, mmss, picture_text, short_name
 
 log = logging.getLogger("reelcut")
@@ -221,6 +221,12 @@ class MainWindow(QMainWindow):
         reopen.clicked.connect(self._choose_edit)
         row.addWidget(reopen)
         row.addStretch(1)
+        self.space_btn = QPushButton("Free up space…")
+        self.space_btn.setObjectName("link")
+        self.space_btn.setToolTip("What Reelcut keeps on this PC (stills, preview copies, AI models), "
+                                  "and clearing what can be made again")
+        self.space_btn.clicked.connect(self._show_space)
+        row.addWidget(self.space_btn)
         lay.addLayout(row)
         outer.addWidget(box, 8, Qt.AlignmentFlag.AlignHCenter)
         outer.addStretch(1)
@@ -235,8 +241,48 @@ class MainWindow(QMainWindow):
         saved = [Path(x) for x in (self.settings.value("clips", []) or []) if x]
         if saved:
             QTimer.singleShot(0, lambda: self._add_paths([x for x in saved if x.exists()], quiet=True))
+        QTimer.singleShot(3000, lambda: self._tidy(saved))
         self._show_clips()
         return page
+
+    # ------------------------------------------------------------------ space
+    def _tidy(self, on_list: list[Path]):
+        """Clears, by itself, the stills and preview copies of clips not used for a long while
+        (never those on the list), and leftovers no longer needed (see space.py)."""
+        def done(freed):
+            if freed:
+                log.info("tidied away %s of stills and preview copies", space.size_text(freed))
+        self.run_job("tidy", lambda job: space.free(keep=spacebox.kept_keys(on_list)), done=done,
+                     failed=lambda msg: log.warning("tidying: %s", msg))
+
+    def _show_space(self):
+        if self.is_busy("tidy"):
+            return
+        self.space_btn.setEnabled(False)
+        on_list = [c.path for c in self.clips.values()]
+
+        def work(job):
+            return space.usage(pipeline._remembered_model(pipeline.gpu_name())), spacebox.kept_keys(on_list)
+
+        def done(result):
+            self.space_btn.setEnabled(True)
+            usage, keep = result
+            if self.analysis is not None:            # the clips being edited are kept too
+                keep |= {c.key for c in self.analysis.clips}
+
+            def remove_model(name):
+                server = ai.OllamaServer()
+                server.start()
+                server.remove(name)
+            self.space_box = spacebox.SpaceBox(self, usage, keep, remove_model)
+            self.space_box.exec()
+            self.space_box = None
+
+        def failed(msg):
+            self.space_btn.setEnabled(True)
+            if msg:
+                self.problem(msg)
+        self.run_job("space", work, done=done, failed=failed)
 
     def _choose_clips(self):
         start = self.settings.value("last_dir", "")

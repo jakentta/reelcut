@@ -137,12 +137,13 @@ def output_folder(clips: list[media.Clip]) -> Path:
 
 
 def done_before(clip: media.Clip, interests: str, every: float = 1.0, group: int = 3) -> bool:
-    """True when the AI has already looked at this clip for these interests (it won't again)."""
+    """True when the AI has already looked at this clip for these interests (it won't again). Its
+    stills may have been cleared to free up space (see space.py): they are made again in seconds."""
     model = _remembered_model(gpu_name())
     if not model:
         return False
     sc = ai.Scorer(ai.OllamaServer(), model, interests, every, group)
-    return sc._cache_file(clip).exists() and (paths.cache_dir() / clip.key / "stills" / "index.json").exists()
+    return sc._cache_file(clip).exists()
 
 
 def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = None, say=print, progress=None,
