@@ -105,6 +105,25 @@ def test_music_is_lowered_while_someone_speaks():
     assert not sound.wanted(shots, "off") and not sound.wanted([shots[0], shots[2]], "speech")
 
 
+def test_a_cough_leaves_the_music_alone():
+    voice = clip(tone("voice2.wav", 440, 2.0))
+    music = tone("music.wav", 220, 1.0, 60)
+    shots = [render.Shot(voice, 0, 40)]
+    joins = []
+    # A cough at 5 s, two quick words at 15 s and 16 s, and a sentence from 25 s to 29 s.
+    said = {voice.key: [(5.0, 5.4), (15.0, 15.6), (16.2, 16.9), (25.0, 29.0)]}
+    m = sound.mix(shots, joins, 40.0, "speech", music, fade_in=0, fade_out=0, music_fade_in=0,
+                  music_fade_out=0, speech_of=lambda c: said[c.key])
+    lv = m.music_level
+    assert abs(lv[int(5.2 * R)] - 1) < 1e-6                                   # the cough: no change
+    words = lv[int(16 * R)]
+    assert sound.DUCK + 0.1 < words < 0.95, words                            # a few words: part of the way
+    assert abs(lv[int(27 * R)] - sound.DUCK) < 1e-6                           # a sentence: all the way
+    # Gentle: never more than a quarter of the way down in a tenth of a second.
+    steps = np.abs(np.diff(lv[:: R // 10]))
+    assert steps.max() < 0.25 * (1 - sound.DUCK), steps.max()
+
+
 def test_sound_crossfades_over_a_dissolve():
     a = clip(tone("a.wav", 300, 0.3))
     b = clip(tone("b.wav", 500, 0.3))

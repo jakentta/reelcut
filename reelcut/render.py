@@ -2,6 +2,7 @@
 
 One ffmpeg run does it all, so the footage is compressed only once:
   - each moment is read straight from its original file (decoded on the graphics card),
+  - a shot that shakes is steadied (see steady.py): a slightly smaller window follows the shake,
   - each shot's exposure correction is applied (see light.py), in the footage's own colour,
   - HLG footage is converted to normal colour, everything is brought to the same size and
     frame rate,
@@ -30,7 +31,7 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
-from . import light, paths, proxies
+from . import light, paths, proxies, steady
 from .media import NO_WINDOW, Cancelled, Clip
 from .styles import Join
 
@@ -42,6 +43,7 @@ class Shot:
     end: float
     stops: float = 0.0       # exposure correction (see light.py)
     black: float = 0.0       # black point, in scene light (1.0 = diffuse white)
+    steady: "steady.Steady | None" = None   # how the shot is steadied; None or zoom 1.0 = as filmed
 
     @property
     def length(self) -> float:
@@ -168,6 +170,12 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction) -> str:
                      "zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv:dither=error_diffusion")
     if not opts.hdr:
         chain.append("format=yuv420p")
+    if s.steady is not None and s.steady.steadied:
+        # After the colour conversion: zscale given a cropped frame kept putting out the same picture.
+        rate = float(Fraction(30000, 1001) if opts.preview else Fraction(c.fps).limit_denominator(1001)) or 30.0
+        step, size = steady.crop_filter(s.steady, f"st{i}", size, rate, s.length, luts_dir(),
+                                        finer=2 if opts.preview else 1)
+        chain.append(step)
     if size != (W, H):
         # Fill the frame (a clip of another shape is cropped in the middle).
         chain.append(f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=lanczos,crop={W}:{H}")

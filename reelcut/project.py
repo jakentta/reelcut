@@ -51,6 +51,7 @@ class Saved:
     video_shots: list[dict] = field(default_factory=list)
     clip_sound: str = "off"        # the clips' own sound (see sound.py); videos before it had none
     music_credit: str = ""
+    steady: bool = False           # shots that shake steadied (see steady.py); videos before it weren't
 
 
 def edit_file(video: Path) -> Path:
@@ -104,12 +105,15 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
         "music_end": edit.music_end,
         "size": list(size), "codec": codec, "colour": colour,
         "even_light": edit.even_light,
+        "steady": edit.steady,
         "clip_sound": clip_sound,
         "music_credit": music_credit,
         "shots": [_shot(s, clip_index, shot_index) for s in edit.shots],
         # A record of exactly what is in the video, shot by shot, and how each joins the next.
         "video_shots": [{"clip": clip_index[v.clip.key], "start": round(v.start, 3), "end": round(v.end, 3),
-                         "stops": v.stops, "black": v.black} for v in video_shots],
+                         "stops": v.stops, "black": v.black,
+                         **({"zoom": round(v.steady.zoom, 4)} if v.steady is not None and v.steady.steadied else {})}
+                        for v in video_shots],
         "joins": [[j.xfade or "cut", j.duration] for j in joins],
     }
 
@@ -149,7 +153,7 @@ def load(path: Path) -> Saved:
             even_light=bool(d.get("even_light", True)), shots=list(d["shots"]),
             video=d.get("video", ""), video_shots=list(d.get("video_shots", [])),
             clip_sound=d.get("clip_sound", "off") if d.get("clip_sound") in ("speech", "all", "off") else "off",
-            music_credit=str(d.get("music_credit") or ""))
+            music_credit=str(d.get("music_credit") or ""), steady=bool(d.get("steady", False)))
     except (KeyError, TypeError, ValueError, IndexError) as ex:
         raise NotAnEdit(f"{f.name} is damaged and can't be opened ({ex}).") from None
 
@@ -252,7 +256,8 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
             shots.append(s)
 
     e = edits.Edit(shots, style=saved.style, order=saved.order, length_mode=saved.length_mode,
-                   target=saved.target, music_end=saved.music_end, even_light=saved.even_light)
+                   target=saved.target, music_end=saved.music_end, even_light=saved.even_light,
+                   steady=saved.steady)
     if e.order in ("time", "buildup"):
         edits.apply_order(e)
     return e, kept

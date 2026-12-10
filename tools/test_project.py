@@ -53,8 +53,23 @@ def test_round_trip_puts_everything_back():
     again, kept = project.restore(base, [s.clip for s in base.shots], saved, found_all(saved))
     assert kept == 0
     assert state(again) == before and abs(again.total() - total) < 1e-6
+    assert saved.steady is True and again.steady is True          # shots that shake were steadied
     edit.fit(again)                              # and changing nothing changes nothing
     assert state(again) == before
+
+
+def test_steadying_off_is_kept_and_older_edits_had_none():
+    import json
+    e = make(4)
+    e.steady = False
+    with tempfile.TemporaryDirectory() as d:
+        saved = save_and_load(e, Path(d))
+        assert saved.steady is False
+        f = saved.path
+        data = json.loads(f.read_text(encoding="utf-8"))
+        del data["steady"]                       # saved before steadying existed
+        f.write_text(json.dumps(data), encoding="utf-8")
+        assert project.load(f).steady is False   # those videos weren't steadied, so reopen them so
 
 
 def test_changed_moments_are_kept_as_in_the_video():

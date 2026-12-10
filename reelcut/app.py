@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSplitter,
                                QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
 
-from . import ai, library, light, media, music, paths, pipeline, project, proxies, render, sound, styles
+from . import ai, library, light, media, music, paths, pipeline, project, proxies, render, sound, steady, styles
 from . import edit as edits
 from . import finder
 from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, mmss, picture_text, short_name
@@ -69,6 +69,12 @@ class Job(QThread):
             self.done.emit(result)
 
 
+def _numbers(ns: list[int]) -> str:
+    """3 → "3"; [3, 7, 12] → "3, 7 and 12"."""
+    ns = [str(n) for n in ns]
+    return ns[0] if len(ns) == 1 else ", ".join(ns[:-1]) + " and " + ns[-1]
+
+
 def heading(text: str) -> QLabel:
     lab = QLabel(text.upper())
     lab.setStyleSheet("color:#9aa0a8; font-weight:bold; letter-spacing:1px; margin-top:6px;")
@@ -91,6 +97,9 @@ class MainWindow(QMainWindow):
         self.preview_wanted = False
         self.lights: dict[str, light.Light] = {}     # each clip's measured light, by clip key
         self.light_progress: tuple[int, int] | None = None
+        self.motions: dict[str, steady.Motion] = {}  # how the picture moves in each clip, by clip key
+        self.motion_progress: tuple[int, int] | None = None
+        self._steadies: dict[tuple, steady.Steady] = {}
         self._restore: tuple | None = None            # a saved edit waiting for its clips' analysis
         self.reopened: str = ""                      # the video whose edit is open, if reopened
         self.reopen_note: str = ""
@@ -401,6 +410,9 @@ class MainWindow(QMainWindow):
             self.codec_box.blockSignals(False)
         self.settings.setValue("colour", saved.colour)
         self.even_box.setChecked(saved.even_light)
+        self.steady_box.blockSignals(True)          # as in the saved video, without changing the default
+        self.steady_box.setChecked(saved.steady)
+        self.steady_box.blockSignals(False)
         if any(c.audio for c in clips.values()):    # (with drone clips alone it makes no difference)
             self.sound_box.blockSignals(True)
             self.sound_box.setCurrentIndex(max(0, self.sound_box.findData(saved.clip_sound)))
@@ -576,6 +588,16 @@ class MainWindow(QMainWindow):
         self.run_job("light", work, progress, done, failed=lambda msg: log.warning("light: %s", msg))
 
     def start_proxies(self, clips: list[media.Clip]):
+        """Makes the small preview copies, then follows the picture in them to find shots that
+        shake (steady.py: about a fifth of a second per second of footage, on the processor)."""
+        for c in clips:
+            if c.key not in self.motions:
+                got = steady.cached(c)
+                if got is not None:
+                    self.motions[c.key] = got
+        todo = [c for c in clips if c.key not in self.motions]
+        self.motion_progress = (0, len(todo)) if todo else None
+
         def work(job):
             for i, c in enumerate(clips):
                 if job.cancelled():
@@ -583,9 +605,39 @@ class MainWindow(QMainWindow):
                 job.progress.emit((i, len(clips)))
                 proxies.make(c, cancel=job.cancelled)
             job.progress.emit((len(clips), len(clips)))
-        self.run_job("proxies", work, self._proxy_progress, failed=lambda msg: log.warning("proxies: %s", msg))
+            for i, c in enumerate(todo):
+                if job.cancelled():
+                    raise media.Cancelled
+                try:
+                    got = steady.measure(c, cancel=job.cancelled)
+                except media.Cancelled:
+                    raise
+                except Exception as ex:          # a clip that can't be followed is left as filmed
+                    log.warning("steady: %s: %s", c.name, ex)
+                    got = None
+                job.progress.emit(("motion", i + 1, len(todo), c.key, got))
+
+        def done(_):
+            self.motion_progress = None
+            self.refresh()
+
+        def failed(msg):
+            log.warning("proxies: %s", msg)
+            self.motion_progress = None
+            self.refresh()
+        self.run_job("proxies", work, self._proxy_progress, done, failed)
 
     def _proxy_progress(self, p):
+        if p[0] == "motion":
+            _, i, n, key, got = p
+            if got is not None:
+                self.motions[key] = got
+            self.motion_progress = (i, n)
+            if self.pages.currentIndex() == 1:
+                self.work_proxies.setText(f"Small preview copies of the clips: all made  ·  "
+                                          f"checking them for shake: {i} of {n}")
+            self.refresh()
+            return
         i, n = p
         text = ("Small preview copies of the clips: all made" if i >= n else
                 f"Making small preview copies of the clips at the same time: {i + 1} of {n}")
@@ -954,6 +1006,17 @@ class MainWindow(QMainWindow):
         self.light_note.setWordWrap(True)
         self.light_note.setStyleSheet("color:#9aa0a8;")
         lay.addWidget(self.light_note)
+        self.steady_box = QCheckBox("Steady the shots that shake")
+        self.steady_box.setToolTip("Wind can make a drone shot shake. Those shots are held still by moving the "
+                                   "picture against the shake, enlarged a little (at most 5 %) so the edges "
+                                   "stay filled. Shots that don't shake are left exactly as filmed.")
+        self.steady_box.setChecked(self.settings.value("steady", True, type=bool))
+        self.steady_box.toggled.connect(self._steady_changed)
+        lay.addWidget(self.steady_box)
+        self.steady_note = QLabel("")
+        self.steady_note.setWordWrap(True)
+        self.steady_note.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(self.steady_note)
         out_note = QLabel("Saved in an “Output” folder next to the clips. Nothing is ever overwritten.")
         out_note.setWordWrap(True)
         out_note.setStyleSheet("color:#9aa0a8;")
@@ -1137,6 +1200,7 @@ class MainWindow(QMainWindow):
         e.music_end = "cut" if self.end_cut.isChecked() else "fade"
         e.hdr_only = self._picks_hdr() and self.settings.value("colour", "hdr") == "hdr"
         e.even_light = self.even_box.isChecked()
+        e.steady = self.steady_box.isChecked()
 
     def _relight(self):
         """New light measurements: only the brightness corrections change, not the shots."""
@@ -1168,7 +1232,12 @@ class MainWindow(QMainWindow):
             elif s.problems:
                 tags[id(s)] = "Note: " + ", ".join(s.problems)
         shown = e.shots if self.show_all.isChecked() else e.visible()
-        self.strip.set_shots(shown, numbers, tags, self.selected)
+        badges = {}
+        for s in shown:
+            st = self.steady_of(s)
+            if st is not None and st.steadied:
+                badges[id(s)] = ("Steadied", True) if e.steady else ("Shakes", False)
+        self.strip.set_shots(shown, numbers, tags, self.selected, badges)
         starts = e.starts()
         spans = [(st, st + s.length, i + 1, s) for i, (st, s) in enumerate(zip(starts, active))]
         total = e.total()
@@ -1211,6 +1280,7 @@ class MainWindow(QMainWindow):
         self.music_note.setText(note)
         self._sound_state()
         self._light_note()
+        self._steady_note()
         self._colour_state()
         self._update_trim()
         if self.player.mode == "preview" or self.preview_wanted:
@@ -1402,7 +1472,7 @@ class MainWindow(QMainWindow):
         state = "in the video" if s.enabled else "not in the video"
         self.trim_label.setText(f"<b>{short_name(s.clip)}</b>  {mmss(s.start, True)} – {mmss(s.end, True)}  "
                                 f"({s.length:.1f} s, {state})<br>"
-                                f"<span style='color:#9aa0a8'>{s.description}</span>")
+                                f"<span style='color:#9aa0a8'>{s.description}</span>" + self._steady_line(s))
         self.untrim.setEnabled(s.locked)
         self._show_bright()
 
@@ -1469,6 +1539,75 @@ class MainWindow(QMainWindow):
         if down:
             parts.append(f"bright ones darkened by up to {-down:.1f}")
         self.light_note.setText(f"{', '.join(parts).capitalize()}. Click a shot to change its own brightness.")
+
+    # ------------------------------------------------------------------ steadying
+    def steady_of(self, s: edits.EditShot) -> steady.Steady | None:
+        """How much a shot shakes and the steadying it gets (None: its clip isn't followed yet)."""
+        m = self.motions.get(s.clip.key)
+        if m is None:
+            return None
+        k = (s.clip.key, round(s.start, 3), round(s.end, 3))
+        if k not in self._steadies:
+            if len(self._steadies) > 2000:
+                self._steadies.clear()
+            self._steadies[k] = steady.for_shot(m, s.start, s.end)
+        return self._steadies[k]
+
+    def _video_steady(self, s: edits.EditShot) -> steady.Steady | None:
+        """The steadying a shot gets in the video: only when the option is on and it shakes."""
+        st = self.steady_of(s) if self.edit is not None and self.edit.steady else None
+        return st if st is not None and st.steadied else None
+
+    def _steady_changed(self, on):
+        self.settings.setValue("steady", on)
+        if self.edit is not None:
+            self.edit.steady = on
+        self.refresh()
+
+    def _steady_line(self, s: edits.EditShot) -> str:
+        st = self.steady_of(s)
+        if st is None:
+            if self.motion_progress:
+                return "<br><span style='color:#9aa0a8'>Checking this clip for shake…</span>"
+            return ""
+        if not st.steadied:
+            return ""
+        if self.edit.steady:
+            return (f"<br><span style='color:#7fc8a9'>It shakes, so it is steadied "
+                    f"(enlarged {round((st.zoom - 1) * 100)} %).</span>")
+        return "<br><span style='color:#e0a35f'>It shakes. Tick “Steady the shots that shake” to steady it.</span>"
+
+    def _steady_note(self):
+        e = self.edit
+        if e is None:
+            return
+        shaky, unknown = [], 0
+        for i, s in enumerate(e.active()):
+            st = self.steady_of(s)
+            if st is None:
+                unknown += 1
+            elif st.steadied:
+                shaky.append((i + 1, st))
+        if self.motion_progress and unknown:
+            done, total = self.motion_progress
+            text = f"Checking the clips for shake: {done} of {total}…"
+            if shaky:
+                text += f" So far, shot{'s' if len(shaky) > 1 else ''} {_numbers([n for n, _ in shaky])} shake."
+            self.steady_note.setText(text)
+            return
+        if not shaky:
+            self.steady_note.setText("None of the shots shake." if not unknown else
+                                     "The clips couldn't be checked for shake.")
+            return
+        which = (f"Shot{'s' if len(shaky) > 1 else ''} {_numbers([n for n, _ in shaky])} "
+                 f"shake{'s' if len(shaky) == 1 else ''}")
+        if e.steady:
+            most = max(st.zoom for _, st in shaky)
+            self.steady_note.setText(f"{which}, so {'they are' if len(shaky) > 1 else 'it is'} steadied: "
+                                     f"held still and enlarged by up to {round((most - 1) * 100)} %. "
+                                     f"The others are left as filmed.")
+        else:
+            self.steady_note.setText(f"{which}. Tick the box to steady {'them' if len(shaky) > 1 else 'it'}.")
 
     def _trimmed(self, a, b):
         s = self.selected
@@ -1686,7 +1825,8 @@ class MainWindow(QMainWindow):
         if e is None or not e.active() or self.is_busy("render"):
             return
         self.preview_wanted = True
-        shots = [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light)) for s in e.active()]
+        shots = [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light), steady=self._video_steady(s))
+                 for s in e.active()]
         opts = render.preview_options(joins=e.joins(), **self._music_options())
         marks = e.starts()
         self.preview_n += 1
@@ -1747,7 +1887,8 @@ class MainWindow(QMainWindow):
             return
         w, h = self.size_box.currentData()
         out = render.output_path(self.analysis.folder)
-        shots = [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light)) for s in e.active()]
+        shots = [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light), steady=self._video_steady(s))
+                 for s in e.active()]
         hdr = self._hdr()
         opts = render.RenderOptions(width=w, height=h, joins=e.joins(), codec=self.codec_box.currentData(),
                                     hdr=hdr, **self._music_options())

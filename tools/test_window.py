@@ -216,6 +216,30 @@ def main() -> int:
     wait(lambda: w.player.media.position() > 300, "shot plays", timeout=30)
     check(w.player.mode == "shot", f"hover plays the shot ({w.player.media.position() / 1000:.1f} s in)")
 
+    # Steadying: after the preview copies, the clips are checked for shake
+    check(len(w.motions) == len(all_clips) and not w.motion_progress, f"all {len(all_clips)} clips checked for shake")
+    numbers = {id(x): i + 1 for i, x in enumerate(e.active())}
+    shaky = [x for x in e.active() if w.steady_of(x) is not None and w.steady_of(x).steadied]
+    note = w.steady_note.text()
+    print("      shake (4K px) by shot:", ", ".join(f"{numbers[id(x)]}: {w.steady_of(x).shake:.1f}" for x in e.active()))
+    if shaky:
+        check(all(w.strip.badges.get(id(x)) == ("Steadied", True) for x in shaky) and "steadied" in note
+              and len(w.strip.badges) == len([x for x in w.strip.shots() if w.steady_of(x).steadied]),
+              f"{len(shaky)} shots shake, each labelled 'Steadied': {note}")
+        w._select(shaky[0])
+        check("steadied" in w.trim_label.text(), "the selected shaky shot says so too")
+        shot("4-steadied")
+        w.steady_box.setChecked(False)
+        check(all(w.strip.badges.get(id(x)) == ("Shakes", False) for x in shaky)
+              and "Tick the box" in w.steady_note.text() and all(w._video_steady(x) is None for x in e.active())
+              and not w.settings.value("steady", True, type=bool),
+              f"steadying off: labelled 'Shakes', left as filmed: {w.steady_note.text()}")
+        w.steady_box.setChecked(True)
+        check(all(w._video_steady(x) is not None for x in shaky), "and on again")
+        w._select(None)
+    else:
+        check("None of the shots shake" in note, f"no shot shakes: {note}")
+
     # Preview
     t = time.time()
     w.make_preview(autoplay=True)
@@ -282,7 +306,10 @@ def main() -> int:
     voiced.audio = True
     w.refresh()
     w.preview_timer.stop()          # this test makes the Preview itself
-    check(w.sound_box.isVisible() and w._sound_mode() == "speech", "a clip with sound: the choice is offered")
+    remembered_sound = w.settings.value("clip_sound", "speech")
+    check(w.sound_box.isVisible(), "a clip with sound: the choice is offered")
+    w.sound_box.setCurrentIndex(w.sound_box.findData("speech"))
+    w.preview_timer.stop()
     shot("7-clip-sound")
     n = w.preview_n
     w.make_preview(autoplay=False)
@@ -294,6 +321,7 @@ def main() -> int:
     check(streams == ["video", "audio"] and not list(sound.sound_dir().glob("track-*.f32")),
           "the Preview has the mixed sound, and the mixed track file is tidied away")
     voiced.audio = False
+    w.sound_box.setCurrentIndex(max(0, w.sound_box.findData(remembered_sound)))
     w.refresh()
 
     # Free music: the AI judges the mood, the songs are ranked, the first one is used. First the
@@ -375,11 +403,15 @@ def main() -> int:
 
     # Its edit is saved next to it, and reopening it puts everything back
     saved = render_out.with_suffix(".reelcut")
-    check(saved.exists() and len(json.loads(saved.read_text(encoding="utf-8"))["video_shots"]) == len(e.active()),
-          f"its edit is saved next to it ({saved.stat().st_size / 1000:.0f} kB)")
+    kept = json.loads(saved.read_text(encoding="utf-8"))
+    check(saved.exists() and len(kept["video_shots"]) == len(e.active()) and kept["steady"] is True
+          and sum("zoom" in v for v in kept["video_shots"]) == sum(w._video_steady(x) is not None for x in e.active()),
+          f"its edit is saved next to it ({saved.stat().st_size / 1000:.0f} kB), "
+          f"{sum('zoom' in v for v in kept['video_shots'])} shots steadied")
     w.preset_box.setCurrentIndex(w.preset_box.findData("calm"))          # change things, to see them come back
     w.size_box.setCurrentIndex(0)
     w.target_box.setTime(QTime(0, 1, 0))
+    w.steady_box.setChecked(False)
     wait(lambda: not w.is_busy("repick"), "re-picking")
     t = time.time()
     w.open_edit(render_out)
@@ -387,7 +419,7 @@ def main() -> int:
     r = w.edit
     parts = {"shots": state(r) == before, "style": w.style == before_style, "length": abs(r.total() - 20) < 0.01,
              "size": w.size_box.currentIndex() == 1, "target": w._target_seconds() == 20,
-             "label": "Reopened" in w.folder_label.text()}
+             "label": "Reopened" in w.folder_label.text(), "steady": w.steady_box.isChecked() and r.steady}
     if not all(parts.values()):
         print("     differs:", [k for k, v in parts.items() if not v], f"length {r.total():.2f}")
         if not parts["shots"]:
@@ -395,7 +427,8 @@ def main() -> int:
                 if a != b:
                     print("       now", a, "\n       was", b)
     check(state(r) == before and w.style == before_style and abs(r.total() - 20) < 0.01
-          and w.size_box.currentIndex() == 1 and w._target_seconds() == 20 and "Reopened" in w.folder_label.text(),
+          and w.size_box.currentIndex() == 1 and w._target_seconds() == 20 and "Reopened" in w.folder_label.text()
+          and parts["steady"],
           f"reopened in {time.time() - t:.1f} s: the same {len(r.active())} shots, trims, ticks, brightness and settings")
     shot("7-reopened")
 
@@ -415,6 +448,7 @@ def main() -> int:
     w.settings.setValue("music_source", library.FREE)
     # Leave the remembered settings as a person would expect them.
     w._show_details(False)
+    w.steady_box.setChecked(True)
     w.size_box.setCurrentIndex(0)
     w.target_box.setTime(QTime(0, 2, 0))
     w._load_song(args.music)

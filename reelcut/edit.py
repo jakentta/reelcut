@@ -96,6 +96,7 @@ class Edit:
     music_end: str = "fade"         # when the music is longer than the video: "fade" or "cut"
     hdr_only: bool = False          # fill the length only with HLG (HDR) footage, so the video stays HDR
     even_light: bool = True         # even out the brightness of the shots (see light.py)
+    steady: bool = True             # steady the shots that shake (see steady.py)
     shortfall: float = 0.0          # seconds short of the wanted length (not enough good footage)
 
     def active(self) -> list[EditShot]:

@@ -205,6 +205,17 @@ class ShotDelegate(QStyledItemDelegate):
         f.setPointSizeF(f.pointSizeF() * 0.9)
         p.setFont(f)
         p.drawText(lr, Qt.AlignmentFlag.AlignCenter, f"{shot.length:.1f} s")
+        # A word about the shot (such as "Steadied"), bottom left of the picture
+        badge = getattr(self.strip, "badges", {}).get(id(shot))
+        if badge:
+            text, good = badge
+            fm = QFontMetrics(f)
+            br = QRectF(tr.x() + 6, tr.bottom() - 24, fm.horizontalAdvance(text) + 14, 19)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 170))
+            p.drawRoundedRect(br, 5, 5)
+            p.setPen(QColor("#7fc8a9") if good else QColor("#e0a35f"))
+            p.drawText(br, Qt.AlignmentFlag.AlignCenter, text)
 
         # Text under the picture
         x, y, w = r.x() + 8, tr.bottom() + 6, r.width() - 16
@@ -281,6 +292,7 @@ class ShotStrip(QListWidget):
         super().__init__(parent)
         self.numbers: dict[int, int] = {}
         self.tags: dict[int, str] = {}
+        self.badges: dict[int, tuple[str, bool]] = {}
         self.setViewMode(QListView.ViewMode.ListMode)
         self.setFlow(QListView.Flow.LeftToRight)
         self.setWrapping(False)
@@ -305,8 +317,10 @@ class ShotStrip(QListWidget):
     def tag(self, shot) -> str:
         return self.tags.get(id(shot), "")
 
-    def set_shots(self, shots: list[EditShot], numbers: dict[int, int], tags: dict[int, str], selected=None):
-        self.numbers, self.tags = numbers, tags
+    def set_shots(self, shots: list[EditShot], numbers: dict[int, int], tags: dict[int, str], selected=None,
+                  badges: dict[int, tuple[str, bool]] | None = None):
+        """badges: a word shown on the picture (bottom left), and whether it is good news."""
+        self.numbers, self.tags, self.badges = numbers, tags, badges or {}
         bar = self.horizontalScrollBar().value()
         self.blockSignals(True)
         self.clear()

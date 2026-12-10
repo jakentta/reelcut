@@ -1,0 +1,284 @@
+"""Steadying shaky shots.
+
+Drone footage is mostly steady (the gimbal sees to that), but wind can make a shot shake. Reelcut
+follows how the picture moves from one frame to the next in the clip's preview copy: it finds a few
+hundred corners, follows them into the next frame (optical flow) and fits one movement to all of
+them, so a bird or a car crossing doesn't count (OpenCV). The path the camera meant to take is
+that movement smoothed over about a third of a second; what is left over is shake. The left and
+right halves of the picture are also followed apart: real shake moves both alike, while the
+tracking's own small errors (and the near ground passing faster than the far, when flying forward)
+don't. Only the shake both halves agree on counts when deciding whether a shot shakes.
+
+A shot that shakes is steadied by moving a slightly smaller window with the shake, so the picture
+stays put, and enlarging it back to the full frame: a zoom of a few per cent at most, worked out
+per shot from how much it shakes. Shots that don't shake are left exactly as filmed (enlarging
+costs a little sharpness). Fast camera moves are left alone too: at speed the tracking is less
+certain, and shake doesn't show while the picture sweeps past. Only side-to-side and up-and-down
+shake is taken out; the gimbal keeps the horizon level.
+
+This is the standard way of stabilising video: no AI is needed for it.
+"""
+from __future__ import annotations
+
+import hashlib
+import subprocess
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import numpy as np
+
+from . import paths, proxies
+from .media import NO_WINDOW, Cancelled, Clip
+
+VERSION = 2
+TRACK_W, TRACK_H = 640, 360     # the preview copy is followed at this size
+SMOOTH = 0.3                    # seconds: movement slower than this is the camera's own path
+FAST = 25.0                     # 4K pixels per frame (at 30 fps): faster than this, nothing is steadied
+SHAKES = 3.0                    # 4K pixels of shake (RMS) from which a shot is steadied
+LEAST_CALM = 1.0                # seconds of the shot slow enough to judge, at least
+EASE = 0.4                      # seconds (Gaussian): how gently steadying starts and stops
+MOST_ZOOM = 1.05                # never enlarged by more than 5 %
+LEAST_ZOOM = 1.01
+FEW_POINTS = 20                 # fewer corners agreeing than this: that frame's movement is unknown
+UNIT = (3840.0, 2160.0)         # shake is given in pixels of a 4K frame, whatever the footage
+
+
+@dataclass
+class Motion:
+    """How the picture moves through a clip: where it is in each frame of the preview copy."""
+    times: np.ndarray            # each frame's time in the clip (seconds)
+    x: np.ndarray                # the picture's position across, as a fraction of the frame's width
+    y: np.ndarray                # and up and down, as a fraction of its height
+    sure: np.ndarray             # the movement into this frame was followed reliably
+    left: np.ndarray | None = None   # (frames, 2): the left half's move into each frame (x, y); NaN = unknown
+    right: np.ndarray | None = None  # the same for the right half
+    _cache: dict = field(default_factory=dict, repr=False, compare=False)
+
+    @property
+    def fps(self) -> float:
+        if len(self.times) < 2:
+            return 30000 / 1001
+        return float(1 / np.median(np.diff(self.times)))
+
+    def parts(self) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """The shake across and up and down (fractions of the frame), and how much of it may be
+        taken out in each frame (1 = all of it, 0 = none: the camera moves fast or the tracking is
+        unsure). Worked out once per clip."""
+        if "parts" not in self._cache:
+            fps = self.fps
+            jx = self.x - _smooth(self.x, SMOOTH * fps)
+            jy = self.y - _smooth(self.y, SMOOTH * fps)
+            step = np.hypot(np.diff(self.x, prepend=self.x[:1]) * UNIT[0],
+                            np.diff(self.y, prepend=self.y[:1]) * UNIT[1]) * fps / (30000 / 1001)
+            speed = _smooth(step, 0.2 * fps)
+            weight = np.clip((FAST - speed) / (0.4 * FAST), 0.0, 1.0)
+            weight[~self.sure] = 0.0
+            # Eases in and out over about a second: a sudden stop would jolt the picture itself.
+            weight = np.minimum(weight, _smooth(weight, EASE * fps))
+            self._cache["parts"] = (jx, jy, weight)
+        return self._cache["parts"]
+
+    def halves(self) -> tuple[np.ndarray, np.ndarray, np.ndarray] | None:
+        """The shake of the left and right halves, (frames, 2) each (x, y), and where both are known."""
+        if self.left is None or self.right is None:
+            return None
+        if "halves" not in self._cache:
+            fps = self.fps
+            step = np.stack([np.diff(self.x, prepend=self.x[:1]), np.diff(self.y, prepend=self.y[:1])], 1)
+            known = ~(np.isnan(self.left).any(1) | np.isnan(self.right).any(1))
+            out = []
+            for half in (self.left, self.right):
+                path = np.cumsum(np.where(np.isnan(half), step, half), axis=0)
+                out.append(np.stack([path[:, k] - _smooth(path[:, k], SMOOTH * fps) for k in (0, 1)], 1))
+            self._cache["halves"] = (out[0], out[1], known)
+        return self._cache["halves"]
+
+
+@dataclass
+class Steady:
+    """What steadying does to one shot."""
+    shake: float                  # how much it shakes in its calm parts (4K pixels, RMS); 0 = unknown
+    calm: float                   # seconds of the shot slow and sure enough to judge
+    zoom: float = 1.0             # 1.0 = left as filmed
+    times: np.ndarray = field(default_factory=lambda: np.zeros(0))   # from the shot's start
+    dx: np.ndarray = field(default_factory=lambda: np.zeros(0))      # the window's move (fraction of width)
+    dy: np.ndarray = field(default_factory=lambda: np.zeros(0))
+
+    @property
+    def shakes(self) -> bool:
+        return self.shake >= SHAKES
+
+    @property
+    def steadied(self) -> bool:
+        return self.zoom > 1.0
+
+    @property
+    def known(self) -> bool:
+        return self.calm >= LEAST_CALM
+
+
+def _smooth(a: np.ndarray, sigma: float) -> np.ndarray:
+    """Gaussian smoothing, the ends held."""
+    if sigma < 0.5 or len(a) < 2:
+        return a.astype(np.float64)
+    r = int(3 * sigma)
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    padded = np.concatenate([np.full(r, a[0]), a, np.full(r, a[-1])]).astype(np.float64)
+    return np.convolve(padded, k, mode="valid")
+
+
+def for_shot(m: Motion, start: float, end: float) -> Steady:
+    """How much a shot (start..end in its clip) shakes, and the steadying it gets."""
+    jx, jy, w = m.parts()
+    inside = (m.times >= start - 1e-6) & (m.times <= end + 1e-6)
+    if inside.sum() < 2:
+        return Steady(0.0, 0.0)
+    calm = inside & (w > 0.99)
+    calm_s = float(calm.sum() / m.fps)
+    if calm_s < LEAST_CALM:
+        return Steady(0.0, calm_s)
+    h = m.halves()
+    both = calm & h[2] if h is not None else None
+    if both is not None and both.sum() / m.fps >= LEAST_CALM:
+        # What both halves agree on is shake; where they differ is the tracking's own error.
+        same = ((h[0][both] + h[1][both]) / 2) * UNIT
+        differ = ((h[0][both] - h[1][both]) / 2) * UNIT
+        real = np.maximum(0.0, (same ** 2).mean(0) - (differ ** 2).mean(0))
+        shake = float(np.sqrt(real.sum()))
+    else:
+        shake = float(np.sqrt(np.mean((jx[calm] * UNIT[0]) ** 2 + (jy[calm] * UNIT[1]) ** 2)))
+    if shake < SHAKES:
+        return Steady(shake, calm_s)
+    cx, cy = jx[inside] * w[inside], jy[inside] * w[inside]
+    # Room for nearly all of the shake (a rare bigger jolt is only partly taken out).
+    slack = max(float(np.percentile(np.abs(cx), 99.5)), float(np.percentile(np.abs(cy), 99.5)))
+    zoom = min(MOST_ZOOM, max(LEAST_ZOOM, 1 / (1 - 2 * slack)))
+    room = (1 - 1 / zoom) / 2
+    return Steady(shake, calm_s, zoom, m.times[inside] - start, np.clip(cx, -room, room), np.clip(cy, -room, room))
+
+
+# --- following the picture ------------------------------------------------------------------------
+def _file(clip: Clip) -> Path:
+    return paths.cache_dir() / clip.key / f"motion-v{VERSION}.npz"
+
+
+def cached(clip: Clip) -> Motion | None:
+    f = _file(clip)
+    if not f.exists():
+        return None
+    try:
+        d = np.load(f)
+        return Motion(d["times"], d["x"], d["y"], d["sure"].astype(bool), d["left"], d["right"])
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def measure(clip: Clip, progress=None, cancel=None) -> Motion | None:
+    """How the picture moves through the clip, from the cache when it was followed before.
+    About 5 ms per frame of the preview copy: 15 s for a 90-second clip."""
+    got = cached(clip)
+    if got is not None:
+        return got
+    import cv2
+
+    src = proxies.make(clip, cancel=cancel)
+    # Frames are read with Reelcut's own ffmpeg (OpenCV's reader garbled some frames in tests).
+    cmd = [str(paths.ffmpeg_tool("ffmpeg")), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(src),
+           "-map", "0:v:0", "-vf", f"fps={proxies.FPS},scale={TRACK_W}:{TRACK_H}:flags=area,format=gray",
+           "-f", "rawvideo", "-"]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+    size = TRACK_W * TRACK_H
+    rate = 30000 / 1001
+    total = max(1, int(getattr(clip, "duration", 0) * rate))
+    times, dxs, dys, sure, left, right = [], [], [], [], [], []
+    prev = None
+    nan = (np.nan, np.nan)
+
+    def move(p0, p1, least):
+        if len(p0) < least:
+            return None
+        fit, agree = cv2.estimateAffinePartial2D(p0, p1, method=cv2.RANSAC, ransacReprojThreshold=1.5)
+        if fit is None or agree is None or int(agree.sum()) < least:
+            return None
+        return float(fit[0, 2]) / TRACK_W, float(fit[1, 2]) / TRACK_H
+    try:
+        while True:
+            if cancel and cancel():
+                raise Cancelled
+            raw = proc.stdout.read(size)
+            if len(raw) < size:
+                break
+            t = len(times) / rate
+            g = np.frombuffer(raw, np.uint8).reshape(TRACK_H, TRACK_W)
+            whole, halves = None, (nan, nan)
+            if prev is not None:
+                pts = cv2.goodFeaturesToTrack(prev, 300, 0.01, 12, blockSize=7)
+                if pts is not None and len(pts) >= FEW_POINTS:
+                    nxt, st, _ = cv2.calcOpticalFlowPyrLK(prev, g, pts, None, winSize=(21, 21), maxLevel=3)
+                    found = st.ravel() == 1
+                    p0, p1 = pts[found], nxt[found]
+                    if len(p0) >= FEW_POINTS:
+                        whole = move(p0, p1, FEW_POINTS)
+                        on_left = p0[:, 0, 0] < TRACK_W / 2
+                        halves = tuple(move(p0[side], p1[side], FEW_POINTS // 2) or nan for side in (on_left, ~on_left))
+            times.append(t)
+            dxs.append(whole[0] if whole else 0.0)
+            dys.append(whole[1] if whole else 0.0)
+            left.append(halves[0])
+            right.append(halves[1])
+            sure.append(whole is not None or prev is None)
+            prev = g
+            if progress and len(times) % 60 == 0:
+                progress(min(1.0, len(times) / total))
+    finally:
+        proc.kill()
+        proc.wait()
+    if len(times) < 2:
+        return None
+    sure_a = np.array(sure, bool)
+    dx_a, dy_a = np.array(dxs), np.array(dys)
+    if sure_a.any() and not sure_a.all():       # unknown steps: as the neighbours moved
+        i = np.arange(len(dx_a))
+        dx_a[~sure_a] = np.interp(i[~sure_a], i[sure_a], dx_a[sure_a])
+        dy_a[~sure_a] = np.interp(i[~sure_a], i[sure_a], dy_a[sure_a])
+    m = Motion(np.array(times), np.cumsum(dx_a), np.cumsum(dy_a), sure_a, np.array(left, float), np.array(right, float))
+    f = _file(clip)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    tmp = f.with_suffix(".part.npz")
+    np.savez_compressed(tmp, times=m.times, x=m.x, y=m.y, sure=m.sure, left=m.left, right=m.right)
+    tmp.replace(f)
+    return m
+
+
+# --- in the video ------------------------------------------------------------------------------
+def crop_filter(st: Steady, label: str, size: tuple[int, int], fps: float, length: float,
+                folder: Path, finer: int = 1) -> tuple[str, tuple[int, int]]:
+    """The filters that steady a shot (a window moved frame by frame, given to ffmpeg as a list
+    of commands in a file in `folder`, where ffmpeg runs), and the size of the picture after.
+
+    The window moves in whole pixels. In a 4K frame that is fine enough; the small preview copies
+    are first enlarged `finer` times, so the window there can move in fractions of their pixels.
+    It goes after the colour conversion, on planar frames (render.py)."""
+    W, H = size[0] * finer, size[1] * finer
+    cw = max(2, int(round(W / st.zoom / 2)) * 2)
+    ch = max(2, int(round(H / st.zoom / 2)) * 2)
+    x0, y0 = (W - cw) / 2, (H - ch) / 2
+    n = max(1, int(np.ceil(length * fps - 1e-6)))
+    t = np.arange(n) / fps
+    xs = np.clip(np.rint(x0 + np.interp(t, st.times, st.dx) * W), 0, W - cw).astype(int)
+    ys = np.clip(np.rint(y0 + np.interp(t, st.times, st.dy) * H), 0, H - ch).astype(int)
+    lines, last = [], None
+    for i in range(n):
+        if (xs[i], ys[i]) != last:
+            at = max(0.0, (i - 0.5) / fps)         # half a frame early, so it is there for frame i
+            lines.append(f"{at:.4f} crop@{label} x {xs[i]}, crop@{label} y {ys[i]};")
+            last = (xs[i], ys[i])
+    text = "\n".join(lines) + "\n"
+    name = f"steady-{hashlib.sha1(text.encode() + f'{cw}x{ch}'.encode()).hexdigest()[:12]}.txt"
+    folder.mkdir(parents=True, exist_ok=True)
+    if not (folder / name).exists():
+        (folder / name).write_text(text, encoding="utf-8")
+    pre = [f"scale={W}:{H}:flags=bicubic"] if finer > 1 else []
+    return (",".join(pre + [f"sendcmd=f={name}", f"crop@{label}=w={cw}:h={ch}:x={xs[0]}:y={ys[0]}:exact=1"]),
+            (cw, ch))

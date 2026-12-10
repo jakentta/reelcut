@@ -43,6 +43,10 @@ Drones record no sound, so with drone clips you hear only the music. Clips from 
 action camera have their own sound: Reelcut keeps what people say (or all of it, under the music)
 and lowers the music smoothly while someone speaks.
 
+Wind can make a drone shot shake. Reelcut finds the shots that shake and steadies just those
+(you can turn it off); each one is labelled "Steadied" in the window, and shots that don't shake
+are left exactly as filmed.
+
 When every shot is HLG (HDR) footage, the video stays HDR: 10-bit H.265 in HLG, labelled so
 that YouTube recognises it as HDR. Otherwise everything is converted to normal colour.
 
@@ -80,7 +84,7 @@ Parts that will come with the program, and their licences:
 | [Qwen3-VL](https://github.com/QwenLM/Qwen3-VL) | The AI model that looks at the footage (downloaded on first run, not included in the download) | Apache 2.0 |
 | [FFmpeg](https://ffmpeg.org) | Reads and writes video, using the graphics card | LGPL 2.1 or later (the "lgpl" build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds)) |
 | NVIDIA CUDA runtime libraries | Come with Ollama, let it use the graphics card | NVIDIA CUDA licence (may be shared with programs) |
-| [Python](https://www.python.org), [NumPy](https://numpy.org), [OpenCV](https://opencv.org), [Pillow](https://python-pillow.org) | The program itself, image checks | PSF, BSD, Apache 2.0, MIT-CMU |
+| [Python](https://www.python.org), [NumPy](https://numpy.org), [OpenCV](https://opencv.org), [Pillow](https://python-pillow.org) | The program itself, image checks, following the picture for steadying | PSF, BSD, Apache 2.0, MIT-CMU |
 | [Qt for Python (PySide6)](https://www.qt.io/qt-for-python) | The window and the video player | LGPL 3 |
 | [ONNX Runtime](https://onnxruntime.ai) | Runs the speech finder on the main processor | MIT |
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Finds where someone speaks in a clip (2 MB, downloaded on first use) | MIT |
@@ -178,6 +182,23 @@ brightness with the slider, or put it back to Reelcut's choice. Making a 4K vide
 corrections takes about 1.7 times as long; the Preview uses a quick 8-bit version of the same
 curve.
 
+**Steadying shaky shots.** After making the preview copies, Reelcut follows how the picture
+moves through each clip (about a fifth of a second per second of footage, on the processor, in
+the background, remembered afterwards): it finds a few hundred corners in one frame, follows them
+into the next with OpenCV's optical flow, and fits one movement to all of them, so a passing
+bird or car doesn't count. The path the camera meant to take is that movement smoothed over a
+third of a second; what is left over is shake. The left and right halves of the picture are also
+followed apart: real shake moves both alike, while flying forward (the near ground passing faster
+than the far) and the tracking's own small errors don't, so only what both agree on counts. A shot
+that shakes by 3 pixels or more (in a 4K frame) is steadied: a slightly smaller window moves with
+the shake, frame by frame, and is enlarged back to the full frame, by 1 to 5 % depending on how
+much it shakes. Fast camera moves are left alone (the shake doesn't show while the picture sweeps
+past), and steadying eases in and out around them. It's on by default ("Steady the shots that
+shake", under Video); the note under it names the shots it steadies, and so does a label on
+each. With it off, the same shots are labelled "Shakes". No AI is needed for this: it is the
+standard way of stabilising video. It takes out the small, quick shake well (in a test, 10 pixels
+of made-up shake came down to about 1); a gust that throws the camera about can still show.
+
 **Reopening a video.** Next to "Reelcut 2026-12-10 14-05.mp4" Reelcut saves
 "Reelcut 2026-12-10 14-05.reelcut", a small text file with the clips, every setting, and each
 shot's start, end, tick and brightness, plus a record of exactly what went into the video. Drop
@@ -207,8 +228,10 @@ You can listen to each song, change the feel, and use one: it is downloaded once
 
 The clips' own sound ("Sound from the clips"): "Only where someone speaks" keeps speech and leaves
 out the wind and engine noise in between; "All of it, under the music" keeps everything, quietly,
-and brings speech up. Either way the music goes down by 15 dB while someone speaks and comes back
-up after a moment. Speech is found by Silero VAD (about a second per 30 seconds of sound,
+and brings speech up. Either way the music eases down by 9 dB over a second while someone speaks
+(still clearly there) and back up over two seconds after; it stays down through short pauses
+rather than bobbing up and down. A cough, a grunt or a single word leaves it as it is, and a few
+words lower it only part of the way. Speech is found by Silero VAD (about a second per 30 seconds of sound,
 remembered per clip). The shots' sound crossfades over the same dissolves as the picture, and
 speech is brought to an even level, whatever the camera recorded.
 
@@ -221,12 +244,13 @@ fading in and out. It goes to a new `Output` folder next to the clips; the clips
 
 Options: `--resolution 4k|1080p`, `--codec hevc|h264`, `--transition 1` (seconds, 0 = cuts),
 `--colour auto|hdr|normal` (auto = HDR when every shot is HLG), `--as-filmed` (don't even out the
-brightness), `--clip-sound speech|all|off` (the clips' own sound), plus the same options as
+brightness), `--no-steady` (leave shots that shake as filmed), `--clip-sound speech|all|off` (the
+clips' own sound), plus the same options as
 `proof_of_picks.py`.
 
 Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
-`tools\test_library.py`.
+`tools\test_library.py`, `tools\test_steady.py`.
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell

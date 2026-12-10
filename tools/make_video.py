@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import light, media, paths, pipeline, render, sheet, sound  # noqa: E402
+from reelcut import light, media, paths, pipeline, render, sheet, sound, steady  # noqa: E402
 
 
 def main() -> int:
@@ -30,6 +30,8 @@ def main() -> int:
                     help="auto = HDR (HLG) when every shot is HLG footage, otherwise normal colour")
     ap.add_argument("--as-filmed", action="store_true",
                     help="leave each shot's brightness as filmed (normally dark and bright shots are evened out)")
+    ap.add_argument("--no-steady", action="store_true",
+                    help="leave shots that shake as filmed (normally they are steadied, enlarged a few per cent)")
     ap.add_argument("--clip-sound", choices=list(sound.MODES), default="speech",
                     help="the clips' own sound: only where someone speaks (the music is lowered then), "
                          "all of it under the music, or none (drone clips have none anyway)")
@@ -57,6 +59,16 @@ def main() -> int:
                                                     for x in shots) + " stops")
     if args.shots:
         shots = shots[:args.shots]
+    if not args.no_steady:
+        # Follow the picture in each clip's preview copy (about a fifth of a second per second of
+        # footage, then remembered) and steady the shots that shake.
+        motions = {c.key: steady.measure(c) for c in {s.clip.key: s.clip for s in shots}.values()}
+        for s in shots:
+            m = motions.get(s.clip.key)
+            st = steady.for_shot(m, s.start, s.end) if m is not None else None
+            s.steady = st if st is not None and st.steadied else None
+        done = [f"{i} ({(s.steady.zoom - 1) * 100:.0f} %)" for i, s in enumerate(shots, 1) if s.steady]
+        print("Steadied (enlarged): shots " + ", ".join(done) if done else "No shot shakes.")
     w, h = (3840, 2160) if args.resolution == "4k" else (1920, 1080)
     hdr = args.colour == "hdr" or (args.colour == "auto" and render.can_be_hdr(shots))
     opts = render.RenderOptions(width=w, height=h, transition=args.transition, music=args.music, codec=args.codec,

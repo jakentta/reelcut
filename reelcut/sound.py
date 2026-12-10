@@ -6,7 +6,8 @@ it:
   - "speech": only where someone speaks; wind and engine noise in between are left out,
   - "all":    all of it, quietly under the music, and fully where someone speaks,
   - "off":    none of it.
-Where someone is heard speaking, the music is lowered smoothly and comes back up afterwards.
+Where someone is heard speaking, the music eases down and comes back up afterwards; a cough or a
+single word leaves it as it is.
 
 Speech is found by Silero VAD (MIT licence): a 2 MB model that runs on the processor with
 onnxruntime. It is downloaded once, like the AI model, and what it finds is kept for each clip.
@@ -50,10 +51,14 @@ GAP, SHORTEST = 0.35, 0.25
 SPEECH_LEVEL = 0.125         # speech brought to about -18 dB (average), whatever the camera did
 AMBIENT_LEVEL = 0.05         # a shot without speech, about -26 dB
 UNDER_MUSIC = 0.4            # the clip's own sound between speech, when there is music (-8 dB)
-DUCK = 0.18                  # the music while someone speaks (-15 dB)
+DUCK = 0.35                  # the music while someone speaks (-9 dB: still clearly there)
 EARLY, LATE = 0.25, 0.5      # the clip sound opens this long before speech and stays after it
-DOWN, UP = 0.4, 0.8          # the music goes down in DOWN seconds and back up in UP seconds
-JOIN_SPEECH = 1.5            # speech this close together keeps the music down in between
+DOWN, UP = 1.0, 2.0          # the music eases down over DOWN seconds and back up over UP seconds
+JOIN_SPEECH = 3.0            # speech this close together keeps the music down in between, not pumping
+# A cough, a grunt or a single word doesn't lower the music: a stretch with less than BRIEF seconds
+# of speech in it leaves the music as it is, one with FULL seconds or more lowers it all the way,
+# and anything between lowers it part of the way.
+BRIEF, FULL = 0.6, 2.0
 CLICK = 0.02                 # tiny fades at hard cuts so the sound doesn't click
 
 
@@ -228,11 +233,14 @@ def wanted(shots, mode: str) -> bool:
     return mode in ("speech", "all") and any(s.clip.audio for s in shots)
 
 
-def _bump(n: int, rate: int, spans, rise: float, fall: float) -> np.ndarray:
-    """0 outside the spans and 1 inside, rising smoothly over `rise` seconds before each span and
-    falling over `fall` seconds after it."""
+def _bump(n: int, rate: int, spans, rise: float, fall: float, heights=None) -> np.ndarray:
+    """0 outside the spans and 1 inside (or each span's height), rising smoothly over `rise`
+    seconds before each span and falling over `fall` seconds after it."""
     out = np.zeros(n, np.float32)
-    for a, b in spans:
+    for k, (a, b) in enumerate(spans):
+        height = 1.0 if heights is None else float(heights[k])
+        if height <= 0:
+            continue
         # Only the stretch the span touches is worked out (a long video has millions of samples).
         i0 = max(0, int(np.floor((a - rise) * rate)))
         i1 = min(n, int(np.ceil((b + fall) * rate)) + 1)
@@ -247,7 +255,7 @@ def _bump(n: int, rate: int, spans, rise: float, fall: float) -> np.ndarray:
         if fall > 0:
             m = (t > b) & (t <= b + fall)
             v[m] = 0.5 + 0.5 * np.cos(np.pi * (t[m] - b) / fall)
-        np.maximum(out[i0:i1], v.astype(np.float32), out=out[i0:i1])
+        np.maximum(out[i0:i1], (v * height).astype(np.float32), out=out[i0:i1])
     return out
 
 
@@ -354,7 +362,11 @@ def mix(shots, joins, length: float, mode: str, music: Path | None = None, music
     # The video fades in from black and out to black; the clips' sound does the same.
     _fade_ends(clip_bus, rate, fade_in, fade_out, length)
 
+    said = _merge(heard, 0.0)
     heard = _merge(heard, JOIN_SPEECH)
+    # How far the music goes down in each stretch: by how much speech there is in it.
+    amount = [sum(min(b, B) - max(a, A) for a, b in said if b > A and a < B) for A, B in heard]
+    depth = [min(1.0, max(0.0, (x - BRIEF) / (FULL - BRIEF))) for x in amount]
     out = clip_bus
     level = None
     if music:
@@ -366,7 +378,7 @@ def mix(shots, joins, length: float, mode: str, music: Path | None = None, music
         if len(track) < n:
             track = np.vstack([track, np.zeros((n - len(track), 2), np.float32)])
         _fade_ends(track, rate, music_fade_in, min(music_fade_out, length / 3), length)
-        level = 1 - (1 - DUCK) * _bump(n, rate, heard, DOWN, UP)
+        level = 1 - (1 - DUCK) * _bump(n, rate, heard, DOWN, UP, depth)
         out = clip_bus + track * level[:, None]
     return Mix(_soft_limit(out).astype(np.float32), heard, level)
 
