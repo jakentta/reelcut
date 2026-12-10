@@ -54,6 +54,7 @@ def test_round_trip_puts_everything_back():
     assert kept == 0
     assert state(again) == before and abs(again.total() - total) < 1e-6
     assert saved.steady is True and again.steady is True          # shots that shake were steadied
+    assert saved.hold_exposure is True and again.hold_exposure is True   # and the exposure held
     edit.fit(again)                              # and changing nothing changes nothing
     assert state(again) == before
 
@@ -62,14 +63,18 @@ def test_steadying_off_is_kept_and_older_edits_had_none():
     import json
     e = make(4)
     e.steady = False
+    e.hold_exposure = False
     with tempfile.TemporaryDirectory() as d:
         saved = save_and_load(e, Path(d))
-        assert saved.steady is False
-        f = saved.path
+        assert saved.steady is False and saved.hold_exposure is False
+        e.hold_exposure = True
+        f = save_and_load(e, Path(d)).path
         data = json.loads(f.read_text(encoding="utf-8"))
-        del data["steady"]                       # saved before steadying existed
+        assert data["hold_exposure"] is True
+        del data["steady"], data["hold_exposure"]  # saved before steadying and holding existed
         f.write_text(json.dumps(data), encoding="utf-8")
-        assert project.load(f).steady is False   # those videos weren't steadied, so reopen them so
+        old = project.load(f)
+        assert old.steady is False and old.hold_exposure is False   # those videos had neither: reopen them so
 
 
 def test_cuts_on_the_beat_are_kept_and_older_edits_had_none():

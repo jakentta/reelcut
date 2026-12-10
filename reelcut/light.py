@@ -13,6 +13,25 @@ never by more than MOST stops. Brightening stops before the brightest highlights
 room, so nothing new is clipped. A gentle black point clears a little haze from shots that have
 no dark areas at all.
 
+Holding the exposure steady within a shot: a camera's automatic exposure turns the brightness
+down when something very bright comes into view (the sun, a sky) and up again after, and the land
+in the picture darkens and brightens with it: 2.2 stops in two seconds in one test clip when the
+sun came into view. DJI drones record the exposure of every frame (see camera.py), so such changes
+can be undone frame by frame, as if the exposure had been locked for the shot (which is how
+drone pilots avoid it). The picture does not always follow the recorded exposure stop for stop
+(0.3-0.8 in test clips, and it varies within a clip), so each shot's changes are undone only as
+far as the picture followed them there: between neighbouring measured frames (twice a second),
+how much the same spots of the picture got brighter or darker (the middle of their changes, in
+mid-tones), against the camera's exposure. On 289 test shots of 6 and 10 s this evened out the
+same spots' swings from 0.38 to 0.21 stops (6 s) and 0.50 to 0.28 (10 s), judged on a separate
+full-size measure, and made none worse; undoing the recorded changes fully made 60 worse. A
+brightness figure for the whole picture (or the land in it) cannot decide this: as the camera
+tilts up, the scene itself changes (bright crops and sky come in), so it moves on its own.
+The changes are undone around the shot's own average, so the shot as a whole stays as bright as
+it was. Brightening frames that hold bright highlights would cut them off, so their highlights
+are eased into the top of the range instead (see shoulder), and they are not pushed more than
+SHOULDER_MOST past the top.
+
 A full "auto levels" stretch to the top of the range is deliberately not done: in HLG the top
 quarter of the range is headroom for highlights brighter than white, and filling it would make
 ordinary scenes glare on an HDR screen.
@@ -28,7 +47,7 @@ import functools
 import json
 import re
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
@@ -36,7 +55,7 @@ import numpy as np
 from . import paths
 from .media import NO_WINDOW, Cancelled, Clip
 
-VERSION = 1
+VERSION = 3           # 3: also how much brighter the same spots got (for holding the exposure)
 W, H = 192, 108
 
 # HLG (ITU-R BT.2100)
@@ -49,6 +68,13 @@ HEADROOM = 3.0      # brightening stops before the brightest highlights pass thi
                     # HLG's top is 3.78, normal colour's 1.0 (see _room)
 BLACK_AIM = 0.01    # a shot's darkest 1 % may be lowered towards this...
 BLACK_MOST = 0.03   # ...by at most this much (a gentle haze cut, not a contrast boost)
+WITHIN = 1.0        # how much of the camera's exposure changes that the picture followed are undone
+WITHIN_FOLLOW = 0.1 # the picture must follow the camera's changes at least this much to undo any
+WITHIN_MOST = 2.0   # never more than this many stops either way
+WITHIN_LEAST = 0.25 # the camera's exposure has to move at least this much in a shot to be held
+WITHIN_SHOWS = 0.15 # ...and the hold has to change by at least this much within the shot (less doesn't show)
+SHOULDER_MOST = 2.0 # highlights are not pushed more than this many times past the top (then eased in)
+SHOULDER_KNEE = {"hlg": 1.5, "normal": 0.6}   # where a held shot's shoulder may start (x diffuse white)
 
 
 # --- the curves ------------------------------------------------------------------------------------
@@ -76,8 +102,48 @@ def adjust_scene(x, stops: float, black: float):
     return 2.0 ** stops * np.maximum(x - black, 0) / (1 - black)
 
 
-def curve(signal, colour: str, stops: float, black: float):
-    """The correction for footage in this colour ("hlg" or "normal"), signal in, signal out."""
+def _top(colour: str) -> float:
+    return float(to_scene(1.0, colour))
+
+
+@functools.lru_cache(maxsize=512)
+def _bend(slope: float) -> float:
+    """a such that a / (1 - e^-a) = slope (>= 1): the bend of the shoulder."""
+    lo, hi = 1e-9, slope + 2
+    for _ in range(80):
+        a = (lo + hi) / 2
+        if a / -np.expm1(-a) < slope:
+            lo = a
+        else:
+            hi = a
+    return (lo + hi) / 2
+
+
+def shoulder(x, stops: float, colour: str):
+    """Brightening by `stops` with a shoulder, the way film handles light: straight up to the knee
+    (SHOULDER_KNEE), then the rest of the picture's range eased into what is left above it, so the
+    top stays the top and highlights keep their detail (with the knee at the top of the range
+    instead, a stop of brightening squeezed the brightest tenth into one or two levels). It is the
+    plain change of exposure at 0 stops and grows smoothly with `stops`, so a held shot's frames
+    match as they brighten. Darkening needs no shoulder."""
+    x = np.asarray(x, dtype=np.float64)
+    m = 2.0 ** stops
+    top = _top(colour)
+    knee = SHOULDER_KNEE["hlg" if colour == "hlg" else "normal"]
+    lo = knee / m                                       # where the straight part reaches the knee
+    if stops <= 0 or lo >= top:
+        return m * x
+    a = _bend(round(m * (top - lo) / (top - knee), 6))
+    u = np.clip((x - lo) / (top - lo), 0, 1)
+    return np.where(x <= lo, m * x, knee + (top - knee) * -np.expm1(-a * u) / -np.expm1(-a))
+
+
+def curve(signal, colour: str, stops: float, black: float, eased: bool = False):
+    """The correction for footage in this colour ("hlg" or "normal"), signal in, signal out.
+    `eased`: brightening eases highlights in with a shoulder (shots whose exposure is held)."""
+    if eased:
+        x = adjust_scene(to_scene(signal, colour), 0.0, black)
+        return from_scene(shoulder(x, stops, colour), colour)
     return from_scene(adjust_scene(to_scene(signal, colour), stops, black), colour)
 
 
@@ -100,17 +166,17 @@ def _hlg_to_normal() -> tuple[np.ndarray, np.ndarray]:
     return (codes - 64) / 876, np.clip((y - 16) / 219, 0, 1)
 
 
-def preview_curve(signal, colour: str, stops: float, black: float):
+def preview_curve(signal, colour: str, stops: float, black: float, eased: bool = False):
     """The same correction for a preview copy (already in normal colour). For HLG footage it
     goes back through the conversion: normal -> HLG, correct, -> normal. Highlights the copy has
     already clipped stay clipped there; the real video keeps them."""
     s = np.asarray(signal, dtype=np.float64)
     if colour != "hlg":
-        return curve(s, "normal", stops, black)
+        return curve(s, "normal", stops, black, eased)
     hlg, normal = _hlg_to_normal()
     top = int(np.argmax(normal >= normal.max() - 1e-6))           # where the conversion clips
     back = np.interp(s, normal[:top + 1], hlg[:top + 1])
-    return np.interp(curve(back, "hlg", stops, black), hlg, normal)
+    return np.interp(curve(back, "hlg", stops, black, eased), hlg, normal)
 
 
 def lut_expression(fn, tol: float = 0.5, most: int = 64) -> str:
@@ -151,6 +217,8 @@ class Light:
     key: np.ndarray       # average brightness the way eyes see it (geometric mean of luminance)
     black: np.ndarray     # the darkest 1 %
     white: np.ndarray     # the brightest 0.5 %
+    same: np.ndarray = field(default_factory=lambda: np.zeros(0))
+                          # how much brighter the same spots got since the first frame, in stops
 
     def span(self, start: float, end: float) -> tuple[float, float, float] | None:
         """Key, black and white over a stretch of the clip."""
@@ -171,8 +239,11 @@ def cached(clip: Clip) -> Light | None:
     f = _file(clip)
     if not f.exists():
         return None
-    d = json.loads(f.read_text())
-    return Light(*(np.array(d[k], dtype=np.float64) for k in ("times", "key", "black", "white")))
+    try:
+        d = json.loads(f.read_text())
+        return Light(*(np.array(d[k], dtype=np.float64) for k in ("times", "key", "black", "white", "same")))
+    except (OSError, ValueError, KeyError):
+        return None                                   # (measured again)
 
 
 def measurable(clip: Clip) -> bool:
@@ -211,7 +282,8 @@ def measure(clip: Clip, cancel=None) -> Light | None:
         return None
     frames = np.frombuffer(raw, np.uint16).reshape(-1, 3, H, W)
     n = min(len(frames), len(times))
-    keys, blacks, whites = [], [], []
+    keys, blacks, whites, same, last = [], [], [], [0.0], None
+    hi = 0.66 * _top(clip.colour)                    # mid-tones: well clear of the top
     for f in frames[:n]:
         rgb = to_scene(f[[2, 0, 1]].astype(np.float64) / 65535, clip.colour)      # planes are G, B, R
         y = (0.2627 * rgb[0] + 0.6780 * rgb[1] + 0.0593 * rgb[2]) if clip.colour == "hlg" else \
@@ -219,11 +291,17 @@ def measure(clip: Clip, cancel=None) -> Light | None:
         keys.append(float(np.exp(np.log(y + 1e-4).mean())))
         blacks.append(float(np.percentile(y, 1)))
         whites.append(float(np.percentile(y, 99.5)))
-    light = Light(np.array(times[:n]), np.array(keys), np.array(blacks), np.array(whites))
+        if last is not None:
+            ok = (last > 0.03) & (last < hi) & (y > 0.03) & (y < hi)
+            step = float(np.median(np.log2(y[ok] / last[ok]))) if ok.sum() > 300 else 0.0
+            same.append(same[-1] + step)
+        last = y
+    same = [round(v, 4) for v in same[:n]]
+    light = Light(np.array(times[:n]), np.array(keys), np.array(blacks), np.array(whites), np.array(same))
     f = _file(clip)
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps({"times": [round(t, 3) for t in times[:n]], "key": keys, "black": blacks,
-                             "white": whites}))
+                             "white": whites, "same": same}))
     return light
 
 
@@ -244,6 +322,80 @@ def correction(stats: tuple[float, float, float], colour: str, target: float,
         room = _room(colour)
         stops = min(stops, max(0.0, float(np.log2(max(room, top) / top))))
     return round(stops, 2), round(black, 4)
+
+
+# --- holding the exposure steady within a shot --------------------------------------------------------
+@dataclass
+class Hold:
+    """Extra stops, frame by frame, that undo the camera's own exposure changes within a shot."""
+    times: np.ndarray        # seconds from the start of the shot
+    stops: np.ndarray
+    swing: float             # how far the camera's exposure moved in the shot, in stops
+
+    def at(self, t) -> np.ndarray:
+        return np.interp(t, self.times, self.stops)
+
+    @property
+    def range(self) -> float:
+        """How far apart the held frames' corrections are, in stops."""
+        return float(self.stops.max() - self.stops.min())
+
+
+def _smooth(a: np.ndarray, sigma: float) -> np.ndarray:
+    if sigma <= 0 or len(a) < 3:
+        return a
+    r = int(3 * sigma) + 1
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    return np.convolve(np.pad(a, r, mode="edge"), k, "valid")
+
+
+def follows(cam, lit: "Light", start: float, end: float) -> float:
+    """How far the picture (the same spots in it) went up and down with the camera's exposure
+    during this stretch: 0 (not at all, or the other way) to 1 (stop for stop)."""
+    if lit is None or len(lit.same) != len(lit.times):
+        return 0.0
+    inside = (lit.times >= start - 0.25) & (lit.times <= end + 0.25)
+    if inside.sum() < 4:
+        return 0.0
+    same = lit.same[inside] - lit.same[inside].mean()
+    e = np.interp(lit.times[inside], cam.times, cam.ev)
+    e = e - e.mean()
+    if float(np.sum(e * e)) < 1e-6:
+        return 0.0
+    return float(np.clip(np.sum(same * e) / np.sum(e * e), 0.0, 1.0))
+
+
+def hold(cam, lit: "Light | None", start: float, end: float, colour: str, stops: float,
+         strength: float = WITHIN) -> Hold | None:
+    """How to hold a shot's exposure steady, from the camera's record of each frame (camera.py).
+    `lit`: the clip's measured light (how the land and the highlights went); `stops`: the shot's
+    own correction, which the hold comes on top of. None when the camera hardly changed its
+    exposure, or when the picture didn't follow its changes."""
+    if cam is None or lit is None:
+        return None
+    inside = (cam.times >= start - 0.02) & (cam.times <= end + 0.02)
+    if inside.sum() < 3:
+        return None
+    t = cam.times[inside]
+    ev = _smooth(cam.ev[inside], 2.0)                 # a frame's step or two is noise, not a change
+    swing = float(np.ptp(ev))
+    if swing < WITHIN_LEAST:
+        return None
+    follow = follows(cam, lit, start, end)
+    if follow < WITHIN_FOLLOW:
+        return None
+    extra = np.clip(strength * follow * (ev.mean() - ev), -WITHIN_MOST, WITHIN_MOST)
+    if len(lit.times):
+        # Not past SHOULDER_MOST times the top: frames that hold the sun stay mostly as filmed.
+        white = np.interp(t, lit.times, lit.white)
+        white = np.maximum(_smooth(white, 30.0), white)
+        most = np.log2(SHOULDER_MOST * _top(colour) / np.maximum(white, 1e-4)) - stops
+        extra = np.minimum(extra, np.maximum(most, 0.0))
+        extra = _smooth(extra, 6.0)
+    if float(np.ptp(extra)) < WITHIN_SHOWS:
+        return None
+    return Hold(t - start, extra, round(swing, 2))
 
 
 def target(stats: list[tuple[float, float, float]]) -> float | None:

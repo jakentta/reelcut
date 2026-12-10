@@ -29,7 +29,8 @@ def clip_folder(key: str, days_ago: float) -> Path:
     (d / "stills").mkdir(parents=True, exist_ok=True)
     (d / "ai-1234.json").write_text("{}" * 500)
     (d / "technical.json").write_text("{}" * 2000)
-    (d / "light-v1.json").write_text("{}" * 100)
+    (d / f"light-v{space._current_versions()['light']}.json").write_text("{}" * 100)
+    (d / f"camera-v{space._current_versions()['camera']}.json").write_text("{}" * 100)
     (d / "motion-v1.npz").write_bytes(b"x" * 3000)     # measured the older way: no longer used
     (d / "motion-v2.npz").write_bytes(b"x" * 3000)
     (d / "preview-v1.mp4").write_bytes(b"x" * 400_000)

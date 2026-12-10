@@ -31,6 +31,8 @@ from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
+import numpy as np
+
 from . import light, paths, proxies, steady
 from .media import NO_WINDOW, Cancelled, Clip
 from .styles import Join
@@ -44,6 +46,7 @@ class Shot:
     stops: float = 0.0       # exposure correction (see light.py)
     black: float = 0.0       # black point, in scene light (1.0 = diffuse white)
     steady: "steady.Steady | None" = None   # how the shot is steadied; None or zoom 1.0 = as filmed
+    hold: "light.Hold | None" = None        # the camera's exposure changes within the shot, undone
 
     @property
     def length(self) -> float:
@@ -129,11 +132,63 @@ def luts_dir() -> Path:
     return paths.cache_dir() / "luts"
 
 
-def _light_filter(s: Shot, opts: RenderOptions) -> list[str]:
+HOLD_STEP = 0.02     # stops: the held exposure changes in steps this small (1.4 %, too little to see)
+
+
+def _rate(s: Shot, opts: RenderOptions) -> float:
+    return float(Fraction(30000, 1001) if opts.preview else Fraction(s.clip.fps).limit_denominator(1001)) or 30.0
+
+
+def _held_filter(i: int, s: Shot, opts: RenderOptions) -> list[str]:
+    """A shot whose exposure is held steady: its curve changes from frame to frame, by switching
+    between curve files at the right frames (a list of commands, like the steadying's)."""
+    c = s.clip
+    rate = _rate(s, opts)
+    n = max(1, int(np.ceil(s.length * rate - 1e-6)))
+    t = np.arange(n) / rate
+    steps = np.round((s.stops + s.hold.at(t)) / HOLD_STEP).astype(int)
+    kind = f"{c.colour}-preview" if opts.preview else c.colour
+
+    def lut(k: int) -> str:
+        stops = k * HOLD_STEP
+        name = f"{kind}-{hashlib.sha1(f'{kind}|{stops:.3f}|{s.black:.5f}|eased'.encode()).hexdigest()[:12]}.cube"
+        if not (luts_dir() / name).exists():
+            if opts.preview:
+                light.write_lut(luts_dir() / name, lambda x: light.preview_curve(x, c.colour, stops, s.black, True))
+            else:
+                light.write_lut(luts_dir() / name, lambda x: light.curve(x, c.colour, stops, s.black, True))
+        return name
+
+    label = f"hold{i}"
+    lines, last = [], steps[0]
+    for k in range(1, n):
+        if steps[k] != last:
+            lines.append(f"{max(0.0, (k - 0.5) / rate):.4f} lut1d@{label} file {lut(int(steps[k]))};")
+            last = steps[k]
+    text = "\n".join(lines) + "\n"
+    cmds = f"hold-{hashlib.sha1(text.encode()).hexdigest()[:12]}.txt"
+    if not (luts_dir() / cmds).exists():
+        luts_dir().mkdir(parents=True, exist_ok=True)
+        (luts_dir() / cmds).write_text(text, encoding="utf-8")
+    first = lut(int(steps[0]))
+    if opts.preview:
+        return ["scale=in_color_matrix=bt709:in_range=tv:out_range=pc", "format=gbrp", f"sendcmd=f={cmds}",
+                f"lut1d@{label}=file={first}", "scale=out_color_matrix=bt709:in_range=pc:out_range=tv", "format=yuv420p"]
+    matrix = "bt2020" if c.colour == "hlg" else "bt709"
+    return [f"scale=in_color_matrix={matrix}:in_range=tv:out_range=pc:threads=0", "format=gbrp16le",
+            f"sendcmd=f={cmds}", f"lut1d@{label}=file={first}",
+            f"scale=out_color_matrix={matrix}:in_range=pc:out_range=tv:threads=0", "format=yuv444p10le"]
+
+
+def _light_filter(s: Shot, opts: RenderOptions, i: int = 0) -> list[str]:
     """The exposure correction for a shot: a curve on each colour channel, in the footage's own
     colour (HLG straight from the original; normal colour for the preview copies)."""
     c = s.clip
-    if (abs(s.stops) < 0.01 and s.black < 1e-4) or not light.measurable(c):
+    if not light.measurable(c):
+        return []
+    if s.hold is not None:
+        return _held_filter(i, s, opts)
+    if abs(s.stops) < 0.01 and s.black < 1e-4:
         return []
     if opts.preview:
         # 8 bits are all the Preview has: a look-up table, worked out once, is quickest.
@@ -154,7 +209,7 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: in
     W, H = opts.width, opts.height
     c = s.clip
     size = proxies._size(c) if opts.preview else (c.width, c.height)
-    chain = _light_filter(s, opts)
+    chain = _light_filter(s, opts, i)
     if opts.hdr:
         if c.colour != "hlg":
             raise ValueError(f"{c.name} is not HLG footage, so the video cannot be HDR.")
@@ -172,7 +227,7 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: in
         chain.append("format=yuv420p")
     if s.steady is not None and s.steady.steadied:
         # After the colour conversion: zscale given a cropped frame kept putting out the same picture.
-        rate = float(Fraction(30000, 1001) if opts.preview else Fraction(c.fps).limit_denominator(1001)) or 30.0
+        rate = _rate(s, opts)
         step, size = steady.crop_filter(s.steady, f"st{i}", size, rate, s.length, luts_dir(),
                                         finer=2 if opts.preview else 1)
         chain.append(step)

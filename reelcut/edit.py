@@ -110,6 +110,7 @@ class Edit:
     hdr_only: bool = False          # fill the length only with HLG (HDR) footage, so the video stays HDR
     even_light: bool = True         # even out the brightness of the shots (see light.py)
     steady: bool = True             # steady the shots that shake (see steady.py)
+    hold_exposure: bool = True      # undo the camera's own exposure changes within a shot (light.py)
     on_beat: bool = True            # with music: the cuts land on its beats (videos before it didn't)
     beats: "beatmod.Beats | None" = field(default=None, compare=False, repr=False)
                                     # the song's beats (moved by the user's nudge), if any

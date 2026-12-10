@@ -214,6 +214,25 @@ brightness with the slider, or put it back to Reelcut's choice. Making a 4K vide
 corrections takes about 1.7 times as long; the Preview uses a quick 8-bit version of the same
 curve.
 
+**Holding the exposure steady within a shot.** The camera's auto exposure also changes *during*
+a shot: when the drone tilts up and the sky comes into view, or the sun does, the camera turns its
+exposure down and the ground goes darker with it, then brighter again (in one test clip by more
+than two stops in two seconds). DJI drones record the exposure of every frame in the clip itself
+(the ISO and shutter speed, along with the gimbal's tilt), and Reelcut reads that record (half a
+second a clip). Within each shot it undoes the camera's changes frame by frame, around the shot's
+own middle, as if the exposure had been locked for the shot, the way drone pilots avoid it. The
+picture doesn't always follow the camera's record stop for stop (in test clips 0.3 to 0.8 of a
+stop for each stop recorded, and it varies within a clip), so each shot is evened out only as far
+as its picture followed: twice a second, Reelcut compares how much the same spots in the picture got
+brighter or darker with what the camera recorded. In 289 test shots this evened out the same
+spots' swings by about 45 % and made none worse; undoing the record fully made 60 of them worse.
+Where the hold brightens frames that have bright highlights, they are eased into the top of the
+range (like film's shoulder) instead of being cut off, and frames with the sun in them are not
+pushed far. Shots whose correction would be under 0.15 of a stop are left as filmed (that little
+doesn't show). It's on by default ("Hold the exposure steady within shots", under Video); the note
+under it names the shots it evens out. Clips from cameras that don't record their exposure are
+left as filmed.
+
 **Steadying shaky shots.** After making the preview copies, Reelcut follows how the picture
 moves through each clip (about a fifth of a second per second of footage, on the processor, in
 the background, remembered afterwards): it finds a few hundred corners in one frame, follows them
@@ -301,13 +320,15 @@ fading in and out. It goes to a new `Output` folder next to the clips; the clips
 
 Options: `--resolution 4k|1080p`, `--codec hevc|h264`, `--transition 1` (seconds, 0 = cuts),
 `--colour auto|hdr|normal` (auto = HDR when every shot is HLG), `--as-filmed` (don't even out the
-brightness), `--no-steady` (leave shots that shake as filmed), `--clip-sound speech|all|off` (the
+brightness), `--no-hold` (leave the camera's exposure changes within shots as filmed),
+`--no-steady` (leave shots that shake as filmed), `--clip-sound speech|all|off` (the
 clips' own sound), plus the same options as
 `proof_of_picks.py`.
 
 Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
-`tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`, `tools\test_space.py`.
+`tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`, `tools\test_space.py`,
+`tools\test_hold.py`.
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell

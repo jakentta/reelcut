@@ -52,6 +52,7 @@ def main() -> int:
     # Start from the usual choices, whatever an earlier run that stopped half-way left remembered.
     w.beat_box.setChecked(True)
     w.steady_box.setChecked(True)
+    w.hold_box.setChecked(True)
     w.order_box.setCurrentIndex(w.order_box.findData("time"))
 
     def wait(cond, what, timeout=900):
@@ -290,6 +291,32 @@ def main() -> int:
     else:
         check("None of the shots shake" in note, f"no shot shakes: {note}")
 
+    # Holding the exposure: DJI drones record the exposure of every frame, and where the camera
+    # changed it within a shot (the sky or the sun coming into view), that is undone.
+    wait(lambda: not w.is_busy("light"), "the light measured")
+    recorded = sum(w.cameras.get(c.key) is not None for c in all_clips)
+    check(recorded >= len(all_clips) - 3, f"the camera's own record of every frame read for {recorded} of {len(all_clips)} clips")
+    held = [x for x in e.active() if w.hold_of(x) is not None]
+    note = w.hold_note.text()
+    print("      exposure evened out by shot (stops):",
+          ", ".join(f"{numbers[id(x)]}: {w.hold_of(x).range:.2f} of {w.hold_of(x).swing:.2f}" for x in held) or "none")
+    if held:
+        check("evened out" in note and all(w._video_hold(x) is not None for x in held)
+              and all(w._video_hold(x) is None for x in e.active() if x not in held),
+              f"{len(held)} shots have their exposure held: {note}")
+        w._select(held[0])
+        check("evened out" in w.trim_label.text(), "the selected held shot says so too")
+        shot("4-held")
+        w.hold_box.setChecked(False)
+        check("Tick the box" in w.hold_note.text() and all(w._video_hold(x) is None for x in e.active())
+              and not w.settings.value("hold_exposure", True, type=bool),
+              f"holding off: left as filmed: {w.hold_note.text()}")
+        w.hold_box.setChecked(True)
+        check(all(w._video_hold(x) is not None for x in held), "and on again")
+        w._select(None)
+    else:
+        check("None of the shots needs it" in note, f"no shot needs its exposure held: {note}")
+
     # Preview
     t = time.time()
     w.make_preview(autoplay=True)
@@ -460,14 +487,17 @@ def main() -> int:
     saved = render_out.with_suffix(".reelcut")
     kept = json.loads(saved.read_text(encoding="utf-8"))
     check(saved.exists() and len(kept["video_shots"]) == len(e.active()) and kept["steady"] is True
-          and kept["on_beat"] is True
-          and sum("zoom" in v for v in kept["video_shots"]) == sum(w._video_steady(x) is not None for x in e.active()),
+          and kept["on_beat"] is True and kept["hold_exposure"] is True
+          and sum("zoom" in v for v in kept["video_shots"]) == sum(w._video_steady(x) is not None for x in e.active())
+          and sum("held" in v for v in kept["video_shots"]) == sum(w._video_hold(x) is not None for x in e.active()),
           f"its edit is saved next to it ({saved.stat().st_size / 1000:.0f} kB), "
-          f"{sum('zoom' in v for v in kept['video_shots'])} shots steadied")
+          f"{sum('zoom' in v for v in kept['video_shots'])} shots steadied, "
+          f"{sum('held' in v for v in kept['video_shots'])} with the exposure held")
     w.preset_box.setCurrentIndex(w.preset_box.findData("calm"))          # change things, to see them come back
     w.size_box.setCurrentIndex(0)
     w.target_box.setTime(QTime(0, 1, 0))
     w.steady_box.setChecked(False)
+    w.hold_box.setChecked(False)
     wait(lambda: not w.is_busy("repick"), "re-picking")
     t = time.time()
     w.open_edit(render_out)
@@ -476,6 +506,7 @@ def main() -> int:
     parts = {"shots": state(r) == before, "style": w.style == before_style, "length": abs(r.total() - 20) < 0.01,
              "size": w.size_box.currentIndex() == 1, "target": w._target_seconds() == 20,
              "label": "Reopened" in w.folder_label.text(), "steady": w.steady_box.isChecked() and r.steady,
+             "hold": w.hold_box.isChecked() and r.hold_exposure,
              "beat": w.beat_box.isChecked() and r.on_beat and r.beat is not None}
     if not all(parts.values()):
         print("     differs:", [k for k, v in parts.items() if not v], f"length {r.total():.2f}")
@@ -485,7 +516,7 @@ def main() -> int:
                     print("       now", a, "\n       was", b)
     check(state(r) == before and w.style == before_style and abs(r.total() - 20) < 0.01
           and w.size_box.currentIndex() == 1 and w._target_seconds() == 20 and "Reopened" in w.folder_label.text()
-          and parts["steady"] and parts["beat"],
+          and parts["steady"] and parts["hold"] and parts["beat"],
           f"reopened in {time.time() - t:.1f} s: the same {len(r.active())} shots, trims, ticks, brightness and settings")
     shot("7-reopened")
 
@@ -506,6 +537,7 @@ def main() -> int:
     # Leave the remembered settings as a person would expect them.
     w._show_details(False)
     w.steady_box.setChecked(True)
+    w.hold_box.setChecked(True)
     w.size_box.setCurrentIndex(0)
     w.target_box.setTime(QTime(0, 2, 0))
     w._load_song(args.music)

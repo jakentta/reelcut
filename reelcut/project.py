@@ -52,6 +52,7 @@ class Saved:
     clip_sound: str = "off"        # the clips' own sound (see sound.py); videos before it had none
     music_credit: str = ""
     steady: bool = False           # shots that shake steadied (see steady.py); videos before it weren't
+    hold_exposure: bool = False    # the camera's exposure changes within shots undone (light.py); ditto
     on_beat: bool = False          # cuts on the music's beats (see edit.py); videos before it weren't
     beat_offset: int = 0           # the user's nudge to the beats, in thousandths of a second
     bar_shift: int = 0             # ... and how many beats later the bars start
@@ -109,6 +110,7 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
         "size": list(size), "codec": codec, "colour": colour,
         "even_light": edit.even_light,
         "steady": edit.steady,
+        "hold_exposure": edit.hold_exposure,
         "on_beat": edit.beat is not None,
         **({"beat_offset": int(beat_offset), "bar_shift": int(bar_shift) % 4,
             "tempo": round(edit.beats.tempo, 3)} if edit.beat is not None else {}),
@@ -118,7 +120,8 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
         # A record of exactly what is in the video, shot by shot, and how each joins the next.
         "video_shots": [{"clip": clip_index[v.clip.key], "start": round(v.start, 3), "end": round(v.end, 3),
                          "stops": v.stops, "black": v.black,
-                         **({"zoom": round(v.steady.zoom, 4)} if v.steady is not None and v.steady.steadied else {})}
+                         **({"zoom": round(v.steady.zoom, 4)} if v.steady is not None and v.steady.steadied else {}),
+                         **({"held": round(v.hold.range, 2)} if v.hold is not None else {})}
                         for v in video_shots],
         "joins": [[j.xfade or "cut", j.duration] for j in joins],
     }
@@ -160,6 +163,7 @@ def load(path: Path) -> Saved:
             video=d.get("video", ""), video_shots=list(d.get("video_shots", [])),
             clip_sound=d.get("clip_sound", "off") if d.get("clip_sound") in ("speech", "all", "off") else "off",
             music_credit=str(d.get("music_credit") or ""), steady=bool(d.get("steady", False)),
+            hold_exposure=bool(d.get("hold_exposure", False)),
             on_beat=bool(d.get("on_beat", False)), beat_offset=int(d.get("beat_offset", 0)),
             bar_shift=int(d.get("bar_shift", 0)) % 4)
     except (KeyError, TypeError, ValueError, IndexError) as ex:
@@ -265,7 +269,7 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
 
     e = edits.Edit(shots, style=saved.style, order=saved.order, length_mode=saved.length_mode,
                    target=saved.target, music_end=saved.music_end, even_light=saved.even_light,
-                   steady=saved.steady, on_beat=saved.on_beat)
+                   steady=saved.steady, hold_exposure=saved.hold_exposure, on_beat=saved.on_beat)
     if e.order in ("time", "buildup"):
         edits.apply_order(e)
     return e, kept

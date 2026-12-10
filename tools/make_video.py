@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import light, media, paths, pipeline, render, sheet, sound, steady  # noqa: E402
+from reelcut import camera, light, media, paths, pipeline, render, sheet, sound, steady  # noqa: E402
 
 
 def main() -> int:
@@ -30,6 +30,9 @@ def main() -> int:
                     help="auto = HDR (HLG) when every shot is HLG footage, otherwise normal colour")
     ap.add_argument("--as-filmed", action="store_true",
                     help="leave each shot's brightness as filmed (normally dark and bright shots are evened out)")
+    ap.add_argument("--no-hold", action="store_true",
+                    help="leave the camera's own exposure changes within each shot as filmed (normally, in "
+                         "clips from DJI drones, they are evened out)")
     ap.add_argument("--no-steady", action="store_true",
                     help="leave shots that shake as filmed (normally they are steadied, enlarged a few per cent)")
     ap.add_argument("--clip-sound", choices=list(sound.MODES), default="speech",
@@ -59,6 +62,16 @@ def main() -> int:
                                                     for x in shots) + " stops")
     if args.shots:
         shots = shots[:args.shots]
+    if not args.no_hold:
+        # The camera's own record of each frame (DJI drones): undo its exposure changes within shots.
+        held = []
+        for i, s in enumerate(shots, 1):
+            lit, cam = light.measure(s.clip), camera.read(s.clip)
+            s.hold = light.hold(cam, lit, s.start, s.end, s.clip.colour, s.stops) if lit and cam else None
+            if s.hold is not None:
+                held.append(f"{i} ({s.hold.range:.1f})")
+        print("Exposure held steady (stops evened out): shots " + ", ".join(held) if held else
+              "No shot needs its exposure held.")
     if not args.no_steady:
         # Follow the picture in each clip's preview copy (about a fifth of a second per second of
         # footage, then remembered) and steady the shots that shake.

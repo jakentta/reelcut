@@ -37,7 +37,7 @@ UNUSED_DAYS = 60
 MARK = "last-used"
 BIG = ("stills",)                                   # folders of a clip that can be made again
 BIG_FILES = re.compile(r"preview-v\d+\.mp4$")       # ... and files
-VERSIONED = re.compile(r"^(preview|light|motion)-v(\d+)\.(mp4|json|npz)$")
+VERSIONED = re.compile(r"^(preview|light|motion|camera)-v(\d+)\.(mp4|json|npz)$")
 NOT_CLIPS = {"luts", "music", "music-library", "preview", "sound"}
 
 
@@ -71,8 +71,8 @@ def _size(p: Path) -> int:
 
 
 def _current_versions() -> dict[str, int]:
-    from . import light, proxies, steady
-    return {"preview": proxies.VERSION, "light": light.VERSION, "motion": steady.VERSION}
+    from . import camera, light, proxies, steady
+    return {"preview": proxies.VERSION, "light": light.VERSION, "motion": steady.VERSION, "camera": camera.VERSION}
 
 
 @dataclass

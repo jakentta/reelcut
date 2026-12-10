@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSpinBox, QSplitter,
                                QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
 
-from . import ai, library, light, media, music, paths, pipeline, project, proxies, render, sound, space, steady, styles
+from . import ai, camera, library, light, media, music, paths, pipeline, project, proxies, render, sound, space, steady, styles
 from . import edit as edits
 from . import finder, spacebox
 from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, mmss, picture_text, short_name
@@ -101,6 +101,8 @@ class MainWindow(QMainWindow):
         self.motions: dict[str, steady.Motion] = {}  # how the picture moves in each clip, by clip key
         self.motion_progress: tuple[int, int] | None = None
         self._steadies: dict[tuple, steady.Steady] = {}
+        self.cameras: dict[str, camera.Camera | None] = {}   # the camera's record of each frame (DJI), by clip key
+        self._holds: dict[tuple, light.Hold | None] = {}
         self._restore: tuple | None = None            # a saved edit waiting for its clips' analysis
         self.reopened: str = ""                      # the video whose edit is open, if reopened
         self.reopen_note: str = ""
@@ -460,6 +462,9 @@ class MainWindow(QMainWindow):
         self.steady_box.blockSignals(True)          # as in the saved video, without changing the default
         self.steady_box.setChecked(saved.steady)
         self.steady_box.blockSignals(False)
+        self.hold_box.blockSignals(True)            # (the same for holding the exposure)
+        self.hold_box.setChecked(saved.hold_exposure)
+        self.hold_box.blockSignals(False)
         self.beat_box.blockSignals(True)            # (the same for the cuts on the beat)
         self.beat_box.setChecked(saved.on_beat)
         self.beat_box.blockSignals(False)
@@ -606,12 +611,16 @@ class MainWindow(QMainWindow):
         self.start_light(clips)
 
     def start_light(self, clips: list[media.Clip]):
-        """Measures the light in the clips not measured before (about 4 s per 80 s of 4K)."""
+        """Measures the light in the clips not measured before (about 4 s per 80 s of 4K), and
+        reads the camera's own record of every frame where there is one (DJI drones; half a second
+        a clip), for holding the exposure steady within shots."""
         for c in clips:
             got = light.cached(c)
             if got is not None:
                 self.lights[c.key] = got
-        todo = [c for c in clips if c.key not in self.lights and light.measurable(c)]
+            if c.key not in self.cameras and camera.known(c):
+                self.cameras[c.key] = camera.read(c)
+        todo = [c for c in clips if (c.key not in self.lights and light.measurable(c)) or c.key not in self.cameras]
         if not todo:
             return
 
@@ -621,12 +630,14 @@ class MainWindow(QMainWindow):
                     raise media.Cancelled
                 job.progress.emit((i, len(todo), None))
                 got = light.measure(c, cancel=job.cancelled)
-                job.progress.emit((i + 1, len(todo), (c.key, got)))
+                job.progress.emit((i + 1, len(todo), (c.key, got, camera.read(c))))
 
         def progress(p):
             done, total, got = p
-            if got and got[1] is not None:
-                self.lights[got[0]] = got[1]
+            if got:
+                if got[1] is not None:
+                    self.lights[got[0]] = got[1]
+                self.cameras[got[0]] = got[2]
             self.light_progress = (done, total)
             if self.edit is not None and (done == total or done % 4 == 0):
                 self._relight()                # the corrections fill in as the clips are measured
@@ -1098,6 +1109,18 @@ class MainWindow(QMainWindow):
         self.light_note.setWordWrap(True)
         self.light_note.setStyleSheet("color:#9aa0a8;")
         lay.addWidget(self.light_note)
+        self.hold_box = QCheckBox("Hold the exposure steady within shots")
+        self.hold_box.setToolTip("A drone's camera turns its exposure down when the sky or the sun comes into "
+                                 "view, and the ground goes darker with it. DJI drones record the exposure of "
+                                 "every frame, so Reelcut can undo those changes within a shot, as if the "
+                                 "exposure had been locked. Highlights are eased in, never cut off flat.")
+        self.hold_box.setChecked(self.settings.value("hold_exposure", True, type=bool))
+        self.hold_box.toggled.connect(self._hold_changed)
+        lay.addWidget(self.hold_box)
+        self.hold_note = QLabel("")
+        self.hold_note.setWordWrap(True)
+        self.hold_note.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(self.hold_note)
         self.steady_box = QCheckBox("Steady the shots that shake")
         self.steady_box.setToolTip("Wind can make a drone shot shake. Those shots are held still by moving the "
                                    "picture against the shake, enlarged a little (at most 5 %) so the edges "
@@ -1298,6 +1321,7 @@ class MainWindow(QMainWindow):
         e.hdr_only = self._picks_hdr() and self.settings.value("colour", "hdr") == "hdr"
         e.even_light = self.even_box.isChecked()
         e.steady = self.steady_box.isChecked()
+        e.hold_exposure = self.hold_box.isChecked()
         e.on_beat = self.beat_box.isChecked()
         e.beats = self._song_beats()
 
@@ -1380,6 +1404,7 @@ class MainWindow(QMainWindow):
         self._sound_state()
         self._beat_state()
         self._light_note()
+        self._hold_note()
         self._steady_note()
         self._colour_state()
         self._update_trim()
@@ -1572,7 +1597,8 @@ class MainWindow(QMainWindow):
         state = "in the video" if s.enabled else "not in the video"
         self.trim_label.setText(f"<b>{short_name(s.clip)}</b>  {mmss(s.start, True)} – {mmss(s.end, True)}  "
                                 f"({s.length:.1f} s, {state})<br>"
-                                f"<span style='color:#9aa0a8'>{s.description}</span>" + self._steady_line(s))
+                                f"<span style='color:#9aa0a8'>{s.description}</span>" + self._hold_line(s)
+                                + self._steady_line(s))
         self.untrim.setEnabled(s.locked)
         self._show_bright()
 
@@ -1639,6 +1665,65 @@ class MainWindow(QMainWindow):
         if down:
             parts.append(f"bright ones darkened by up to {-down:.1f}")
         self.light_note.setText(f"{', '.join(parts).capitalize()}. Click a shot to change its own brightness.")
+
+    # ------------------------------------------------------------------ holding the exposure
+    def hold_of(self, s: edits.EditShot) -> light.Hold | None:
+        """How a shot's exposure is held steady (None: the camera hardly changed it, the picture
+        didn't follow, or the clip has no record of its exposure)."""
+        cam, lit = self.cameras.get(s.clip.key), self.lights.get(s.clip.key)
+        if cam is None or lit is None or self.edit is None:
+            return None
+        stops = s.correction(self.edit.even_light)[0]
+        k = (s.clip.key, round(s.start, 3), round(s.end, 3), round(stops, 2))
+        if k not in self._holds:
+            if len(self._holds) > 2000:
+                self._holds.clear()
+            self._holds[k] = light.hold(cam, lit, s.start, s.end, s.clip.colour, stops)
+        return self._holds[k]
+
+    def _video_hold(self, s: edits.EditShot) -> light.Hold | None:
+        """The hold a shot gets in the video: only when the option is on."""
+        return self.hold_of(s) if self.edit is not None and self.edit.hold_exposure else None
+
+    def _hold_changed(self, on):
+        self.settings.setValue("hold_exposure", on)
+        if self.edit is not None:
+            self.edit.hold_exposure = on
+        self.refresh()
+
+    def _hold_line(self, s: edits.EditShot) -> str:
+        h = self.hold_of(s)
+        if h is None:
+            return ""
+        if self.edit.hold_exposure:
+            return (f"<br><span style='color:#7fc8a9'>The camera changed its exposure by {h.swing:.1f} stops "
+                    f"during this shot; that is evened out (by up to {h.range:.1f}).</span>")
+        return (f"<br><span style='color:#e0a35f'>The camera changed its exposure by {h.swing:.1f} stops during "
+                f"this shot. Tick “Hold the exposure steady within shots” to even it out.</span>")
+
+    def _hold_note(self):
+        e = self.edit
+        if e is None:
+            return
+        if self.light_progress and self.light_progress[0] < self.light_progress[1]:
+            self.hold_note.setText("")                  # (the note above says the light is being measured)
+            return
+        if not any(self.cameras.get(s.clip.key) is not None for s in e.active()):
+            self.hold_note.setText("For clips from DJI drones, which record the exposure of every frame. "
+                                   "These clips don't.")
+            return
+        held = [(i + 1, h) for i, s in enumerate(e.active()) if (h := self.hold_of(s)) is not None]
+        if not held:
+            self.hold_note.setText("None of the shots needs it: the camera kept the exposure steady in them.")
+            return
+        which = f"Shot{'s' if len(held) > 1 else ''} {_numbers([n for n, _ in held])}"
+        if e.hold_exposure:
+            most = max(h.range for _, h in held)
+            self.hold_note.setText(f"{which}: the camera changed its exposure during the shot (as it does when the "
+                                   f"sky or the sun comes into view), so that is evened out, by up to {most:.1f} stops.")
+        else:
+            self.hold_note.setText(f"{which}: the camera changed its exposure during the shot. Tick the box to "
+                                   f"even it out.")
 
     # ------------------------------------------------------------------ steadying
     def steady_of(self, s: edits.EditShot) -> steady.Steady | None:
@@ -1966,8 +2051,8 @@ class MainWindow(QMainWindow):
         if e is None or not e.active() or self.is_busy("render"):
             return
         self.preview_wanted = True
-        shots = [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light), steady=self._video_steady(s))
-                 for s in e.active()]
+        shots = [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light), steady=self._video_steady(s),
+                             hold=self._video_hold(s)) for s in e.active()]
         opts = render.preview_options(joins=e.joins(), **self._music_options())
         marks = e.starts()
         self.preview_n += 1
@@ -2028,8 +2113,8 @@ class MainWindow(QMainWindow):
             return
         w, h = self.size_box.currentData()
         out = render.output_path(self.analysis.folder)
-        shots = [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light), steady=self._video_steady(s))
-                 for s in e.active()]
+        shots = [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light), steady=self._video_steady(s),
+                             hold=self._video_hold(s)) for s in e.active()]
         hdr = self._hdr()
         opts = render.RenderOptions(width=w, height=h, joins=e.joins(), codec=self.codec_box.currentData(),
                                     hdr=hdr, **self._music_options())
