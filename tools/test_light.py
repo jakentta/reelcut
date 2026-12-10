@@ -63,7 +63,8 @@ def test_span_and_target():
 
 def test_preview_matches_the_conversion():
     hlg, normal = light._hlg_to_normal()
-    assert normal[0] == 0 and abs(np.interp(0.75, hlg, normal) - 1.0) < 0.01   # HLG white -> normal white
+    assert normal[0] == 0 and abs(np.interp(0.75, hlg, normal) - 0.87) < 0.02   # HLG white -> near the top
+    assert np.all(np.diff(normal) > 0) and normal[-1] > 0.98                    # nothing cut off
     # Brightening in the Preview: an HLG level, converted, corrected = corrected, then converted.
     for v in (0.2, 0.35, 0.5):
         n = np.interp(v, hlg, normal)

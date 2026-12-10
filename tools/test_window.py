@@ -55,6 +55,8 @@ def main() -> int:
     w.steady_box.setChecked(True)
     w.hold_box.setChecked(True)
     w.order_box.setCurrentIndex(w.order_box.findData("time"))
+    for key in ("size_tall", "size_square"):          # the sizes remembered for the other shapes
+        w.settings.remove(key)
     w.shape_box.setCurrentIndex(w.shape_box.findData("wide"))
     for box in (w.title_edit, w.subtitle_edit, w.end_edit):
         box.setText("")

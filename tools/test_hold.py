@@ -186,7 +186,7 @@ def test_old_edits_and_unheld_shots_are_unchanged():
                                 Path("out.mp4"), render.RenderOptions())[0]
     g = held[held.index("-filter_complex") + 1]
     assert "sendcmd=f=hold-" in g and "lut1d@hold0=file=hlg-" in g
-    assert g.index("lut1d@hold0") < g.index("zscale")                       # before HLG is converted
+    assert g.index("lut1d@hold0") < g.index("lut3d=file=hlg-to-normal")     # before HLG is converted
 
 
 if __name__ == "__main__":

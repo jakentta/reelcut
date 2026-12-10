@@ -178,7 +178,7 @@ def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = No
         if progress:
             progress("checks", n, len(clips), None)
         checks[c.key] = technical.analyse(c, all_stills[c.key])
-        verdicts[c.key] = technical.judge(checks[c.key], hdr=c.colour != "normal")
+        verdicts[c.key] = technical.judge(checks[c.key])
 
     # 3. The AI
     gpu = gpu_name()

@@ -3,7 +3,9 @@
 Made on the graphics card while the AI looks at the footage, cached, and used for the hover
 previews of the picks and for the Preview of the whole edit. The final video always comes from
 the original clips. The copies are 960x540 at 30 frames per second, already in normal colour,
-with a keyframe every half second so the player can jump anywhere instantly.
+with a keyframe every half second so the player can jump anywhere instantly. HLG footage is
+converted the same way as for a video in normal colour (colour.py, through stills.colour_filter),
+so the Preview shows it as the video will.
 """
 from __future__ import annotations
 
@@ -19,7 +21,7 @@ from .stills import colour_filter
 
 WIDTH, HEIGHT = 960, 540
 FPS = "30000/1001"
-VERSION = 1
+VERSION = 2           # 2: HLG converted by colour.py (highlights kept, not cut off)
 
 
 def proxy_path(clip: Clip) -> Path:
@@ -82,7 +84,7 @@ def _make(clip: Clip, out: Path, progress, cancel) -> Path:
     tmp = out.with_suffix(".part.mp4")
     for gpu in (True, False):
         proc = subprocess.Popen(_command(clip, tmp, gpu), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, creationflags=NO_WINDOW)
+                                text=True, creationflags=NO_WINDOW, cwd=paths.luts_dir())
         for line in proc.stdout:
             m = _TIME.match(line.strip())
             if m and progress:

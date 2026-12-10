@@ -82,6 +82,14 @@ def cache_dir() -> Path:
     return _sub("cache")
 
 
+def luts_dir() -> Path:
+    """Where colour tables and curves are written; ffmpeg runs in this folder and is given bare file
+    names, so a Windows path never has to be squeezed into a filter description."""
+    d = cache_dir() / "luts"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def models_dir() -> Path:
     return _sub("models")
 

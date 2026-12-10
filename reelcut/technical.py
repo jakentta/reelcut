@@ -20,7 +20,7 @@ from . import paths
 from .media import Clip
 from .stills import Stills
 
-VERSION = 1
+VERSION = 2           # 2: measured on stills in the new HLG colours (stills VERSION 2)
 _W = 384  # movement is measured on half-size stills; plenty for whole-frame motion
 
 
@@ -113,18 +113,19 @@ class TechVerdict:
     notes: list[str]     # plain-English reasons
 
 
-def judge(checks: list[StillCheck], hdr: bool = False) -> list[TechVerdict]:
+def judge(checks: list[StillCheck]) -> list[TechVerdict]:
     """Turns the raw measurements into a quality factor per still.
 
     Sharpness depends on what is in the picture (plain sky is never "sharp"), so blur is a
-    sudden drop compared with the stills around it, not a fixed number. For HLG/PQ clips the
-    stills' bright parts are clipped by the conversion to normal colour, so blown-out sky is
-    only flagged when most of the picture is white.
+    sudden drop compared with the stills around it, not a fixed number. HLG stills are converted
+    with their highlights eased in (colour.py), so the top of a still means the camera itself ran
+    out of room there, as with normal footage. (With the plain conversion used before, 55-100 % of
+    the stills of the HLG test clips had over 12 % of the picture cut to white, so HDR clips needed
+    a looser limit; now none do.)
     """
     if not checks:
         return []
     sharps = np.array([c.sharp for c in checks])
-    hi_limit = 0.35 if hdr else 0.12
     out = []
     for i, c in enumerate(checks):
         f, notes = 1.0, []
@@ -134,7 +135,7 @@ def judge(checks: list[StillCheck], hdr: bool = False) -> list[TechVerdict]:
             f *= 0.6; notes.append("blurry")
         elif rel < 0.7:
             f *= 0.85; notes.append("a bit soft")
-        if c.clipped_hi > hi_limit:
+        if c.clipped_hi > 0.12:
             f *= 0.85; notes.append("too bright in places")
         if c.clipped_lo > 0.20 or c.bright < 35:
             f *= 0.85; notes.append("too dark")

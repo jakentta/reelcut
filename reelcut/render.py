@@ -4,7 +4,8 @@ One ffmpeg run does it all, so the footage is compressed only once:
   - each moment is read straight from its original file (decoded on the graphics card),
   - a shot that shakes is steadied (see steady.py): a slightly smaller window follows the shake,
   - each shot's exposure correction is applied (see light.py), in the footage's own colour,
-  - HLG footage is converted to normal colour, everything is brought to the same size and
+  - HLG footage is converted to normal colour with its highlights eased in (see colour.py),
+    everything is brought to the same size and
     frame rate; for a tall or square video, a window of that shape is cut from each shot (see
     shape.py), where the user placed it,
   - neighbouring shots are joined with a hard cut or a transition (a dissolve, wipe, zoom and so
@@ -36,6 +37,7 @@ from pathlib import Path
 import numpy as np
 
 from . import light, paths, proxies, shape, steady, titles
+from .colour import hlg_filter
 from .media import NO_WINDOW, Cancelled, Clip
 from .styles import Join
 
@@ -134,7 +136,7 @@ def _source(s: Shot, opts: RenderOptions) -> Path:
 def luts_dir() -> Path:
     """Where the correction curves are written; ffmpeg runs in this folder and is given bare file
     names, so a Windows path never has to be squeezed into the filter description."""
-    return paths.cache_dir() / "luts"
+    return paths.luts_dir()
 
 
 HOLD_STEP = 0.02     # stops: the held exposure changes in steps this small (1.4 %, too little to see)
@@ -210,6 +212,17 @@ def _light_filter(s: Shot, opts: RenderOptions, i: int = 0) -> list[str]:
             f"scale=out_color_matrix={matrix}:in_range=pc:out_range=tv:threads=0", "format=yuv444p10le"]
 
 
+_TO_YUV = ["scale=out_color_matrix=bt2020:in_range=pc:out_range=tv:threads=0", "format=yuv444p10le"]
+_TO_RGB = ["scale=in_color_matrix=bt2020:in_range=tv:out_range=pc:threads=0", "format=gbrp16le"]
+
+
+def _then(chain: list[str], more: list[str]) -> list[str]:
+    """`more` after `chain`, leaving out a step back to YUV that the next step would undo."""
+    if chain[-2:] == _TO_YUV and more[:2] == _TO_RGB:
+        return chain[:-2] + more[2:]
+    return chain + more
+
+
 def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: int | None = None) -> str:
     W, H = opts.width, opts.height
     c = s.clip
@@ -223,8 +236,9 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: in
     elif opts.preview:
         pass   # the preview copies are already in normal colour
     elif c.colour == "hlg":
-        chain.append("zscale=tin=arib-std-b67:pin=bt2020:min=bt2020nc:t=bt709:p=bt709:m=bt709:r=tv"
-                     ":dither=error_diffusion")
+        # Highlights eased in rather than cut off (colour.py). Straight on from the exposure
+        # correction's 16-bit colour if there is one, without a trip to YUV and back between.
+        chain = _then(chain, hlg_filter(luts_dir()))
     elif c.colour == "pq":
         chain.append("zscale=tin=smpte2084:pin=bt2020:min=bt2020nc:t=linear:npl=203,format=gbrpf32le,"
                      "zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv:dither=error_diffusion")

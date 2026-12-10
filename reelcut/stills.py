@@ -3,7 +3,8 @@
 Drone and action cameras store a complete picture (a "keyframe") every half second or so.
 Decoding only those is many times faster than decoding every frame, and gives a still every
 half second for free. Clips with keyframes further apart are decoded in full instead.
-High-dynamic-range footage (HLG, PQ) is converted to normal colour so stills look natural.
+High-dynamic-range footage (HLG, PQ) is converted to normal colour so stills look natural; HLG the
+same way as for the video (colour.py), so the shots' pictures in the window match the Preview.
 """
 from __future__ import annotations
 
@@ -14,12 +15,13 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import paths, space
+from . import colour, paths, space
 from .media import NO_WINDOW, Cancelled, Clip
 
 STILL_WIDTH = 768
 STEP = 0.5            # seconds between stills when keyframes are too far apart
-VERSION = 1           # change when the way stills are made changes, so old caches are redone
+VERSION = 2           # change when the way stills are made changes, so old caches are redone
+                      # 2: HLG converted by colour.py (highlights kept, not cut off)
 
 _PTS = re.compile(r"Parsed_showinfo.*?\bn:\s*(\d+).*?\bpts_time:\s*([-\d.]+)")
 
@@ -40,8 +42,10 @@ def _size(clip: Clip) -> tuple[int, int]:
 
 
 def colour_filter(clip: Clip) -> str:
+    """The ffmpeg steps that turn HDR footage into normal colour ("" for footage already in it),
+    for the stills and the preview copies. ffmpeg must run in paths.luts_dir()."""
     if clip.colour == "hlg":
-        return "zscale=tin=arib-std-b67:pin=bt2020:min=bt2020nc:t=bt709:p=bt709:m=bt709:r=tv"
+        return ",".join(colour.hlg_filter(paths.luts_dir()))
     if clip.colour == "pq":
         return ("zscale=tin=smpte2084:pin=bt2020:min=bt2020nc:t=linear:npl=203,format=gbrpf32le,"
                 "zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv")
@@ -75,7 +79,7 @@ def _command(clip: Clip, out_dir: Path, gpu: bool, every_frame: bool) -> list[st
 def _run(cmd: list[str], clip: Clip, progress, cancel) -> list[float] | None:
     """Runs ffmpeg, returns the time of every still written, or None if it failed."""
     proc = subprocess.Popen(cmd, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, text=True,
-                            encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
+                            encoding="utf-8", errors="replace", creationflags=NO_WINDOW, cwd=paths.luts_dir())
     times = []
     for line in proc.stderr:
         m = _PTS.search(line)

@@ -72,7 +72,7 @@ def test_colour_size_and_frame_rate():
              render.Shot(clip("small.MP4", fps=30000 / 1001, w=1920, h=1080, transfer="bt709", depth=8), 0, 5)]
     cmd, _ = render.build_command(shots, Path("out.mp4"), render.RenderOptions())
     parts = graph(cmd).split(";")
-    assert "arib-std-b67" in parts[0] and "arib-std-b67" not in parts[1]
+    assert "lut3d=file=hlg-to-normal" in parts[0] and "lut3d" not in parts[1]   # only HLG is converted
     resized = [bool(re.search(r"(?<!z)scale=3840:2160", p)) for p in parts[:3]]
     assert resized == [False, False, True], resized   # only the 1080p clip is enlarged
     # Most of the video's time is 59.94 fps, so the whole video is.
@@ -94,7 +94,7 @@ def test_all_hlg_stays_hdr_for_youtube():
     assert render.can_be_hdr(shots)
     cmd, _ = render.build_command(shots, Path("out.mp4"), render.RenderOptions(hdr=True, codec="h264"))
     g = graph(cmd)
-    assert "zscale" not in g and "yuv420p," not in g          # never converted to normal colour
+    assert "zscale" not in g and "lut3d" not in g and "yuv420p," not in g   # never converted to normal colour
     assert "setparams=color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc:range=tv" in g
     assert g.split(";")[-1].rstrip("[vout]").endswith("format=p010le")
     # HDR is always 10-bit H.265, even if H.264 was chosen, labelled as HLG / BT.2020.
@@ -153,7 +153,10 @@ def test_exposure_curve_only_where_needed():
     assert "lut1d" not in parts[1]                                   # nothing to correct
     assert "lut1d=file=normal-" in parts[2] and "in_color_matrix=bt709" in parts[2]
     # The curve comes before HLG is converted to normal colour, so it works on the original light.
-    assert parts[0].index("lut1d") < parts[0].index("zscale")
+    assert parts[0].index("lut1d") < parts[0].index("lut3d=file=hlg-to-normal")
+    # ... straight on in 16-bit colour, with no trip to YUV and back between the two.
+    assert "lut1d=file=hlg-" in parts[0] and "format=gbrp16le,lut3d" not in parts[0]
+    assert parts[0].count("format=gbrp16le") == 1 and "zscale" not in parts[0]
     name = parts[0].split("lut1d=file=")[1].split(",")[0]
     assert (render.luts_dir() / name).exists()
     # The Preview's copies are in normal colour already: their own matching curve.

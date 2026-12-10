@@ -58,7 +58,8 @@ Wind can make a drone shot shake. Reelcut finds the shots that shake and steadie
 are left exactly as filmed.
 
 When every shot is HLG (HDR) footage, the video stays HDR: 10-bit H.265 in HLG, labelled so
-that YouTube recognises it as HDR. Otherwise everything is converted to normal colour.
+that YouTube recognises it as HDR. Otherwise everything is converted to normal colour, with the
+bright parts of HDR footage (a sunny field, the sky) eased in rather than cut off.
 
 Every video Reelcut makes has its edit saved next to it, so you can reopen it later (drop the
 video into the window), change anything, and make it again.
@@ -297,6 +298,21 @@ title from just after the start for about four seconds, the end text over the la
 out with the video. A long title is made smaller, or put on two lines, to fit a tall video. In an
 HDR video the text is the white of paper (about 200 nits), not the brightest the screen can show.
 
+**HDR footage in a normal-colour video.** HLG footage holds far more brightness than normal
+colour can show: the white of paper sits three quarters of the way up, and everything above it is
+room for highlights. The usual conversion puts that white at the very top of normal colour and
+cuts off everything brighter. In bright daylight that is a canola field, a sunny road and most of
+the sky, which came out as flat colour with no texture (30-74 % of the picture in the test clips),
+and the mid-tones a fifth too bright. Reelcut converts the way the broadcasters' guide to HLG
+(ITU-R BT.2408) recommends: mid-tones go where the guide puts them (grass at half brightness,
+white at 90 %), highlights are eased into the top instead of cut off, so crops and clouds keep
+their texture, and colours too vivid for normal colour are moved gently toward grey of the same
+brightness rather than clipped. It is worked out once as a colour table that ffmpeg applies,
+which takes slightly longer than the usual conversion (about 2 s more per 4 s of 4K footage).
+The Preview's copies and the shots' pictures are converted the same way, so the window shows what
+the video will. (The AI's answers about earlier stills are kept: they are saved by clip and time,
+so only the stills themselves are made again, in a few seconds per clip.)
+
 **Reopening a video.** Next to "Reelcut 2026-12-10 14-05.mp4" Reelcut saves
 "Reelcut 2026-12-10 14-05.reelcut", a small text file with the clips, every setting, and each
 shot's start, end, tick and brightness, plus a record of exactly what went into the video. Drop
@@ -355,7 +371,7 @@ clips' own sound), plus the same options as
 Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
 `tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`, `tools\test_space.py`,
-`tools\test_hold.py`, `tools\test_shape.py`.
+`tools\test_hold.py`, `tools\test_shape.py`, `tools\test_colour.py`.
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell

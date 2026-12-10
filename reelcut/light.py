@@ -149,21 +149,11 @@ def curve(signal, colour: str, stops: float, black: float, eased: bool = False):
 
 @functools.lru_cache(maxsize=1)
 def _hlg_to_normal() -> tuple[np.ndarray, np.ndarray]:
-    """How the conversion of HLG footage to normal colour (stills.colour_filter, used for the
-    preview copies) maps grey: HLG signal -> normal signal, measured by running it on a grey ramp."""
-    codes = np.arange(64, 941, dtype=np.uint16)                      # 10-bit grey, video range
-    n = len(codes)
-    planes = np.stack([codes, np.full(n, 512, np.uint16), np.full(n, 512, np.uint16)])
-    from .stills import colour_filter
-    probe = Clip(path=Path("ramp"), duration=1, width=n, height=1, fps=1, codec="", pix_fmt="", bit_depth=10,
-                 transfer="arib-std-b67", primaries="bt2020", matrix="bt2020nc", camera="", recorded=None,
-                 size=0, mtime_ns=0)
-    out = subprocess.run([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-f", "rawvideo", "-pix_fmt",
-                          "yuv444p10le", "-s", f"{n}x1", "-i", "-", "-vf", f"{colour_filter(probe)},format=yuv444p16le",
-                          "-f", "rawvideo", "-"], input=planes.tobytes(), capture_output=True,
-                         creationflags=NO_WINDOW).stdout
-    y = np.frombuffer(out, np.uint16)[:n].astype(np.float64) / 256          # 16-bit -> 8-bit scale
-    return (codes - 64) / 876, np.clip((y - 16) / 219, 0, 1)
+    """How the conversion of HLG footage to normal colour (colour.py, used for the preview copies
+    and the video) maps grey: HLG signal -> normal signal."""
+    from .colour import grey
+    hlg = np.linspace(0, 1, 1025)
+    return hlg, grey(hlg)
 
 
 def preview_curve(signal, colour: str, stops: float, black: float, eased: bool = False):
@@ -174,7 +164,7 @@ def preview_curve(signal, colour: str, stops: float, black: float, eased: bool =
     if colour != "hlg":
         return curve(s, "normal", stops, black, eased)
     hlg, normal = _hlg_to_normal()
-    top = int(np.argmax(normal >= normal.max() - 1e-6))           # where the conversion clips
+    top = int(np.argmax(normal >= normal.max() - 1e-6))           # where the conversion stops rising
     back = np.interp(s, normal[:top + 1], hlg[:top + 1])
     return np.interp(curve(back, "hlg", stops, black, eased), hlg, normal)
 

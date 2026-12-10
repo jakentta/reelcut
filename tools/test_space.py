@@ -24,6 +24,9 @@ paths.models_dir = lambda: TMP / "models"
 DAY = 86400
 
 
+PREVIEW = f"preview-v{space._current_versions()['preview']}.mp4"   # the copy as made now
+
+
 def clip_folder(key: str, days_ago: float) -> Path:
     d = TMP / "cache" / key
     (d / "stills").mkdir(parents=True, exist_ok=True)
@@ -33,7 +36,7 @@ def clip_folder(key: str, days_ago: float) -> Path:
     (d / f"camera-v{space._current_versions()['camera']}.json").write_text("{}" * 100)
     (d / "motion-v1.npz").write_bytes(b"x" * 3000)     # measured the older way: no longer used
     (d / "motion-v2.npz").write_bytes(b"x" * 3000)
-    (d / "preview-v1.mp4").write_bytes(b"x" * 400_000)
+    (d / PREVIEW).write_bytes(b"x" * 400_000)
     for i in range(5):
         (d / "stills" / f"{i:05d}.jpg").write_bytes(b"x" * 40_000)
     (d / "stills" / "index.json").write_text("{}")
@@ -56,10 +59,10 @@ def test_what_is_kept_and_what_is_cleared():
     u = space.usage(None)
     assert len(u.clips) == 3 and u.big == 3 * (400_000 + 5 * 40_000 + 2), u.big
     freed = space.free(keep={listed.name})
-    assert not (old / "stills").exists() and not (old / "preview-v1.mp4").exists()
+    assert not (old / "stills").exists() and not (old / PREVIEW).exists()
     assert (old / "ai-1234.json").exists() and (old / "technical.json").exists() and (old / "motion-v2.npz").exists()
-    assert (new / "stills").exists() and (new / "preview-v1.mp4").exists()          # used 3 days ago
-    assert (listed / "stills").exists() and (listed / "preview-v1.mp4").exists()
+    assert (new / "stills").exists() and (new / PREVIEW).exists()          # used 3 days ago
+    assert (listed / "stills").exists() and (listed / PREVIEW).exists()
     assert not any((d / "motion-v1.npz").exists() for d in (old, new, listed))    # older versions: gone
     assert not (sound / "left-over.f32").exists() and (sound / "being-made.f32").exists()
     assert freed == 400_000 + 5 * 40_000 + 2 + 3 * 3000 + 1000, freed
