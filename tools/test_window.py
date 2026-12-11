@@ -21,9 +21,9 @@ os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PySide6.QtCore import QEventLoop, QMimeData, QPoint, QPointF, Qt, QTime, QUrl  # noqa: E402
-from PySide6.QtGui import QDropEvent  # noqa: E402
+from PySide6.QtGui import QDropEvent, QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QMessageBox, QScrollArea  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLineEdit, QMessageBox, QScrollArea  # noqa: E402
 
 from reelcut import app as rapp  # noqa: E402
 from reelcut import finder, library, light, media, paths, render, sound, space, spacebox  # noqa: E402
@@ -219,6 +219,24 @@ def main() -> int:
     options = next(a for a in w.findChildren(QScrollArea) if a.widget().findChild(type(w.preset_box)))
     check(options.verticalScrollBar().maximum() == 0 and options.height() > w.height() * 0.8,
           f"all the options show without scrolling, in a column {options.height()} px high")
+
+    # Turning the mouse wheel over the options scrolls them and never changes a choice: scrolling
+    # down over the boxes once turned "Wide" into "Square" and the clips' sound off unnoticed.
+    w.resize(1600, 700)
+    bar = options.verticalScrollBar()
+    wait(lambda: bar.maximum() > 0, "a window short enough for the options to scroll", 10)
+    bar.setValue(0)
+    boxes = [w.shape_box, w.size_box, w.colour_box, w.sound_box, w.order_box, w.codec_box]
+    was = [b.currentIndex() for b in boxes] + [w.beat_offset_box.value()]
+    for target in boxes + [w.beat_offset_box, w.beat_offset_box.findChild(QLineEdit)]:
+        mid = QPointF(target.width() / 2, target.height() / 2)
+        QApplication.sendEvent(target, QWheelEvent(mid, QPointF(target.mapToGlobal(mid.toPoint())), QPoint(0, 0),
+                                                   QPoint(0, -120), Qt.MouseButton.NoButton,
+                                                   Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
+    check([b.currentIndex() for b in boxes] + [w.beat_offset_box.value()] == was and bar.value() > 0,
+          f"the mouse wheel over the choices scrolls the options ({bar.value()} px) and changes none of them")
+    w.resize(1600, 1000)
+    wait(lambda: bar.maximum() == 0, "the window back to its size", 10)
 
     # Evening out the brightness
     wait(lambda: not w.is_busy("light"), "measuring the light")

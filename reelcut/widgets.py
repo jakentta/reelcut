@@ -5,13 +5,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
-from PySide6.QtWidgets import (QAbstractItemView, QFrame, QGraphicsRectItem, QGraphicsScene, QGraphicsView,
-                               QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QSlider,
-                               QStackedWidget, QStyle, QStyledItemDelegate, QToolButton, QTreeWidget,
+from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox,
+                               QApplication, QComboBox, QFrame, QGraphicsRectItem, QGraphicsScene, QGraphicsView,
+                               QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QScrollBar,
+                               QSlider, QStackedWidget, QStyle, QStyledItemDelegate, QToolButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import music
@@ -37,6 +38,40 @@ def short_name(clip) -> str:
 
 
 _pixmaps: dict[Path, QPixmap] = {}
+
+
+class WheelGuard(QObject):
+    """Turning the mouse wheel over a choice box, a number box or a slider in a scrolling column
+    scrolls the column, instead of quietly changing the choice the pointer happens to pass over.
+    (Otherwise scrolling down the options turned "Wide" into "Square" and the clips' sound into
+    "None" without anyone noticing.) Installed once, on the whole application."""
+
+    def eventFilter(self, obj, event):
+        if event.type() != QEvent.Type.Wheel or not isinstance(obj, QWidget):
+            return False
+        # From what the pointer is over (a box, or a part of one such as a number box's text) up
+        # to the scrolling area around it.
+        guarded, area = False, obj
+        while area is not None and not isinstance(area, QAbstractScrollArea):
+            if isinstance(area, QScrollBar):
+                return False
+            if isinstance(area, (QComboBox, QAbstractSpinBox, QAbstractSlider)):
+                guarded = True
+            if area.isWindow():
+                return False    # not in a scrolling column: the wheel works as usual
+            area = area.parentWidget()
+        if not guarded or area is None:
+            return False
+        bar = (area.verticalScrollBar() if area.verticalScrollBar().maximum() > 0 or
+               not area.horizontalScrollBar().maximum() > 0 else area.horizontalScrollBar())
+        QApplication.sendEvent(bar, event)
+        return True
+
+
+def guard_wheel(app: QApplication):
+    if not hasattr(app, "_wheel_guard"):
+        app._wheel_guard = WheelGuard(app)
+        app.installEventFilter(app._wheel_guard)
 
 
 def thumb(path: Path, w: int, h: int) -> QPixmap:
@@ -313,7 +348,8 @@ class ShotStrip(QListWidget):
         self._hover_timer.timeout.connect(self._hover_fire)
         self._hover_item = None
         self.entered.connect(self._entered)
-        self.itemClicked.connect(lambda it: self.chosen.emit(it.data(Qt.ItemDataRole.UserRole)))
+        # (Ticking a shot redraws the row before the click ends, so the click can end on no shot.)
+        self.itemClicked.connect(lambda it: it is not None and self.chosen.emit(it.data(Qt.ItemDataRole.UserRole)))
 
     def tag(self, shot) -> str:
         return self.tags.get(id(shot), "")

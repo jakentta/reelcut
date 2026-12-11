@@ -28,7 +28,7 @@ from . import (ai, camera, library, light, media, music, paths, pipeline, projec
                standout, steady, styles, titles)
 from . import edit as edits
 from . import finder, spacebox
-from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, mmss, picture_text, short_name
+from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, guard_wheel, mmss, picture_text, short_name
 
 log = logging.getLogger("reelcut")
 
@@ -123,6 +123,7 @@ class MainWindow(QMainWindow):
         self.status = QLabel()
         self.statusBar().addPermanentWidget(self.status)
         self.status.setText(f"Graphics card: {self.gpu}  ·  everything runs on this PC")
+        guard_wheel(QApplication.instance())     # the wheel scrolls the options, never changes them
         self.preview_timer = QTimer(self, singleShot=True, interval=700)
         self.preview_timer.timeout.connect(lambda: self.make_preview(autoplay=False))
         QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._space)
@@ -2353,7 +2354,7 @@ class MainWindow(QMainWindow):
         length = render.video_length(shots, opts)
         self.player.media.pause()
         kind = {"wide": "", "tall": "tall ", "square": "square "}[self._video_shape()]
-        name = kind + ("4K" if max(w, h) == 3840 else "1080p") + (" HDR" if hdr else "")
+        name = kind + ("4K" if self.size_box.currentData() else "1080p") + (" HDR" if hdr else "")
         credit = library.credit_for(self.song.path) if self.song and opts.music else ""
         about_music = library.credit_file_text(self.song.path) if self.song and opts.music else ""
         saved = project.snapshot(e, self.analysis.clips, self.analysis.settings.interests,
