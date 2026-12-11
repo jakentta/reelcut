@@ -8,10 +8,20 @@ reveal over the treeline". Take-offs, landings, spins, hovering and empty stretc
 Everything happens on your own computer. Nothing is uploaded, there are no accounts, and once
 the AI model has been downloaded it works without the internet.
 
-> **Reelcut is being built.** There is no download yet. This page will have one when the first
-> version is ready.
+## Download
 
-## What it will do
+Download **Reelcut-Setup-0.9.0.exe** (1.65 GB) from the
+[Releases page](https://github.com/jakentta/reelcut/releases/latest) and double-click it. It
+installs for your own Windows account; no administrator rights are needed. The first time Reelcut
+starts, it downloads the AI model (about 3 to 6 GB, once).
+
+Windows may say "Windows protected your PC", because the installer isn't signed with a paid
+certificate. Click **More info**, then **Run anyway**.
+
+This is a first version (0.9). Still to come: colour looks, slow motion, and a cut list for
+Adobe Premiere Pro.
+
+## What it does
 
 1. You drop the clips you want into the window, or a whole folder of them (DJI drones, GoPro,
    DJI Osmo Action and similar). Only those clips are looked at, and a clip the AI has seen
@@ -64,13 +74,14 @@ bright parts of HDR footage (a sunny field, the sky) eased in rather than cut of
 Every video Reelcut makes has its edit saved next to it, so you can reopen it later (drop the
 video into the window), change anything, and make it again.
 
-It can also save a cut list that Adobe Premiere Pro opens as a ready-made timeline.
+Coming next: saving a cut list that Adobe Premiere Pro opens as a ready-made timeline.
 
 ## What it needs
 
-- Windows 11 (64-bit)
+- Windows 10 or 11, 64-bit (tested on Windows 11)
 - An NVIDIA graphics card with 8 GB or more of video memory (for example an RTX 3060 Ti)
-- About 10 GB of free disk space for the AI model and the program
+- About 12 GB of free disk space: 3 GB for the program, 3 to 6 GB for the AI model, and room for
+  the stills and preview copies
 
 ## Privacy
 
