@@ -17,7 +17,7 @@ from dataclasses import replace
 from pathlib import Path
 
 from PySide6.QtCore import QSettings, Qt, QThread, QTime, QTimer, Signal
-from PySide6.QtGui import QColor, QKeySequence, QPalette, QShortcut
+from PySide6.QtGui import QColor, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
                                QPlainTextEdit,
@@ -29,6 +29,7 @@ from . import (ai, camera, library, light, media, music, paths, pipeline, projec
 from . import edit as edits
 from . import views as viewmod
 from . import finder, spacebox
+from .version import VERSION
 from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, guard_wheel, mmss, picture_text, short_name
 
 log = logging.getLogger("reelcut")
@@ -124,7 +125,7 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self._review_page())
         self.status = QLabel()
         self.statusBar().addPermanentWidget(self.status)
-        self.status.setText(f"Graphics card: {self.gpu}  ·  everything runs on this PC")
+        self.status.setText(f"Graphics card: {self.gpu}  ·  everything runs on this PC  ·  Reelcut {VERSION}")
         guard_wheel(QApplication.instance())     # the wheel scrolls the options, never changes them
         self.preview_timer = QTimer(self, singleShot=True, interval=700)
         self.preview_timer.timeout.connect(lambda: self.make_preview(autoplay=False))
@@ -805,7 +806,8 @@ class MainWindow(QMainWindow):
     def _show_status(self):
         a = self.analysis
         model = a.model.model.split(":")[1].replace("-instruct", "").upper() if a else ""
-        self.status.setText(f"AI: Qwen3-VL {model} on the {self.gpu}  ·  everything runs on this PC")
+        self.status.setText(f"AI: Qwen3-VL {model} on the {self.gpu}  ·  everything runs on this PC  ·  "
+                            f"Reelcut {VERSION}")
 
     # ------------------------------------------------------------------ page 3: review
     def _review_page(self) -> QWidget:
@@ -2558,9 +2560,18 @@ def setup_logging():
 
 
 def main() -> int:
+    if len(sys.argv) > 1 and sys.argv[1] == "--self-check":
+        from . import selfcheck                # Reelcut.exe --self-check REPORT [CLIP]: see selfcheck.py
+        return selfcheck.main(sys.argv[2:])
     setup_logging()
+    if sys.platform == "win32":
+        # Its own taskbar button and icon, also when started from Python rather than Reelcut.exe.
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Reelcut")
     app = QApplication(sys.argv)
     app.setApplicationName("Reelcut")
+    app.setApplicationVersion(VERSION)
+    app.setWindowIcon(QIcon(str(Path(__file__).with_name("reelcut.ico"))))
     dark(app)
     win = MainWindow()
     win.show()

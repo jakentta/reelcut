@@ -104,13 +104,13 @@ Reelcut is open source under the [MIT licence](LICENSE): you may use, change and
 in your own programs, as long as the licence text stays with it. Reelcut is written with the help
 of the AI assistant Claude, directed by its owner.
 
-Parts that will come with the program, and their licences:
+Parts that come with the program, and their licences:
 
 | Part | What it does | Licence |
 |---|---|---|
 | [Ollama](https://github.com/ollama/ollama) | Runs the AI model on the graphics card | MIT |
 | [Qwen3-VL](https://github.com/QwenLM/Qwen3-VL) | The AI model that looks at the footage (downloaded on first run, not included in the download) | Apache 2.0 |
-| [FFmpeg](https://ffmpeg.org) | Reads and writes video, using the graphics card | LGPL 2.1 or later (the "lgpl" build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds)) |
+| [FFmpeg](https://ffmpeg.org) | Reads and writes video, using the graphics card | LGPL 3 (the "lgpl" build from [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds)) |
 | NVIDIA CUDA runtime libraries | Come with Ollama, let it use the graphics card | NVIDIA CUDA licence (may be shared with programs) |
 | [Python](https://www.python.org), [NumPy](https://numpy.org), [OpenCV](https://opencv.org), [Pillow](https://python-pillow.org) | The program itself, image checks, following the picture for steadying | PSF, BSD, Apache 2.0, MIT-CMU |
 | [Qt for Python (PySide6)](https://www.qt.io/qt-for-python) | The window and the video player | LGPL 3 |
@@ -140,8 +140,8 @@ The free music is not part of Reelcut: a song is downloaded only when you choose
   [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/), which asks for
   the credit Reelcut writes out.
 
-These licences all allow Reelcut to include them. The full licence texts will be included with
-the program.
+These licences all allow Reelcut to include them. The full licence texts come with the program,
+in `THIRD-PARTY-NOTICES.txt`.
 
 ## How it chooses the AI model
 
@@ -391,3 +391,21 @@ The window test drives the window unseen on a real folder and saves pictures of 
 ```powershell
 .venv\Scripts\python.exe tools\test_window.py "D:\Videos\Flight" --music "D:\Music\song.mp3" --out pictures
 ```
+
+### Building Reelcut.exe and the installer
+
+`build.ps1` makes the program folder `dist\Reelcut\` (Reelcut.exe, built with PyInstaller, with
+Ollama and FFmpeg from `runtime\` and the licence notices) and the installer
+`dist\Reelcut-Setup-<version>.exe` (with [Inno Setup 6](https://jrsoftware.org/isinfo.php)). The
+version is in `reelcut\version.py`. With `-Check` and a clip it also runs the built program's
+self-check (its own AI engine, FFmpeg, the music lists, the speech finder, the player and a short
+test video):
+
+```powershell
+.\build.ps1 -Check "D:\Videos\Flight\clip.mp4"
+```
+
+The installer installs for the current Windows user only (no administrator rights), into
+`%LOCALAPPDATA%\Programs\Reelcut`. The AI model is not in it: the program downloads it the first
+time it starts, into `%USERPROFILE%\.reelcut`, which uninstalling leaves in place. Any copy of
+Reelcut can check itself: `Reelcut.exe --self-check report.txt [clip]` writes one line per part.

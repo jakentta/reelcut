@@ -18,8 +18,9 @@ def program_dir() -> Path:
 
 
 def runtime_dir() -> Path:
-    """Helper programs that come with Reelcut: runtime\\ollama and runtime\\ffmpeg."""
-    return program_dir() / "runtime"
+    """Helper programs that come with Reelcut: runtime\\ollama and runtime\\ffmpeg. REELCUT_RUNTIME
+    overrides it (for testing a freshly built program with the helpers already on this PC)."""
+    return Path(os.environ.get("REELCUT_RUNTIME") or program_dir() / "runtime")
 
 
 _moved_old = False

@@ -3,3 +3,4 @@ opencv-python-headless
 pillow
 PySide6>=6.8
 onnxruntime
+pyinstaller>=6.10    # builds Reelcut.exe (build.ps1); only its small start-up program goes into it
