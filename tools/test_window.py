@@ -166,8 +166,13 @@ def main() -> int:
     # Lengths
     w.len_picks.setChecked(True)
     wait(lambda: True, "")
-    check(len(e.active()) == sum(1 for s in e.shots if s.kind == "pick"),
-          f"all good moments: {len(e.active())} shots, {e.total():.1f} s")
+    # Every pick, except one where the camera only carries on from a better one (views.py).
+    carry = [s for s in e.shots if s.kind == "pick" and s.carries_on is not None]
+    check(len(e.active()) == sum(1 for s in e.shots if s.kind == "pick") - len(carry)
+          and all(s.carries_on.enabled for s in carry),
+          f"all good moments: {len(e.active())} shots, {e.total():.1f} s" + "".join(
+              f"; {s.clip.name[-10:-6]} {s.start:.0f}-{s.end:.0f} s left out, the camera carries on from "
+              f"{s.carries_on.clip.name[-10:-6]} {s.carries_on.start:.0f}-{s.carries_on.end:.0f} s" for s in carry))
     picks_total = e.total()
     w.target_box.setTime(QTime(0, 1, 47))
     wait(lambda: True, "")
@@ -454,21 +459,36 @@ def main() -> int:
     t = time.time()
     w.preset_box.setCurrentIndex(w.preset_box.findData("upbeat"))
     e = restyled("upbeat")
-    check(all(2.0 - 1e-6 <= sh.length <= 4.0 + 1e-6 for sh in e.active()) and abs(e.total() - song) < 0.06
-          and on_grid(e, e.beats),
-          f"upbeat style: {len(e.active())} shots of 2-4 s, all cuts on the beat, {e.total():.2f} s, "
-          f"in {time.time() - t:.0f} s")
+    # 200 s of 2-4 s shots from these 15 HDR clips needs more different views than they have: some
+    # shots run longer rather than skip ahead along one flight (views.py), and the window says so.
+    # (The music decides the exact lengths: where this song runs a little fast, three beats are
+    # 1.997 s and nine 6.04 s, so the limits hold to a few hundredths of a second.)
+    act = e.active()
+    longer = [sh for sh in act if sh.length > 4.0 + 1e-6]
+    jumps = [k for k in range(1, len(act)) if e.views.same(act[k - 1].clip, act[k - 1].end, act[k].clip, act[k].start)]
+    check(all(2.0 - 0.05 <= sh.length <= 4.0 * e.stretch + 0.05 for sh in act)
+          and abs(e.total() - song) < 0.06 and on_grid(e, e.beats) and not jumps
+          and (not longer or "longer than 4 s" in w.length_info.text()),
+          f"upbeat style: {len(act)} shots of 2-4 s ({len(longer)} up to "
+          f"{max(sh.length for sh in act):.2f} s, said so), all cuts on the beat, none where the camera "
+          f"carries on ({jumps}), {e.total():.2f} s, in {time.time() - t:.0f} s")
     joins = [j.xfade for j in e.joins()]
     check(joins.count(None) > len(joins) / 2 and {"wipeleft", "zoomin"} <= set(joins),
           f"upbeat: mostly hard cuts ({joins.count(None)} of {len(joins)}), some wipes and zooms")
     w.preset_box.setCurrentIndex(w.preset_box.findData("calm"))
     e = restyled("calm")
     calm_join = e.style.overlap(e.beat)
-    check(all(6.0 - 1e-6 <= sh.length <= 12.0 + 1e-6 for sh in e.active()) and kinds(e) == {"fade"}
+    act = e.active()
+    outside = [(round(sh.length, 2), sh.kind, sh.user, sh.locked) for sh in act
+               if not 6.0 - 1e-6 <= sh.length <= 12.0 * e.stretch + 1e-6]
+    jumps = [k for k in range(1, len(act)) if e.views.same(act[k - 1].clip, act[k - 1].end, act[k].clip, act[k].start)]
+    check(not outside and kinds(e) == {"fade"}
           and all(j.duration == calm_join for j in e.joins()) and abs(calm_join - 2.0) <= e.beat / 2
-          and abs(e.total() - song) < 0.06 and on_grid(e, e.beats),
-          f"calm style: {len(e.active())} shots of 6-12 s, {calm_join:.2f} s dissolves (whole beats), "
-          f"cuts on the bar, {e.total():.2f} s")
+          and abs(e.total() - song) < 0.06 and on_grid(e, e.beats) and not jumps,
+          f"calm style: {len(act)} shots of 6-12 s, {calm_join:.2f} s dissolves (whole beats), "
+          f"cuts on the bar, none where the camera carries on, {e.total():.2f} s"
+          + (f" [outside {outside}, stretch {e.stretch}, kinds {kinds(e)}, on grid {on_grid(e, e.beats)}, "
+             f"jumps {jumps}, short {e.shortfall:.1f}]" if outside or jumps or not on_grid(e, e.beats) else ""))
     w._show_details(True)
     w.tick_boxes["fadeblack"].setChecked(True)
     e = restyled("tick a transition")

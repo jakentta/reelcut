@@ -14,6 +14,13 @@ transitions between shots overlap them, and a hard cut doesn't, so the style's j
 A shot grows towards whichever side scores better, so it takes in the better footage.
 Shots the user ticked, unticked or trimmed by hand are left as they are.
 
+No two shots join where the camera simply carried on (views.py): a further bit of a clip, or of a
+clip filmed straight after, is used only where it shows a new view, and shots never grow towards
+each other until they would. Otherwise one slow drone flight came out as three bits a few
+seconds apart, each skipping ahead on the same path. Reelcut's own choices give way to the better
+shot; shots ticked by hand stay in. When that leaves too little footage for the length, shots run
+longer than the style's longest (up to 2x, see STRETCH), one continuous take rather than skips.
+
 With music, the cuts then land on the music (brief 7.4): every cut moves to a beat, or to the
 first beat of a bar (or of every 2 or 4 bars), as the style says, and each transition lasts a
 whole number of beats and finishes on its beat. All the cuts are placed together (dynamic
@@ -34,11 +41,15 @@ import numpy as np
 
 from . import beats as beatmod
 from . import light, picker
+from . import views as viewmod
 from .media import Clip
 from .styles import Join, Style
 
 MARGIN = 0.3        # keep this far from the very start and end of a clip
 GAP = 0.5           # two shots from the same clip stay at least this far apart
+SCAN = 0.5          # how finely a shot's room to grow before it would carry on from another is found
+STRETCH = (1.25, 1.5, 2.0)   # too little different footage for the length: shots up to these x the
+                             # style's longest, tried in turn
 STEP = 0.1          # shots grow and shrink in steps of this many seconds
 EXTRA_COST = 1.5    # how much Reelcut prefers longer shots over adding lesser footage
 KIND_WEIGHT = {"pick": 1.0, "extra": 0.9, "repeat": 0.85}
@@ -68,6 +79,7 @@ class EditShot:
     note: str = ""                  # shown on the shot instead of Reelcut's own note (e.g. reopened edits)
     window_at: float | None = None  # for a tall or square video: where its window sits, set by hand
                                     # (0 = left or top, 1 = right or bottom); None = Reelcut decides
+    carries_on: "EditShot | None" = None   # left out by Reelcut: the camera carries on from this shot
 
     def __post_init__(self):
         if self.start < 0:
@@ -117,6 +129,10 @@ class Edit:
     beats: "beatmod.Beats | None" = field(default=None, compare=False, repr=False)
                                     # the song's beats (moved by the user's nudge), if any
     shortfall: float = 0.0          # seconds short of the wanted length (not enough good footage)
+    views: "viewmod.Views | None" = field(default=None, compare=False, repr=False)
+                                    # the same-view test, with the camera records known (views.py)
+    stretch: float = field(default=1.0, compare=False, repr=False)
+                                    # shots may run this x the style's longest (set by fit, see STRETCH)
 
     @property
     def beat(self) -> float | None:
@@ -168,13 +184,11 @@ def picks_length(edit: Edit) -> float:
         trial = replace(edit, shots=[copy.copy(s) for s in edit.shots], length_mode="picks")
         fit(trial)
         return trial.total()
-    lengths = []
-    for s in edit.shots:
-        if s.user is False:
-            continue
-        if s.user is None and (s.kind != "pick" or (edit.hdr_only and s.clip.colour != "hlg")):
-            continue
-        lengths.append(s.length if s.locked else s.pick_end - s.pick_start)
+    must = [s for s in edit.shots if s.user is True]
+    picks = sorted((s for s in edit.shots if s.user is None and s.kind == "pick"
+                    and not (edit.hdr_only and s.clip.colour != "hlg")), key=lambda s: -s.priority)
+    used = must + _different(edit, picks, must, mark=False)
+    lengths = [s.length if s.locked else s.pick_end - s.pick_start for s in used]
     return sum(lengths) - edit.total_overlap(len(lengths))
 
 
@@ -214,8 +228,50 @@ def apply_order(edit: Edit) -> None:
                                        s.clip.recorded, s.pick_start))
 
 
-def _bounds(shot: EditShot, chosen: list[EditShot]) -> tuple[float, float]:
-    """How far a shot may grow without running into another chosen shot from the same clip."""
+def _span(s: EditShot) -> tuple[float, float]:
+    """The part of its clip a shot was chosen for: as set by hand, or its moment."""
+    return (s.start, s.end) if s.locked else (s.pick_start, s.pick_end)
+
+
+def _when(s: EditShot) -> float:
+    return viewmod.real_time(s.clip, _span(s)[0])
+
+
+def _carries_on(views: viewmod.Views, s: EditShot, o: EditShot) -> bool:
+    """Whether two shots side by side would join where the camera simply carried on: judged
+    from the end of the one filmed first to the start of the other (see views.py)."""
+    if _when(s) > _when(o):
+        s, o = o, s
+    (_, a1), (b0, _) = _span(s), _span(o)
+    if s.clip is o.clip and b0 < a1:
+        return True                                     # they overlap
+    return views.same(s.clip, a1, o.clip, b0)
+
+
+def _different(edit: Edit, candidates: list[EditShot], keep: list[EditShot],
+               mark: bool = True) -> list[EditShot]:
+    """`candidates`, best first, leaving out any where the camera carries on from a shot already
+    kept, or from `keep` (the shots ticked by hand). With `mark`, each one left out remembers
+    which shot (EditShot.carries_on)."""
+    views = edit.views or viewmod.Views()
+    kept, out = list(keep), []
+    for s in candidates:
+        other = next((o for o in kept if _carries_on(views, s, o)), None)
+        if mark:
+            s.carries_on = other
+        if other is None:
+            kept.append(s)
+            out.append(s)
+    return out
+
+
+def _bounds(shot: EditShot, chosen: list[EditShot], views: viewmod.Views | None = None,
+            length: float | None = None, pending: set[int] | None = None) -> tuple[float, float]:
+    """How far a shot may grow without running into another chosen shot from the same clip, nor
+    (with `views`) so far towards the shots filmed just before and after it that the camera would
+    seem to carry on from one to the other. `length` is how long it will be (no need to look
+    further than that). When the shot filmed next is in `pending` (ids of shots still to be cut),
+    this one takes at most half the room between them, so the next one gets its share."""
     lo, hi = MARGIN, shot.clip.duration - MARGIN
     for o in chosen:
         if o is shot or o.clip is not shot.clip:
@@ -224,7 +280,71 @@ def _bounds(shot: EditShot, chosen: list[EditShot]) -> tuple[float, float]:
             lo = max(lo, o.end + GAP)
         elif o.pick_start >= shot.pick_end:
             hi = min(hi, o.start - GAP)
+    if views is None:
+        return lo, hi
+    a, b = _span(shot)
+    here = _when(shot)
+    others = [o for o in chosen if o is not shot]
+    prev = max((o for o in others if _when(o) < here), key=_when, default=None)
+    nxt = min((o for o in others if _when(o) > here), key=_when, default=None)
+    reach = length if length is not None else hi - lo
+    # (When the shot's own moment already carries on from its neighbour, both were wanted - by
+    # hand - and that is left alone.)
+    if prev is not None and not views.same(prev.clip, prev.end, shot.clip, a):
+        t = _reach(lambda x: not views.same(prev.clip, prev.end, shot.clip, x), a, max(lo, b - reach))
+        lo = max(lo, min(t, a))
+    if nxt is not None and not views.same(shot.clip, b, nxt.clip, nxt.start):
+        share = pending is not None and id(nxt) in pending
+        t = _reach(lambda x: not views.same(shot.clip, x, nxt.clip, nxt.start), b,
+                   min(hi, a + reach * (2 if share else 1)))
+        hi = min(hi, max(b + (t - b) / 2 if share else t, b))
     return lo, hi
+
+
+def _reach(ok, start: float, stop: float) -> float:
+    """How far from `start` towards `stop` every moment is `ok`: looked at every SCAN seconds,
+    then the edge found to a few hundredths (with the cuts on the beat, shots are whole beats
+    long, so a shot cut short by a coarse edge couldn't be put on the music)."""
+    d = 1.0 if stop >= start else -1.0
+    t = start
+    while True:
+        n = t + d * SCAN
+        if (n - stop) * d > 1e-9:
+            n = stop
+            if (n - t) * d <= 1e-9 or ok(n):
+                return n
+            break
+        if not ok(n):
+            break
+        t = n
+    for _ in range(5):                       # the edge is between t (ok) and n (not)
+        m = (t + n) / 2
+        if ok(m):
+            t = m
+        else:
+            n = m
+    return t
+
+
+def _cut(free: list[EditShot], chosen: list[EditShot], lengths: dict[int, float],
+         views: viewmod.Views | None) -> None:
+    """Cuts each shot in `free` from its clip at its length (by id), in the order they were filmed,
+    so neighbours from one clip never overlap and no two shots meet where the camera carried on."""
+    order = sorted(free, key=lambda s: viewmod.real_time(s.clip, s.pick_start))
+    for s in order:
+        s.start, s.end = s.pick_start, s.pick_end
+    # First each shot takes at most half the room towards the next (or the one filmed first would
+    # take it all, leaving the next too little), then those still short take what is left.
+    pending = set(map(id, order))
+    for s in order:
+        pending.discard(id(s))
+        left, right = _bounds(s, chosen, views, lengths[id(s)], pending)
+        resize(s, lengths[id(s)], left, right)
+    if views is not None:
+        for s in order:
+            if s.length < lengths[id(s)] - 1e-3:
+                left, right = _bounds(s, chosen, views, lengths[id(s)])
+                resize(s, lengths[id(s)], left, right)
 
 
 def resize(shot: EditShot, length: float, left: float, right: float) -> None:
@@ -242,6 +362,9 @@ def resize(shot: EditShot, length: float, left: float, right: float) -> None:
             a -= STEP
         else:
             b += STEP
+    if b - a < length - 1e-6:          # less than a step of room left on either side: use it
+        b += min(length - (b - a), max(0.0, right - b))
+        a -= min(length - (b - a), max(0.0, a - left))
     while b - a > length + STEP - 1e-6:
         if shot.score_at(a) < shot.score_at(b - STEP):
             a += STEP
@@ -252,14 +375,15 @@ def resize(shot: EditShot, length: float, left: float, right: float) -> None:
     shot.start, shot.end = round(float(a), 3), round(float(b), 3)
 
 
-def _distribute(chosen: list[EditShot], need: float, lo: float, hi: float) -> None:
+def _distribute(chosen: list[EditShot], need: float, lo: float, hi: float,
+                views: viewmod.Views | None = None) -> None:
     """Shares out `need` seconds of shot length among the chosen shots, then cuts them to fit."""
     limits = {}
     for s in chosen:
         if not s.locked:
             top = min(hi, s.most_possible())
             limits[s] = [min(lo, top), top]
-    for _round in range(4):
+    for _round in range(10):
         lengths = {s: (s.length if s.locked else min(max(s.pick_end - s.pick_start, limits[s][0]), limits[s][1]))
                    for s in chosen}
         for _ in range(200):
@@ -272,12 +396,7 @@ def _distribute(chosen: list[EditShot], need: float, lo: float, hi: float) -> No
             share = diff / len(room)
             for s in room:
                 lengths[s] = min(max(lengths[s] + share, limits[s][0]), limits[s][1])
-        # Cut each shot from its clip, in clip order, so neighbours from one clip never overlap.
-        for s in sorted(limits, key=lambda s: (id(s.clip), s.pick_start)):
-            s.start, s.end = s.pick_start, s.pick_end
-        for s in sorted(limits, key=lambda s: (id(s.clip), s.pick_start)):
-            left, right = _bounds(s, chosen)
-            resize(s, lengths[s], left, right)
+        _cut(list(limits), chosen, {id(s): lengths[s] for s in limits}, views)
         # A shot that could not grow as far as asked (a neighbour was in the way): try again
         # with its real limit, so the others make up the difference.
         short = [s for s in limits if s.length < lengths[s] - 1e-3]
@@ -304,18 +423,24 @@ def fit(edit: Edit) -> None:
                 s.auto = False
         free = [s for s in free if s.clip.colour == "hlg"]
     edit.shortfall = 0.0
+    edit.stretch = 1.0
+    for s in edit.shots:
+        s.carries_on = None
+    must = [s for s in edit.shots if s.user is True]
     if L is None:
+        picks = sorted((s for s in free if s.kind == "pick"), key=lambda s: -s.priority)
+        used = set(map(id, _different(edit, picks, must)))
         for s in free:
-            s.auto = s.kind == "pick"
+            s.auto = id(s) in used
         apply_order(edit)
         on_the_music(edit)
         return
 
-    must = [s for s in edit.shots if s.user is True]
-    # The AI's picks first (best first), then the other footage only to fill the length.
-    ranked = sorted(free, key=lambda s: (s.kind != "pick", -s.priority))
+    # The AI's picks first (best first), then the other footage only to fill the length; none
+    # where the camera only carries on from a better shot.
+    ranked = _different(edit, sorted(free, key=lambda s: (s.kind != "pick", -s.priority)), must)
 
-    def choose(lo: float, hi: float, spare: float = 0.0) -> list[EditShot] | None:
+    def choose(lo: float, hi: float, spare: float = 0.0, extra_cost: float = EXTRA_COST) -> list[EditShot] | None:
         best, best_cost = None, None
         for k in range(len(ranked) + 1):
             chosen = must + ranked[:k]
@@ -329,7 +454,7 @@ def fit(edit: Edit) -> None:
             if not (low + spare - 1e-6 <= need <= high - spare + 1e-6):
                 continue
             avg = (need - locked) / len(unlocked) if unlocked else ideal
-            cost = abs(avg - ideal) + EXTRA_COST * sum(1 for s in ranked[:k] if s.kind != "pick")
+            cost = abs(avg - ideal) + extra_cost * sum(1 for s in ranked[:k] if s.kind != "pick")
             if best_cost is None or cost < best_cost:
                 best, best_cost = chosen, cost
         return best
@@ -338,19 +463,39 @@ def fit(edit: Edit) -> None:
     # transition): the shots are chosen for the longest and shortest of those inside the style,
     # so they stay inside it once the cuts are moved.
     # (And with a step to spare, for the first and last shots, which take up what is left over.)
-    on_grid = _lengths_on_the_music(edit, lo, hi, len(must) + sum(1 for s in ranked if s.kind == "pick"))
-    best = choose(*on_grid) if on_grid else None
-    if best is not None:
-        lo, hi = on_grid[:2]
+    n_picks = len(must) + sum(1 for s in ranked if s.kind == "pick")
+    # Each try: the shots (None = choose them), the shortest and longest shot, a margin, and how
+    # far shots may run past the style's longest. With the cuts on the music, the lengths it allows.
+    on_grid = _lengths_on_the_music(edit, lo, hi, n_picks)
+    tries = ([(None, *on_grid, 1.0)] if on_grid else []) + [(None, lo, hi, 0.0, 1.0)]
+    if any(s.carries_on is not None for s in free):
+        # Too little different footage for the length inside the style: longer shots, each one
+        # continuous, rather than bits where the camera only carries on - only as much longer as
+        # needed, and as many shots as keep them nearest the style's own length (extra footage
+        # is no longer held back then). (Shots can't always grow as far as `choose` reckons - not
+        # into the view of the shot filmed next - so each try is checked by cutting the shots.)
+        for f in STRETCH:
+            g = _lengths_on_the_music(edit, lo, hi * f, len(must) + len(ranked))
+            tries.append(("stretch", *(g[:2] if g else (lo, hi * f)), 0.0, f))
+    views = edit.views or viewmod.Views()
+
+    def use(best: list[EditShot], a: float, b: float, f: float) -> None:
+        chosen_set = set(map(id, best))
+        for s in free:
+            s.auto = id(s) in chosen_set
+        edit.stretch = f
+        _distribute(best, L + edit.total_overlap(len(best)), a, b, views)
+
+    for how, a, b, spare, f in tries:
+        best = choose(a, b, spare, 0.0) if how == "stretch" else choose(a, b, spare)
+        if best:
+            use(best, a, b, f)
+            if abs(edit.total() - L) < 0.05:
+                break
     else:
-        best = choose(lo, hi)
-    if best is None:
         # Not enough usable footage for this length: use all of it, each shot as long as it can be.
-        best = must + ranked
-    chosen_set = set(map(id, best))
-    for s in free:
-        s.auto = id(s) in chosen_set
-    _distribute(best, L + edit.total_overlap(len(best)), lo, hi)
+        f = tries[-1][-1]
+        use(must + ranked, lo, hi * f, f)
     apply_order(edit)
     # When there is too little footage for the length, the video is shorter: it then ends on a
     # beat too, rather than at the length it couldn't reach.
@@ -492,6 +637,7 @@ def on_the_music(edit: Edit, end: float | None = None) -> bool:
     if n == 0 or all(s.locked for s in act):
         return False
     lo, hi = edit.style.lengths
+    hi *= edit.stretch
     D = [j.duration for j in edit.style.joins(n, beat)] + [0.0]
     span = (end if end is not None else edit.total()) + 2 * hi
     before_order = list(edit.shots)
@@ -508,14 +654,9 @@ def on_the_music(edit: Edit, end: float | None = None) -> bool:
                 return False
             starts = [0.0] + [ends[k - 1] - D[k - 1] for k in range(1, n)]
             lengths = [e - st for st, e in zip(starts, ends)]
-            # Cut each shot from its clip, in clip order, so neighbours from one clip never overlap.
-            free = sorted((k for k, s in enumerate(act) if not s.locked),
-                          key=lambda k: (id(act[k].clip), act[k].pick_start))
-            for k in free:
-                act[k].start, act[k].end = act[k].pick_start, act[k].pick_end
-            for k in free:
-                left, right = _bounds(act[k], act)
-                resize(act[k], lengths[k], left, right)
+            free = [k for k, s in enumerate(act) if not s.locked]
+            _cut([act[k] for k in free], act, {id(act[k]): lengths[k] for k in free},
+                 edit.views or viewmod.Views())
             short = [k for k in free if act[k].length < lengths[k] - 1e-3]
             if not short:
                 # Shots are cut to the millisecond: take up the rounding in video order, so it

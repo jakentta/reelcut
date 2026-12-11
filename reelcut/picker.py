@@ -13,6 +13,7 @@ from .ai import Verdict
 from .media import Clip
 from .stills import Stills
 from .technical import StillCheck, TechVerdict
+from .views import SOON
 
 MIN_SCORE = 4.5        # a clip whose best moment scores below this is left out
 SECOND_MOMENT = 6.0    # a second moment from the same clip must score at least this...
@@ -197,14 +198,16 @@ def more_moments(res: ClipResult, stills: Stills, lengths: tuple[float, float],
     if res.skipped or res.clip.duration < lo:
         return []
     times, scores = np.array(res.times), np.array(res.scores)
-    blocked = [(a - 3, b + 3) for a, b in taken]
+    # Spaced so that any two could follow each other: closer than views.SOON, the camera has
+    # always just carried on (and edit.py would only ever use one of them).
+    blocked = [(a - SOON, b + SOON) for a, b in taken]
     out = []
     for _ in range(max_n):
         w = _best_window(times, scores, res.clip.duration, lo, hi, blocked)
         if w is None or w[1] < EXTRA_MIN_SCORE:
             break
         out.append(make_moment(res, stills, w[2], w[3], w[1]))
-        blocked.append((w[2] - 3, w[3] + 3))
+        blocked.append((w[2] - SOON, w[3] + SOON))
     return out
 
 

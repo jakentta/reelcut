@@ -3,14 +3,14 @@
     python tools/test_edit.py
 """
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import beats, edit, styles  # noqa: E402
+from reelcut import beats, camera, edit, styles, views  # noqa: E402
 from reelcut.media import Clip  # noqa: E402
 
 
@@ -45,7 +45,7 @@ def make(n_picks: int = 10, style: styles.Style = DISSOLVES) -> edit.Edit:
     for i in range(n_picks):
         c = clip(i)
         shots.append(shot(c, 20, 26, 6 + i * 0.2, good=(10, 40)))
-        shots.append(shot(c, 50, 56, 5.0, "extra", good=(45, 65)))
+        shots.append(shot(c, 60, 66, 5.0, "extra", good=(58, 75)))
     return edit.Edit(shots, style=style)
 
 
@@ -233,6 +233,109 @@ def test_light_is_evened_out_and_hand_settings_win():
     bright.user = False
     edit.fit(e)
     assert edit.correct_light(e, lights) == T
+
+# --- one flight is not cut into bits that skip ahead (views.py) ---------------------------------------
+
+START = datetime(2026, 9, 12, 15, 0)
+
+
+def flight(n: int, after: float, duration: float = 120.0, cam: str = "DJI Mini4 Pro") -> Clip:
+    """A clip recorded `after` seconds past START."""
+    c = clip(n, duration)
+    c.recorded, c.camera = START + timedelta(seconds=after), cam
+    return c
+
+
+def record(c: Clip, heading, speed: float = 3.0, start_m: float = 0.0) -> camera.Camera:
+    """A made-up DJI record: the drone flies north at `speed` m/s; heading(t) gives the camera's
+    heading in degrees."""
+    t = np.arange(0, c.duration, 1 / 30)
+    lat = (start_m + speed * t) / views.EARTH
+    return camera.Camera(t, np.zeros(len(t)), np.full(len(t), -10.0), np.full(len(t), 5600.0),
+                         np.array([heading(x) for x in t], dtype=float), lat, np.zeros(len(t)))
+
+
+def three_bits(c: Clip) -> list:
+    return [shot(c, 20, 26, 6.3, good=(0, 120)), shot(c, 40, 46, 6.2, "extra", good=(0, 120)),
+            shot(c, 60, 66, 6.1, "extra", good=(0, 120))]
+
+
+def test_one_straight_flight_gives_one_shot():
+    c = flight(1, 0)
+    others = [shot(flight(10 + i, 600 * (i + 1)), 20, 26, 5.0 + 0.1 * i, good=(0, 120)) for i in range(6)]
+    e = edit.Edit(three_bits(c) + others, style=DISSOLVES, length_mode="target", target=40)
+    e.views = views.Views({c.key: record(c, lambda t: 45.0)})       # straight on, 20 s = 60 m
+    edit.fit(e)
+    from_c = [s for s in e.active() if s.clip is c]
+    assert len(from_c) == 1 and from_c[0].start <= 20 <= from_c[0].end, [(s.start, s.end) for s in from_c]
+    left = [s for s in e.shots if s.clip is c and s not in from_c]
+    assert all(s.carries_on is from_c[0] for s in left)
+    assert abs(e.total() - 40) < 0.01                              # the others fill the length
+    # Without a record, bits 20 s apart are still the same view; far apart, they are different.
+    e.views = views.Views({})
+    edit.fit(e)
+    assert len([s for s in e.active() if s.clip is c]) == 1
+
+
+def test_a_new_view_in_the_same_clip_is_used():
+    c = flight(1, 0)
+    e = edit.Edit(three_bits(c), style=DISSOLVES, length_mode="target", target=18)
+    # The camera turns round between the bits: each one shows something new.
+    e.views = views.Views({c.key: record(c, lambda t: 0.0 if t < 30 else 90.0 if t < 50 else 180.0)})
+    edit.fit(e)
+    assert len(e.active()) == 3
+
+
+def test_shots_never_grow_into_the_same_view():
+    c = flight(1, 0)
+    # The camera turns slowly from 0 to 60 degrees between 25 and 55 s: the two bits are different
+    # views, but the first one grown on to 44 s would meet the second in the middle of the turn.
+    turn = (lambda t: 0.0 if t < 25 else 60.0 if t > 55 else 2.0 * (t - 25))
+    e = edit.Edit([shot(c, 18, 24, 7, good=(0, 120)), shot(c, 56, 62, 6.9, good=(0, 120))],
+                  style=styles.Style(4.0, 30.0, (("fade", 1),), 1.0), length_mode="target", target=51)
+    e.views = views.Views({c.key: record(c, turn, speed=0.5)})
+    edit.fit(e)
+    a, b = sorted(e.active(), key=lambda s: s.start)
+    assert not e.views.same(c, a.end, c, b.start), (a.start, a.end, b.start, b.end)
+    assert abs(e.total() - 51) < 0.01                              # they grew away from each other
+    assert a.start < 18 and a.end <= 40.5, (a.start, a.end)
+
+
+def test_too_little_different_footage_gives_longer_shots():
+    # Six flights, each one straight line: one shot each, and 2-4 s shots can't fill 30 s.
+    clips = [flight(i, 600 * i) for i in range(6)]
+    e = edit.Edit([s for c in clips for s in three_bits(c)], style=styles.Style(2.0, 4.0, (("cut", 1),), 0.0),
+                  length_mode="target", target=30)
+    e.views = views.Views({c.key: record(c, lambda t: 45.0) for c in clips})
+    edit.fit(e)
+    act = e.active()
+    assert len(act) == 6 and abs(e.total() - 30) < 0.01 and e.shortfall == 0
+    assert e.stretch > 1 and max(s.length for s in act) <= 4.0 * e.stretch + 1e-6
+    # On the beat too: the cuts move onto it, and the length is still reached.
+    e.beats, e.on_beat = made_up_beats(), True
+    edit.fit(e)
+    assert abs(e.total() - 30) < 0.01 and len(e.active()) == 6
+
+
+def test_clips_filmed_back_to_back_count_as_one_flight():
+    a, b = flight(1, 0, 60), flight(2, 63, 60)                    # the drone stopped and started again
+    shots = [shot(a, 40, 46, 6.3, good=(0, 60)), shot(b, 4, 10, 6.0, good=(0, 60))]
+    others = [shot(flight(10 + i, 600 * (i + 1)), 20, 26, 5.0, good=(0, 120)) for i in range(4)]
+    e = edit.Edit(shots + others, style=DISSOLVES)
+    e.views = views.Views({a.key: record(a, lambda t: 10.0), b.key: record(b, lambda t: 12.0, start_m=190)})
+    edit.fit(e)
+    assert shots[0].enabled and not shots[1].enabled and shots[1].carries_on is shots[0]
+    # Another camera filming at the same time shows something else.
+    c = flight(3, 50, 60, cam="GoPro HERO12")
+    shots.append(shot(c, 4, 10, 6.0, good=(0, 60)))
+    e.shots.append(shots[-1])
+    edit.fit(e)
+    assert shots[-1].enabled
+    # Ticked by hand, a bit goes in even so.
+    shots[1].user = True
+    edit.fit(e)
+    assert shots[1].enabled
+
 
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]

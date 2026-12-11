@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
 from . import (ai, camera, library, light, media, music, paths, pipeline, project, proxies, render, shape, sound, space,
                standout, steady, styles, titles)
 from . import edit as edits
+from . import views as viewmod
 from . import finder, spacebox
 from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, guard_wheel, mmss, picture_text, short_name
 
@@ -104,6 +105,7 @@ class MainWindow(QMainWindow):
         self.motion_progress: tuple[int, int] | None = None
         self._steadies: dict[tuple, steady.Steady] = {}
         self.cameras: dict[str, camera.Camera | None] = {}   # the camera's record of each frame (DJI), by clip key
+        self._views_changed = False                  # camera records came in since the last choice of shots
         self._holds: dict[tuple, light.Hold | None] = {}
         self.standouts: dict[str, standout.Standout] = {}   # what stands out where, in each clip (by key)
         self._restore: tuple | None = None            # a saved edit waiting for its clips' analysis
@@ -650,15 +652,18 @@ class MainWindow(QMainWindow):
                 if got[1] is not None:
                     self.lights[got[0]] = got[1]
                 self.cameras[got[0]] = got[2]
+                if got[2] is not None and self.edit is not None and \
+                        any(s.clip.key == got[0] for s in self.edit.shots):
+                    self._views_changed = True     # where the camera pointed: may change the choice
             self.light_progress = (done, total)
             if self.edit is not None and (done == total or done % 4 == 0):
-                self._relight()                # the corrections fill in as the clips are measured
+                self._after_light()            # the corrections fill in as the clips are measured
             elif self.edit is not None:
                 self._light_note()
 
         def done(_):
             self.light_progress = None
-            self._relight()
+            self._after_light()
         self.run_job("light", work, progress, done, failed=lambda msg: log.warning("light: %s", msg))
 
     def start_proxies(self, clips: list[media.Clip]):
@@ -1420,6 +1425,17 @@ class MainWindow(QMainWindow):
         e.hold_exposure = self.hold_box.isChecked()
         e.on_beat = self.beat_box.isChecked()
         e.beats = self._song_beats()
+        e.views = viewmod.Views(self.cameras)
+
+    def _after_light(self):
+        """New light measurements, and perhaps new camera records: with those, Reelcut can tell
+        where the camera only carries on (views.py), so its own choice of shots is made again -
+        but not in a reopened edit, which shows the video as it was made until something changes."""
+        changed, self._views_changed = self._views_changed, False
+        if changed and self.edit is not None and not self.reopened:
+            self.refit()
+        else:
+            self._relight()
 
     def _relight(self):
         """New light measurements: only the brightness corrections change, not the shots."""
@@ -1443,6 +1459,10 @@ class MainWindow(QMainWindow):
                 tags[id(s)] = "Start and end set by you"
             elif s.user is True:
                 tags[id(s)] = "Kept in by you"
+            elif s.carries_on is not None:
+                n = numbers.get(id(s.carries_on))
+                tags[id(s)] = (f"Left out: the camera just carries on from shot {n}" if n else
+                               "Left out: the camera just carries on from a shot already in")
             elif s.kind == "repeat":
                 n = numbers.get(id(s.repeat_of)) if s.repeat_of else None
                 tags[id(s)] = f"Shows the same as shot {n}" if n else "Shows the same as another shot"
@@ -1474,6 +1494,11 @@ class MainWindow(QMainWindow):
             more.append(f"{n_rep} showing something already in it")
         if more:
             text += f"<br><span style='color:#9aa0a8'>To fill the length: {', '.join(more)}.</span>"
+        longest = e.style.lengths[1]
+        if e.stretch > 1 and any(s.length > longest + 0.05 for s in active if not s.locked):
+            text += (f"<br><span style='color:#9aa0a8'>Some shots are longer than {longest:g} s: the rest of "
+                     f"the footage only carries on from shots already in, so longer shots fill the "
+                     f"length instead of bits that skip ahead.</span>")
         if e.shortfall:
             text += (f"<br><span style='color:#e0a35f'>There is not enough good footage for "
                      f"{mmss(e.wanted_length())}; the video will be {mmss(total)}.</span>")

@@ -80,6 +80,8 @@ It can also save a cut list that Adobe Premiere Pro opens as a ready-made timeli
   you choose (from incompetech.com, or the no-credit music from archive.org). Nothing about your clips is sent anywhere.
 - The AI model, the stills, the AI's answers and the small preview copies are kept in a
   `.reelcut` folder in your user folder (`%USERPROFILE%\.reelcut`).
+- From DJI clips Reelcut also reads where the drone was while filming (to tell when two moments
+  show the same view). That too stays in that folder: it goes into no video or saved edit.
 
 ## The space it uses
 
@@ -206,6 +208,18 @@ zoom, circle, pixelate; tick one to use it throughout or several to take turns),
 last, and where in the music the cuts may go (any beat, the first beat of a bar, every 2 bars or
 every 4 bars). Changing any of them makes the style "Custom". New shot lengths pick the moments again in
 about a second, without the AI.
+
+**No skipping ahead along one camera move.** Two bits of one long, steady drone flight, a few
+seconds apart, look like the video skipped ahead when they follow each other, and a dissolve
+between them only draws attention to it. So Reelcut never joins two shots where the camera simply
+carried on: a clip gives a further shot only where it shows a new view, and shots never grow
+towards each other until they would. DJI drones record in every frame where the camera points and
+where the drone is, so for their clips a new view means the camera turned at least 30 degrees or
+tilted 15, or the drone flew 250 metres on. For other cameras the moments must be at least 30
+seconds apart. Two clips filmed one straight after the other count as one move too. When that
+leaves too little footage for the length you want, shots run longer than the style's longest (up
+to twice as long, and only as much as needed), so each one plays on rather than skipping ahead. Shots you tick always go in,
+and in the shot list a bit left out this way names the shot it would only carry on from.
 
 **Evening out the brightness.** A drone's auto exposure leaves some moments darker or brighter
 than the rest, and in an edit that stands out. Reelcut measures the light through every clip

@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import camera, light, media, paths, pipeline, render, shape, sheet, sound, standout, steady, titles  # noqa: E402
+from reelcut import camera, light, media, paths, pipeline, render, shape, sheet, sound, standout, steady, titles, views  # noqa: E402
 
 
 def main() -> int:
@@ -54,6 +54,21 @@ def main() -> int:
     a = pipeline.analyse_folder(args.folder, pipeline.settings_from(args), progress=pipeline.console_progress())
     a.scorer.server.stop()   # free the graphics card's memory for the video
     picks = a.chosen
+    # No two picks where the camera only carries on from one to the other (reelcut/views.py): one
+    # long drone flight would otherwise come out as bits that skip ahead. The better one stays.
+    look = views.Views({c.key: camera.read(c) for c in {m.clip.key: m.clip for m in picks}.values()})
+
+    def carries_on(m, o) -> bool:
+        first, then = sorted((m, o), key=lambda x: views.real_time(x.clip, x.start))
+        return (first.clip is then.clip and then.start < first.end) or \
+            look.same(first.clip, first.end, then.clip, then.start)
+    kept: list = []
+    for m in sorted(picks, key=lambda m: -m.score):
+        if not any(carries_on(m, o) for o in kept):
+            kept.append(m)
+    if len(kept) < len(picks):
+        print(f"Left out {len(picks) - len(kept)} moment(s) where the camera only carries on from another")
+    picks = [m for m in picks if any(m is k for k in kept)]
     if args.as_filmed:
         shots = [render.Shot(m.clip, m.start, m.end) for m in picks]
     else:
