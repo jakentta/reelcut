@@ -107,6 +107,24 @@ def test_tall_video_windows_and_text_are_kept():
         assert all(s.window_at is None for s in again.shots)
 
 
+def test_the_colour_look_is_kept_and_older_edits_had_none():
+    from reelcut.looks import Grade
+    e = make(4)
+    e.grade = Grade("cinematic", 0.6, contrast=0.2, exposure=-0.3)
+    e.active()[1].warmth = -0.35                   # one shot made cooler
+    with tempfile.TemporaryDirectory() as d:
+        saved = save_and_load(e, Path(d))
+        assert saved.grade == e.grade and [v.get("warmth") for v in saved.video_shots] == [None, None, None, None]
+        again, _ = project.restore(make(4), [s.clip for s in e.shots], saved, found_all(saved))
+        assert again.grade == e.grade and [s.warmth for s in again.active()] == [0.0, -0.35, 0.0, 0.0]
+        data = json.loads(saved.path.read_text(encoding="utf-8"))
+        del data["look"]                           # saved before looks existed
+        saved.path.write_text(json.dumps(data), encoding="utf-8")
+        assert project.load(saved.path).grade == Grade()
+        e.grade = Grade()
+        assert "look" not in json.loads(save_and_load(e, Path(d)).path.read_text(encoding="utf-8"))
+
+
 def test_cuts_on_the_beat_are_kept_and_older_edits_had_none():
     e = make(6, styles.PRESETS["balanced"])
     e.beats = made_up_beats()

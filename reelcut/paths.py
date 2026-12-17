@@ -91,6 +91,11 @@ def luts_dir() -> Path:
     return d
 
 
+def looks_dir() -> Path:
+    """Copies of the user's own .cube colour files (see looks.py)."""
+    return _sub("looks")
+
+
 def models_dir() -> Path:
     return _sub("models")
 

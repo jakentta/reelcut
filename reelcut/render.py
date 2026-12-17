@@ -5,9 +5,10 @@ One ffmpeg run does it all, so the footage is compressed only once:
   - a shot that shakes is steadied (see steady.py): a slightly smaller window follows the shake,
   - each shot's exposure correction is applied (see light.py), in the footage's own colour,
   - HLG footage is converted to normal colour with its highlights eased in (see colour.py),
-    everything is brought to the same size and
-    frame rate; for a tall or square video, a window of that shape is cut from each shot (see
-    shape.py), where the user placed it,
+  - the video's colour look and sliders are applied, and a shot's own cooler/warmer setting (see
+    looks.py); in an HDR video the HLG picture gets the same change,
+  - everything is brought to the same size and frame rate; for a tall or square video, a window of
+    that shape is cut from each shot (see shape.py), where the user placed it,
   - neighbouring shots are joined with a hard cut or a transition (a dissolve, wipe, zoom and so
     on, see styles.py), the video fades in from black and out to black,
   - the title and the end text, if any, fade in and out over the picture (see titles.py),
@@ -29,14 +30,14 @@ import hashlib
 import re
 import subprocess
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
 
 import numpy as np
 
-from . import light, paths, proxies, shape, steady, titles
+from . import light, looks, paths, proxies, shape, steady, titles
 from .colour import hlg_filter
 from .media import NO_WINDOW, Cancelled, Clip
 from .styles import Join
@@ -51,6 +52,7 @@ class Shot:
     black: float = 0.0       # black point, in scene light (1.0 = diffuse white)
     steady: "steady.Steady | None" = None   # how the shot is steadied; None or zoom 1.0 = as filmed
     hold: "light.Hold | None" = None        # the camera's exposure changes within the shot, undone
+    warmth: float = 0.0      # this shot cooler (below 0) or warmer (above), on top of the video's look (looks.py)
     at: float = 0.5          # for a video of another shape: where the window sits (0 = left/top, 1 = right/bottom)
 
     @property
@@ -76,6 +78,7 @@ class RenderOptions:
     preview: bool = False            # made from the small preview copies
     hdr: bool = False                # keep HLG HDR (every shot must be HLG); always H.265 10-bit
     titles: "titles.Titles | None" = None   # text at the start and the end
+    grade: looks.Grade = field(default_factory=looks.Grade)   # the colour look and sliders (looks.py)
 
 
 def can_be_hdr(shots: list[Shot]) -> bool:
@@ -146,6 +149,11 @@ def _rate(s: Shot, opts: RenderOptions) -> float:
     return float(Fraction(30000, 1001) if opts.preview else Fraction(s.clip.fps).limit_denominator(1001)) or 30.0
 
 
+def _stops(s: Shot, opts: RenderOptions) -> float:
+    """The shot's own correction plus the whole video's brightness slider."""
+    return s.stops + opts.grade.exposure
+
+
 def _held_filter(i: int, s: Shot, opts: RenderOptions) -> list[str]:
     """A shot whose exposure is held steady: its curve changes from frame to frame, by switching
     between curve files at the right frames (a list of commands, like the steadying's)."""
@@ -153,7 +161,7 @@ def _held_filter(i: int, s: Shot, opts: RenderOptions) -> list[str]:
     rate = _rate(s, opts)
     n = max(1, int(np.ceil(s.length * rate - 1e-6)))
     t = np.arange(n) / rate
-    steps = np.round((s.stops + s.hold.at(t)) / HOLD_STEP).astype(int)
+    steps = np.round((_stops(s, opts) + s.hold.at(t)) / HOLD_STEP).astype(int)
     kind = f"{c.colour}-preview" if opts.preview else c.colour
 
     def lut(k: int) -> str:
@@ -195,32 +203,56 @@ def _light_filter(s: Shot, opts: RenderOptions, i: int = 0) -> list[str]:
         return []
     if s.hold is not None:
         return _held_filter(i, s, opts)
-    if abs(s.stops) < 0.01 and s.black < 1e-4:
+    stops = _stops(s, opts)
+    if abs(stops) < 0.01 and s.black < 1e-4:
         return []
+    # Brightening the whole video eases the highlights in, as film does, rather than cutting them off.
+    eased = opts.grade.exposure > 0.01
     if opts.preview:
         # 8 bits are all the Preview has: a look-up table, worked out once, is quickest.
-        e = light.lut_expression(lambda x: light.preview_curve(x, c.colour, s.stops, s.black))
+        e = light.lut_expression(lambda x: light.preview_curve(x, c.colour, stops, s.black, eased))
         return ["scale=in_color_matrix=bt709:in_range=tv:out_range=pc", "format=gbrp",
                 f"lutrgb=r='{e}':g='{e}':b='{e}'", "scale=out_color_matrix=bt709:in_range=pc:out_range=tv",
                 "format=yuv420p"]
-    kind, fn = c.colour, lambda x: light.curve(x, c.colour, s.stops, s.black)
+    kind, fn = c.colour, lambda x: light.curve(x, c.colour, stops, s.black, eased)
     matrix = "bt2020" if c.colour == "hlg" else "bt709"
-    name = f"{kind}-{hashlib.sha1(f'{kind}|{s.stops:.3f}|{s.black:.5f}'.encode()).hexdigest()[:12]}.cube"
+    made = f"{kind}|{stops:.3f}|{s.black:.5f}" + ("|eased" if eased else "")
+    name = f"{kind}-{hashlib.sha1(made.encode()).hexdigest()[:12]}.cube"
     if not (luts_dir() / name).exists():
         light.write_lut(luts_dir() / name, fn)
     return [f"scale=in_color_matrix={matrix}:in_range=tv:out_range=pc:threads=0", "format=gbrp16le", f"lut1d=file={name}",
             f"scale=out_color_matrix={matrix}:in_range=pc:out_range=tv:threads=0", "format=yuv444p10le"]
 
 
-_TO_YUV = ["scale=out_color_matrix=bt2020:in_range=pc:out_range=tv:threads=0", "format=yuv444p10le"]
-_TO_RGB = ["scale=in_color_matrix=bt2020:in_range=tv:out_range=pc:threads=0", "format=gbrp16le"]
+def _rgb(matrix: str, preview: bool = False) -> tuple[list[str], list[str]]:
+    """The steps from video colours (YUV) to RGB, where colours are changed, and back. The Preview
+    changes them in 16 bits too: in 8 bits every step rounded down, 2 levels darker in all."""
+    t, flat = ("", "yuv420p") if preview else (":threads=0", "yuv444p10le")
+    return ([f"scale=in_color_matrix={matrix}:in_range=tv:out_range=pc{t}", "format=gbrp16le"],
+            [f"scale=out_color_matrix={matrix}:in_range=pc:out_range=tv{t}", f"format={flat}"])
 
 
 def _then(chain: list[str], more: list[str]) -> list[str]:
     """`more` after `chain`, leaving out a step back to YUV that the next step would undo."""
-    if chain[-2:] == _TO_YUV and more[:2] == _TO_RGB:
-        return chain[:-2] + more[2:]
+    label = chain[-1:] if chain and chain[-1].startswith("setparams=") else []
+    before = chain[:len(chain) - len(label)]
+    for matrix in ("bt2020", "bt709"):
+        for preview in (False, True):
+            there, back = _rgb(matrix, preview)
+            if before[-2:] == back and more[:2] == there:
+                now = next((f for f in reversed(before[:-2]) if f.startswith("format=")), "")
+                return before[:-2] + more[2 if now == more[1] else 1:] + label
     return chain + more
+
+
+def _look_filter(s: Shot, opts: RenderOptions) -> list[str]:
+    """The video's look and sliders and the shot's own warmth, as one 3D table (see looks.py)."""
+    name = looks.lut_file(luts_dir(), opts.grade, s.warmth, opts.hdr,
+                          looks.PREVIEW_SIZE if opts.preview else looks.SIZE)
+    if name is None:
+        return []
+    there, back = _rgb("bt2020" if opts.hdr else "bt709", opts.preview)
+    return there + [f"lut3d=file={name}:interp=tetrahedral"] + back
 
 
 def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: int | None = None) -> str:
@@ -232,7 +264,7 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: in
         if c.colour != "hlg":
             raise ValueError(f"{c.name} is not HLG footage, so the video cannot be HDR.")
         # Stays HLG. 10-bit 4:4:4 is what the dissolve works in at 10 bits, so convert once here.
-        chain.append("format=yuv444p10le")
+        chain = _then(chain, _look_filter(s, opts)) + ["format=yuv444p10le"]
     elif opts.preview:
         pass   # the preview copies are already in normal colour
     elif c.colour == "hlg":
@@ -243,7 +275,7 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: in
         chain.append("zscale=tin=smpte2084:pin=bt2020:min=bt2020nc:t=linear:npl=203,format=gbrpf32le,"
                      "zscale=p=bt709,tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv:dither=error_diffusion")
     if not opts.hdr:
-        chain.append("format=yuv420p")
+        chain = _then(chain, _look_filter(s, opts)) + ["format=yuv420p"]
     if s.steady is not None and s.steady.steadied:
         # After the colour conversion: zscale given a cropped frame kept putting out the same picture.
         rate = _rate(s, opts)

@@ -42,6 +42,7 @@ import numpy as np
 from . import beats as beatmod
 from . import light, picker
 from . import views as viewmod
+from .looks import Grade
 from .media import Clip
 from .styles import Join, Style
 
@@ -80,6 +81,7 @@ class EditShot:
     window_at: float | None = None  # for a tall or square video: where its window sits, set by hand
                                     # (0 = left or top, 1 = right or bottom); None = Reelcut decides
     carries_on: "EditShot | None" = None   # left out by Reelcut: the camera carries on from this shot
+    warmth: float = 0.0             # this shot cooler (below 0) or warmer (above), set by hand (looks.py)
 
     def __post_init__(self):
         if self.start < 0:
@@ -128,6 +130,7 @@ class Edit:
     on_beat: bool = True            # with music: the cuts land on its beats (videos before it didn't)
     beats: "beatmod.Beats | None" = field(default=None, compare=False, repr=False)
                                     # the song's beats (moved by the user's nudge), if any
+    grade: Grade = field(default_factory=Grade)   # the colour look and sliders (looks.py)
     shortfall: float = 0.0          # seconds short of the wanted length (not enough good footage)
     views: "viewmod.Views | None" = field(default=None, compare=False, repr=False)
                                     # the same-view test, with the camera records known (views.py)

@@ -12,11 +12,13 @@ import argparse
 import subprocess
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import camera, light, media, paths, pipeline, render, shape, sheet, sound, standout, steady, titles, views  # noqa: E402
+from reelcut import (camera, light, looks, media, paths, pipeline, render, shape, sheet, sound, standout, steady,  # noqa: E402
+                     titles, views)
 
 
 def main() -> int:
@@ -41,6 +43,13 @@ def main() -> int:
                          "clips from DJI drones, they are evened out)")
     ap.add_argument("--no-steady", action="store_true",
                     help="leave shots that shake as filmed (normally they are steadied, enlarged a few per cent)")
+    ap.add_argument("--look", default="none", metavar="LOOK",
+                    help=f"a colour look: {', '.join(looks.NAMES)}, or the path of your own .cube file")
+    for name, what in (("strength", "how much of the look to use, 0 to 100 (normally 100)"),
+                       ("brightness", "the whole video, in stops (-1.5 to 1.5)"),
+                       ("contrast", "-100 to 100"), ("saturation", "-100 to 100"),
+                       ("warmth", "-100 (cooler) to 100 (warmer)"), ("tint", "-100 (greener) to 100 (more magenta)")):
+        ap.add_argument(f"--{name}", type=float, default=100 if name == "strength" else 0, help=what)
     ap.add_argument("--clip-sound", choices=list(sound.MODES), default="speech",
                     help="the clips' own sound: only where someone speaks (the music is lowered then), "
                          "all of it under the music, or none (drone clips have none anyway)")
@@ -50,6 +59,19 @@ def main() -> int:
     if args.music and not args.music.exists():
         print(f"The music file was not found: {args.music}")
         return 1
+
+    grade = looks.Grade.from_dict(dict(look=args.look, strength=args.strength / 100, exposure=args.brightness,
+                                       **{k: getattr(args, k) / 100 for k in ("contrast", "saturation", "warmth", "tint")}))
+    if args.look not in looks.NAMES:
+        cube = Path(args.look)
+        if cube.suffix.lower() != ".cube" or not cube.exists():
+            print(f"There is no look called {args.look}. Choose {', '.join(looks.NAMES)}, or give a .cube file.")
+            return 1
+        try:
+            grade = replace(grade, look=looks.OWN, lut=looks.add_cube(cube), lut_name=cube.stem)
+        except looks.BadCube as ex:
+            print(f"{cube.name} can't be used as a look: {ex}.")
+            return 1
 
     a = pipeline.analyse_folder(args.folder, pipeline.settings_from(args), progress=pipeline.console_progress())
     a.scorer.server.stop()   # free the graphics card's memory for the video
@@ -88,7 +110,8 @@ def main() -> int:
         held = []
         for i, s in enumerate(shots, 1):
             lit, cam = light.measure(s.clip), camera.read(s.clip)
-            s.hold = light.hold(cam, lit, s.start, s.end, s.clip.colour, s.stops) if lit and cam else None
+            s.hold = (light.hold(cam, lit, s.start, s.end, s.clip.colour, s.stops + grade.exposure)
+                      if lit and cam else None)
             if s.hold is not None:
                 held.append(f"{i} ({s.hold.range:.1f})")
         print("Exposure held steady (stops evened out): shots " + ", ".join(held) if held else
@@ -114,7 +137,7 @@ def main() -> int:
         print("Window of each shot (0 = left, 1 = right): " + ", ".join(f"{s.at:.2f}" for s in shots))
     hdr = args.colour == "hdr" or (args.colour == "auto" and render.can_be_hdr(shots))
     opts = render.RenderOptions(width=w, height=h, transition=args.transition, music=args.music, codec=args.codec,
-                                hdr=hdr, titles=titles.Titles(args.title, args.subtitle, args.end_text))
+                                hdr=hdr, titles=titles.Titles(args.title, args.subtitle, args.end_text), grade=grade)
     out = args.out or render.output_path(args.folder)
     length = render.video_length(shots, opts)
 

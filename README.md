@@ -18,8 +18,8 @@ starts, it downloads the AI model (about 3 to 6 GB, once).
 Windows may say "Windows protected your PC", because the installer isn't signed with a paid
 certificate. Click **More info**, then **Run anyway**.
 
-This is a first version (0.9). Still to come: colour looks, slow motion, and a cut list for
-Adobe Premiere Pro.
+This is a first version (0.9). Colour looks are ready here in the source code and come with the
+next download. Still to come: slow motion, and a cut list for Adobe Premiere Pro.
 
 ## What it does
 
@@ -70,6 +70,12 @@ are left exactly as filmed.
 When every shot is HLG (HDR) footage, the video stays HDR: 10-bit H.265 in HLG, labelled so
 that YouTube recognises it as HDR. Otherwise everything is converted to normal colour, with the
 bright parts of HDR footage (a sunny field, the sky) eased in rather than cut off.
+
+You can give the whole video a look: Natural, Warm, Vivid, Cinematic or Muted film, or your own
+`.cube` file, as strong or as faint as you like, with sliders for brightness, contrast,
+saturation, warmth and tint. A picture of the shot shows it at once, before and after, with a
+line you can drag between the two. A shot that looks bluer or yellower than the others has its
+own cooler/warmer slider. These are fixed changes of colour that you choose, not AI.
 
 Every video Reelcut makes has its edit saved next to it, so you can reopen it later (drop the
 video into the window), change anything, and make it again.
@@ -338,9 +344,30 @@ The Preview's copies and the shots' pictures are converted the same way, so the 
 the video will. (The AI's answers about earlier stills are kept: they are saved by clip and time,
 so only the stills themselves are made again, in a few seconds per clip.)
 
+**Colour looks.** A look is worked out on the finished normal-colour picture, in a colour space
+made after the eye (Oklab), where lightness, hue and colourfulness can each be changed without
+moving the others. Contrast is a soft curve that keeps black and white in place; more saturation
+lifts faint colours most and leaves the most vivid ones alone, so a canola field doesn't turn into
+one flat neon patch and reds stay red; warmth and tint move the white point as a camera's white
+balance does. Colours pushed past what a screen can show are eased in, never cut off. With no look
+and the sliders at zero, nothing at all is changed. The brightness slider works on the original
+light instead, together with each shot's own correction.
+
+An HDR video gets the same look as the Preview: the change the look makes in normal colour is
+carried over to the HDR colours, and the highlights keep their extra brightness. That is also how
+a `.cube` file, which is made for normal (Rec.709) colour, works in an HDR video. Reelcut keeps a
+copy of your `.cube` file in its own folder, so a reopened video still finds it. Everything ends up
+in one colour table per shot that ffmpeg applies in 16-bit colour; a 4K video takes about a quarter
+longer to make with a look than without.
+
+Why no automatic matching of the colour between shots: it was tried and guessed wrong too often.
+The colour temperature DJI drones record for every frame hardly shows in the picture, and judging
+the light from the picture itself swings with what is in view (a lot of sky, a lot of field). So
+Reelcut leaves it to you, with the slider for each shot.
+
 **Reopening a video.** Next to "Reelcut 2026-12-10 14-05.mp4" Reelcut saves
 "Reelcut 2026-12-10 14-05.reelcut", a small text file with the clips, every setting, and each
-shot's start, end, tick and brightness, plus a record of exactly what went into the video. Drop
+shot's start, end, tick, brightness and colour, plus a record of exactly what went into the video. Drop
 the video (or that file) into the window, or use "Reopen a video Reelcut made…", and the edit
 comes back as it was, in a few seconds when the AI has seen the clips before. If the clips'
 folder was moved, Reelcut looks for them next to the `Output` folder. If the AI's moments have
@@ -389,14 +416,16 @@ Options: `--resolution 4k|1080p`, `--shape wide|tall|square`, `--title "..."`, `
 `--end-text "..."`, `--codec hevc|h264`, `--transition 1` (seconds, 0 = cuts),
 `--colour auto|hdr|normal` (auto = HDR when every shot is HLG), `--as-filmed` (don't even out the
 brightness), `--no-hold` (leave the camera's exposure changes within shots as filmed),
-`--no-steady` (leave shots that shake as filmed), `--clip-sound speech|all|off` (the
+`--no-steady` (leave shots that shake as filmed), `--look natural|warm|vivid|cinematic|muted` or your
+own `.cube` file, `--strength 70` (of the look, per cent), `--brightness 0.3` (stops), `--contrast`,
+`--saturation`, `--warmth` and `--tint` (-100 to 100), `--clip-sound speech|all|off` (the
 clips' own sound), plus the same options as
 `proof_of_picks.py`.
 
 Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
 `tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`, `tools\test_space.py`,
-`tools\test_hold.py`, `tools\test_shape.py`, `tools\test_colour.py`.
+`tools\test_hold.py`, `tools\test_shape.py`, `tools\test_colour.py`, `tools\test_looks.py`.
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell

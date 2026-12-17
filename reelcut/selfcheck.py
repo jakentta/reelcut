@@ -163,11 +163,11 @@ def _play(path: Path) -> str:
 
 
 def _render(clip) -> str:
-    from . import media, render
+    from . import looks, media, render
     t0 = min(1.0, clip.duration / 4)
     shots = [render.Shot(clip, t0, t0 + 1.5), render.Shot(clip, t0 + 2.0, t0 + 3.5)]
     opts = render.RenderOptions(width=1920, height=1080, transition=0.5, fade_in=0.3, fade_out=0.3,
-                                hdr=render.can_be_hdr(shots))
+                                hdr=render.can_be_hdr(shots), grade=looks.Grade("natural"))
     with tempfile.TemporaryDirectory(prefix="reelcut-check-") as tmp:
         out = render.render(shots, Path(tmp) / "check.mp4", opts)
         made = media.probe(out)

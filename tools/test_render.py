@@ -12,7 +12,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import render, styles  # noqa: E402
+from reelcut import looks, render, styles  # noqa: E402
 from reelcut.media import Clip  # noqa: E402
 
 
@@ -159,6 +159,16 @@ def test_exposure_curve_only_where_needed():
     assert parts[0].count("format=gbrp16le") == 1 and "zscale" not in parts[0]
     name = parts[0].split("lut1d=file=")[1].split(",")[0]
     assert (render.luts_dir() / name).exists()
+    # A colour look comes last, in the same go, and one shot's own warmth gives it its own table.
+    looked = render.RenderOptions(grade=looks.Grade("vivid"))
+    parts = [p for p in graph(render.build_command([render.Shot(clip("a.mp4"), 1, 6, stops=0.4), render.Shot(
+        clip("b.mp4", transfer="bt709", depth=8), 1, 6, warmth=0.5)], Path("o.mp4"), looked)[0]).split(";")]
+    assert parts[0].index("lut3d=file=hlg-to-normal") < parts[0].index("lut3d=file=look-normal-")
+    assert parts[0].count("format=gbrp16le") == 1 and parts[0].index("look-normal-") < parts[0].index("setparams")
+    tables = [p.split("lut3d=file=look-normal-")[1].split(":")[0] for p in parts[:2]]
+    assert tables[0] != tables[1] and all((render.luts_dir() / f"look-normal-{t}").exists() for t in tables)
+    hdr = graph(render.build_command(shots[:1], Path("o.mp4"), render.RenderOptions(hdr=True, grade=looks.Grade("vivid")))[0])
+    assert "lut3d=file=look-hlg-" in hdr and "hlg-to-normal" not in hdr and "look-normal" not in hdr
     # The Preview's copies are in normal colour already: their own matching curve.
     prev = graph(render.build_command(shots[:1], Path("p.mp4"), render.preview_options())[0])
     assert "lutrgb=r=" in prev and "lut1d" not in prev

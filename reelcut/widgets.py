@@ -5,14 +5,14 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, QSizeF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox,
                                QApplication, QComboBox, QFrame, QGraphicsRectItem, QGraphicsScene, QGraphicsView,
-                               QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QScrollBar,
-                               QSlider, QStackedWidget, QStyle, QStyledItemDelegate, QToolButton, QTreeWidget,
+                               QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
+                               QScrollBar, QSlider, QStackedWidget, QStyle, QStyledItemDelegate, QToolButton, QTreeWidget,
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import music
@@ -807,9 +807,83 @@ class VideoView(QGraphicsView):
         e.ignore()          # no scrolling the picture
 
 
+class CompareView(QWidget):
+    """One picture twice: as filmed on the left of a line, as it will be on the right. The line can
+    be dragged across the picture."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.before = self.after = None
+        self.split = 0.5
+        self.setCursor(Qt.CursorShape.SplitHCursor)
+
+    def set_pictures(self, before: QPixmap, after: QPixmap):
+        self.before, self.after = before, after
+        self.update()
+
+    def picture(self) -> QRectF:
+        """Where the picture is drawn: as large as fits, in the middle."""
+        if self.before is None or self.before.isNull():
+            return QRectF()
+        size = QSizeF(self.before.size()).scaled(QSizeF(self.size()), Qt.AspectRatioMode.KeepAspectRatio)
+        return QRectF((self.width() - size.width()) / 2, (self.height() - size.height()) / 2, size.width(), size.height())
+
+    def paintEvent(self, _):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor("#000"))
+        r = self.picture()
+        if r.isEmpty():
+            return
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        x = r.left() + r.width() * self.split
+        full = QRectF(self.before.rect())
+        p.drawPixmap(r, self.before, full)
+        p.save()
+        p.setClipRect(QRectF(x, r.top(), r.right() - x, r.height()))
+        p.drawPixmap(r, self.after, full)
+        p.restore()
+        p.setPen(QPen(QColor(255, 255, 255, 220), 2))
+        p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
+        p.setBrush(QColor(255, 255, 255, 235))
+        p.setPen(Qt.PenStyle.NoPen)
+        p.drawEllipse(QPointF(x, r.center().y()), 9, 9)
+        p.setPen(QPen(QColor("#20242a"), 1.6))
+        for d in (-1, 1):
+            p.drawPolyline([QPointF(x + d * 2.5, r.center().y() - 3.5), QPointF(x + d * 5.5, r.center().y()),
+                            QPointF(x + d * 2.5, r.center().y() + 3.5)])
+        for text, left in (("As filmed", True), ("In the video", False)):
+            w = p.fontMetrics().horizontalAdvance(text) + 16
+            box = QRectF(r.left() + 10 if left else r.right() - 10 - w, r.top() + 10, w, p.fontMetrics().height() + 6)
+            if (left and box.right() > x - 4) or (not left and box.left() < x + 4):
+                continue                        # no room on that side of the line
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 150))
+            p.drawRoundedRect(box, 4, 4)
+            p.setPen(QColor("#fff"))
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
+
+    def _drag(self, e):
+        r = self.picture()
+        if r.width() > 1:
+            self.split = min(1.0, max(0.0, (e.position().x() - r.left()) / r.width()))
+            self.update()
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._drag(e)
+
+    def mouseMoveEvent(self, e):
+        if e.buttons() & Qt.MouseButton.LeftButton:
+            self._drag(e)
+
+
 class Player(QWidget):
-    """Plays either the Preview of the whole edit or one shot (from its clip's preview copy)."""
+    """Plays either the Preview of the whole edit or one shot (from its clip's preview copy), or
+    shows one shot's picture before and after its colours are changed."""
     position = Signal(float)        # seconds into the Preview (None when showing one shot)
+    compare = Signal(bool)          # "Before / after" pressed: show it, or go back
+    step = Signal(int)              # previous (-1) or next (1) shot, while comparing
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -823,8 +897,10 @@ class Player(QWidget):
         self.hint.setStyleSheet("background:#000; color:#9aa0a8; font-size:15px;")
         self.video = VideoView()
         self.media.setVideoOutput(self.video.item)
+        self.sides = CompareView()
         self.stack.addWidget(self.hint)
         self.stack.addWidget(self.video)
+        self.stack.addWidget(self.sides)
 
         def button(icon, tip, slot):
             b = QToolButton()
@@ -849,13 +925,21 @@ class Player(QWidget):
             controls.addWidget(w)
         controls.addWidget(self.slider, 1)
         controls.addWidget(self.time)
+        self.compare_btn = QPushButton("Before / after")
+        self.compare_btn.setCheckable(True)
+        self.compare_btn.setToolTip("A picture from the shot, as filmed and as it will be in the video: "
+                                    "its brightness, the look and the colour sliders")
+        self.compare_btn.toggled.connect(self.compare)
+        controls.addWidget(self.compare_btn)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.stack, 1)
         lay.addWidget(self.caption)
         lay.addLayout(controls)
 
-        self.mode = None            # "preview" or "shot"
+        self.mode = None            # "preview", "shot" or "compare"
+        self._covered = None        # while comparing: (mode, what was shown, its caption)
+        self.resume = False         # comparing ended with the play button: play on
         self.marks: list[float] = []
         self.window_ = (0.0, 0.0)   # the shot's start and end, in "shot" mode
         self.source: Path | None = None
@@ -884,7 +968,37 @@ class Player(QWidget):
         self._load(path, start, True)
         return True
 
+    @property
+    def preview_playing(self) -> bool:
+        return self.mode == "preview" and self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+
+    def show_compare(self, before: QPixmap, after: QPixmap, caption: str):
+        """A shot's picture before and after, instead of what was shown (end_compare brings it back)."""
+        if self.mode != "compare":
+            self._covered = (self.mode, self.stack.currentWidget(), self.caption.text())
+            self.media.pause()
+            self.mode = "compare"
+        self.sides.set_pictures(before, after)
+        self.stack.setCurrentWidget(self.sides)
+        self.caption.setText(caption)
+        self._set_comparing(True)
+
+    def end_compare(self):
+        if self.mode == "compare":
+            self.mode, what, caption = self._covered
+            self.stack.setCurrentWidget(what)
+            self.caption.setText(caption)
+        self._set_comparing(False)
+
+    def _set_comparing(self, on: bool):
+        self.compare_btn.blockSignals(True)
+        self.compare_btn.setChecked(on)
+        self.compare_btn.blockSignals(False)
+        self.slider.setEnabled(not on)
+        self.time.setEnabled(not on)
+
     def _load(self, path: Path, at: float, play: bool):
+        self._set_comparing(False)
         self.stack.setCurrentWidget(self.video)
         if self.source != path:
             # Stop first: switching files while playing leaves Qt's player stuck at the start.
@@ -915,11 +1029,17 @@ class Player(QWidget):
         self.media.setSource(QUrl())
         self.source = None
         self.mode = None
+        self._set_comparing(False)
         self.video.set_window(None)
         self.stack.setCurrentWidget(self.hint)
 
     # Controls
     def toggle(self):
+        if self.mode == "compare":           # play: back to the Preview or the shot, playing
+            self.resume = True
+            self.compare_btn.setChecked(False)
+            self.resume = False
+            return
         if self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.media.pause()
         elif self.source is not None:
@@ -930,6 +1050,9 @@ class Player(QWidget):
             self.media.setPosition(int(t * 1000))
 
     def prev_shot(self):
+        if self.mode == "compare":
+            self.step.emit(-1)
+            return
         pos = self.media.position() / 1000
         if self.mode == "preview":
             earlier = [m for m in self.marks if m < pos - 0.6]
@@ -938,6 +1061,9 @@ class Player(QWidget):
             self.media.setPosition(int(self.window_[0] * 1000))
 
     def next_shot(self):
+        if self.mode == "compare":
+            self.step.emit(1)
+            return
         pos = self.media.position() / 1000
         if self.mode == "preview":
             later = [m for m in self.marks if m > pos + 0.05]
@@ -959,6 +1085,8 @@ class Player(QWidget):
             self.slider.setRange(0, max(0, d))
 
     def _position(self, ms):
+        if self.mode == "compare":
+            return
         t = ms / 1000
         if self.mode == "shot":
             a, b = self.window_

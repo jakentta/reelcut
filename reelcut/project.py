@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from . import edit as edits
+from .looks import Grade
 from .media import Clip
 from .styles import Style
 from .titles import Titles
@@ -58,6 +59,7 @@ class Saved:
     beat_offset: int = 0           # the user's nudge to the beats, in thousandths of a second
     bar_shift: int = 0             # ... and how many beats later the bars start
     titles: Titles = field(default_factory=Titles)   # text at the start and the end (videos before it had none)
+    grade: Grade = field(default_factory=Grade)      # the colour look and sliders (videos before it had none)
 
 
 def edit_file(video: Path) -> Path:
@@ -83,6 +85,7 @@ def _shot(s: edits.EditShot, clip_index: dict[str, int], shot_index: dict[int, i
         "user": s.user, "auto": s.auto, "locked": s.locked, "exposure": s.exposure, "note": s.note,
         "repeat_of": shot_index.get(id(s.repeat_of)) if s.repeat_of else None,
         **({"window_at": round(s.window_at, 3)} if s.window_at is not None else {}),
+        **({"warmth": round(s.warmth, 3)} if s.warmth else {}),
     }
 
 
@@ -121,12 +124,14 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
         "clip_sound": clip_sound,
         "music_credit": music_credit,
         **({"titles": titles.to_dict()} if titles else {}),
+        **({"look": edit.grade.to_dict()} if edit.grade != Grade() else {}),
         "shots": [_shot(s, clip_index, shot_index) for s in edit.shots],
         # A record of exactly what is in the video, shot by shot, and how each joins the next.
         "video_shots": [{"clip": clip_index[v.clip.key], "start": round(v.start, 3), "end": round(v.end, 3),
                          "stops": v.stops, "black": v.black,
                          **({"zoom": round(v.steady.zoom, 4)} if v.steady is not None and v.steady.steadied else {}),
                          **({"held": round(v.hold.range, 2)} if v.hold is not None else {}),
+                         **({"warmth": round(v.warmth, 3)} if v.warmth else {}),
                          **({"at": round(v.at, 3)} if abs(v.at - 0.5) > 1e-4 else {})}
                         for v in video_shots],
         "joins": [[j.xfade or "cut", j.duration] for j in joins],
@@ -172,7 +177,8 @@ def load(path: Path) -> Saved:
             hold_exposure=bool(d.get("hold_exposure", False)),
             on_beat=bool(d.get("on_beat", False)), beat_offset=int(d.get("beat_offset", 0)),
             bar_shift=int(d.get("bar_shift", 0)) % 4,
-            titles=Titles.from_dict(d.get("titles") if isinstance(d.get("titles"), dict) else None))
+            titles=Titles.from_dict(d.get("titles") if isinstance(d.get("titles"), dict) else None),
+            grade=Grade.from_dict(d.get("look")))
     except (KeyError, TypeError, ValueError, IndexError) as ex:
         raise NotAnEdit(f"{f.name} is damaged and can't be opened ({ex}).") from None
 
@@ -265,6 +271,7 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
         s.exposure = float(exp) if exp is not None else None
         at = d.get("window_at")
         s.window_at = min(1.0, max(0.0, float(at))) if at is not None else None
+        s.warmth = min(1.0, max(-1.0, float(d.get("warmth") or 0.0)))
         if d.get("note") and not s.note:
             s.note = str(d["note"])
         used.add(id(s))
@@ -278,7 +285,8 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
 
     e = edits.Edit(shots, style=saved.style, order=saved.order, length_mode=saved.length_mode,
                    target=saved.target, music_end=saved.music_end, even_light=saved.even_light,
-                   steady=saved.steady, hold_exposure=saved.hold_exposure, on_beat=saved.on_beat)
+                   steady=saved.steady, hold_exposure=saved.hold_exposure, on_beat=saved.on_beat,
+                   grade=saved.grade)
     if e.order in ("time", "buildup"):
         edits.apply_order(e)
     return e, kept

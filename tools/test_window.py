@@ -60,6 +60,9 @@ def main() -> int:
     w.shape_box.setCurrentIndex(w.shape_box.findData("wide"))
     for box in (w.title_edit, w.subtitle_edit, w.end_edit):
         box.setText("")
+    check_dir = args.out / "looks"                   # its own .cube files, not the user's
+    check_dir.mkdir(exist_ok=True)
+    paths.looks_dir = lambda: check_dir
 
     def wait(cond, what, timeout=900):
         t = time.time()
@@ -231,7 +234,7 @@ def main() -> int:
     bar = options.verticalScrollBar()
     wait(lambda: bar.maximum() > 0, "a window short enough for the options to scroll", 10)
     bar.setValue(0)
-    boxes = [w.shape_box, w.size_box, w.colour_box, w.sound_box, w.order_box, w.codec_box]
+    boxes = [w.shape_box, w.size_box, w.colour_box, w.sound_box, w.order_box, w.codec_box, w.look_box]
     was = [b.currentIndex() for b in boxes] + [w.beat_offset_box.value()]
     for target in boxes + [w.beat_offset_box, w.beat_offset_box.findChild(QLineEdit)]:
         mid = QPointF(target.width() / 2, target.height() / 2)
@@ -267,6 +270,64 @@ def main() -> int:
     check(all(x.correction(e.even_light) == (0.0, 0.0) for x in e.active()) and abs(e.total() - song) < 0.06,
           "evening out off: every shot as filmed")
     w.even_box.setChecked(True)
+    w._select(None)
+
+    # The colour look: shown at once on a picture of the shot, before and after
+    from reelcut.looks import Grade
+
+    def sides():
+        """The middles of the two pictures, as colours."""
+        return [w.player.sides.before.toImage(), w.player.sides.after.toImage()]
+
+    def differ() -> float:
+        a, b = sides()
+        pts = [(a.width() * i // 9, a.height() * j // 9) for i in range(1, 9) for j in range(1, 9)]
+        return sum(abs(a.pixelColor(*q).blue() - b.pixelColor(*q).blue()) for q in pts) / len(pts)
+    target = e.active()[3]
+    w._select(target)
+    check(w.grade == Grade() and w.look_box.currentData() == "none" and w.adjust.isHidden(), "no look to start with")
+    w.look_box.setCurrentIndex(w.look_box.findData("cinematic"))
+    wait(lambda: w.player.mode == "compare" and w.player.sides.after is not None, "the before/after picture", 10)
+    check(e.grade.look == "cinematic" and w.player.compare_btn.isChecked() and "Shot 4" in w.player.caption.text()
+          and differ() > 3, f"choosing Cinematic shows it at once, before and after: {w.player.caption.text()}")
+    w._show_adjust(True)
+    w.grade_sliders["warmth"][0].setValue(60)
+    was = differ()
+    wait(lambda: not w.compare_timer.isActive() and not w.settle_timer.isActive(), "the slider", 10)
+    check(abs(w.grade.warmth - 0.6) < 1e-6 and e.grade == w.grade and differ() != was
+          and w.grade_sliders["warmth"][1].text() == "+60", "a slider changes it as it moves")
+    shot("3-look")
+    w.warm.setValue(-10)
+    check(target.warmth == -0.5 and "cooler" in w.warm_label.text() and w._video_shots()[3].warmth == -0.5
+          and w._video_shots()[2].warmth == 0, f"one shot's own colour: {w.warm_label.text()}")
+    w.warm_reset.click()
+    check(target.warmth == 0, "and back as filmed")
+    sd = w.player.sides
+    QTest.mousePress(sd, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, sd.picture().center().toPoint())
+    QTest.mouseMove(sd, QPoint(int(sd.picture().left() + sd.picture().width() * 0.2), 40))
+    QTest.mouseRelease(sd, Qt.MouseButton.LeftButton)
+    check(abs(sd.split - 0.2) < 0.02, "the line between the two can be dragged")
+    w.player.next_shot()
+    wait(lambda: not w.compare_timer.isActive(), "", 10)
+    check(w.selected is e.active()[4] and "Shot 5" in w.player.caption.text(), "next goes to the next shot's picture")
+    w.grade_reset.click()
+    check(w.grade == Grade("cinematic") and not w.grade_reset.isEnabled(), "the sliders reset, the look stays")
+    cube = args.out / "Golden hour.cube"
+    cube.write_text("LUT_3D_SIZE 2\n" + "\n".join(f"{r} {0.9 * g} {0.5 * b}" for b in (0, 1) for g in (0, 1) for r in (0, 1)))
+    w.use_cube(cube)
+    check(w.look_box.currentText() == "Golden hour" and e.grade.look == "own" and len(list(check_dir.glob("*.cube"))) == 1,
+          "your own .cube file is the look")
+    (args.out / "bad.cube").write_text("not a table")
+    w.use_cube(args.out / "bad.cube")
+    check(problems and "bad.cube" in problems[-1] and w.look_box.currentText() == "Golden hour",
+          f"a broken one is refused, the look stays: {problems[-1]}")
+    problems.clear()
+    w.look_box.setCurrentIndex(0)
+    w._show_adjust(False)
+    wait(lambda: not w.compare_timer.isActive() and not w.settle_timer.isActive(), "", 10)
+    check(w.grade == Grade() and w.adjust_btn.text() == "Adjust ▾", "None: as filmed again")
+    w.player.compare_btn.setChecked(False)
+    check(w.player.mode != "compare" and w.player.stack.currentWidget() is not sd, "Before / after switched off")
     w._select(None)
 
     # Hand changes keep the length
@@ -589,12 +650,15 @@ def main() -> int:
     w._toggle_shot(next(x for x in e.shots if not x.enabled and x.kind == "pick"))    # one ticked in by hand
     w._select(e.active()[1])
     w.bright.setValue(-3)                                                            # one darkened by hand
+    w.warm.setValue(6)                                                               # and made warmer
+    w.look_box.setCurrentIndex(w.look_box.findData("vivid"))                          # a look on all of it
+    w.grade_sliders["strength"][0].setValue(70)
     w.place.setValue(80)                                                             # its window moved
     w._select(None)
 
     def state(ed):
         return [(x.clip.key, x.kind, round(x.start, 3), round(x.end, 3), x.enabled, x.locked, x.exposure,
-                 x.window_at) for x in ed.shots]
+                 x.window_at, x.warmth) for x in ed.shots]
     before, before_style = state(e), w.style
     t = time.time()
     w.make_video()
@@ -625,13 +689,15 @@ def main() -> int:
           f"{sum('zoom' in v for v in kept['video_shots'])} shots steadied, "
           f"{sum('held' in v for v in kept['video_shots'])} with the exposure held")
     check(kept["size"] == [1080, 1920] and kept["titles"]["title"] == "Reelcut"
-          and kept["video_shots"][1].get("at") == 0.8,
-          "the shape, the text and the window moved by hand are saved too")
+          and kept["video_shots"][1].get("at") == 0.8 and kept["look"] == {"look": "vivid", "strength": 0.7}
+          and kept["video_shots"][1].get("warmth") == 0.3,
+          "the shape, the text, the look and the shot's own window and colour are saved too")
     w.preset_box.setCurrentIndex(w.preset_box.findData("calm"))          # change things, to see them come back
     w.size_box.setCurrentIndex(0)
     w.target_box.setTime(QTime(0, 1, 0))
     w.steady_box.setChecked(False)
     w.hold_box.setChecked(False)
+    w.look_box.setCurrentIndex(0)
     w.shape_box.setCurrentIndex(w.shape_box.findData("wide"))
     w.title_edit.setText("")
     w.end_edit.setText("")
@@ -646,6 +712,7 @@ def main() -> int:
              "hold": w.hold_box.isChecked() and r.hold_exposure,
              "beat": w.beat_box.isChecked() and r.on_beat and r.beat is not None,
              "shape": w._video_shape() == "tall" and w._video_size() == (1080, 1920),
+             "look": r.grade == w.grade == Grade("vivid", 0.7) and w.look_box.currentData() == "vivid",
              "text": w.title_edit.text() == "Reelcut" and w.end_edit.text() == "The end"}
     if not all(parts.values()):
         print("     differs:", [k for k, v in parts.items() if not v], f"length {r.total():.2f}")
@@ -655,7 +722,7 @@ def main() -> int:
                     print("       now", a, "\n       was", b)
     check(state(r) == before and w.style == before_style and abs(r.total() - 20) < 0.01
           and w.size_box.currentIndex() == 1 and w._target_seconds() == 20 and "Reopened" in w.folder_label.text()
-          and parts["steady"] and parts["hold"] and parts["beat"] and parts["shape"] and parts["text"],
+          and parts["steady"] and parts["hold"] and parts["beat"] and parts["shape"] and parts["text"] and parts["look"],
           f"reopened in {time.time() - t:.1f} s: the same {len(r.active())} shots, trims, ticks, brightness, "
           f"windows, text and settings")
     shot("7-reopened")
