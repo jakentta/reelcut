@@ -62,6 +62,7 @@ def main(args: list[str]) -> int:
             check("a still from the clip", lambda: _still(c))
             check("playing the clip", lambda: _play(clip_path))
             check("making a short video", lambda: _render(c))
+            check("converting flat footage", lambda: _convert(c))
     lines += ["", "Everything works." if not failed else f"{failed} check(s) failed."]
     report.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return 0 if not failed else 1
@@ -160,6 +161,33 @@ def _play(path: Path) -> str:
     if sum(frames) < 30:
         raise RuntimeError(f"only {sum(frames)} pictures shown in {time.time() - start:.0f} s")
     return f"{sum(frames)} pictures shown"
+
+
+def _convert(clip) -> str:
+    """Treats the clip as flat (D-Log M) footage, with a conversion file that changes nothing, and adds
+    a look: the colours mean nothing, but every step that real flat footage needs is done."""
+    from dataclasses import replace
+    from . import looks, media, render
+    flat = replace(clip, log="D-Log M", transfer="bt709", primaries="bt709", matrix="bt709")
+    kept = paths.looks_dir
+    with tempfile.TemporaryDirectory(prefix="reelcut-check-") as tmp:
+        cube = Path(tmp) / "nothing.cube"
+        cube.write_text("LUT_3D_SIZE 2\n" + "\n".join(f"{r} {g} {b}" for b in (0, 1) for g in (0, 1) for r in (0, 1)))
+        paths.looks_dir = lambda: Path(tmp)                  # not among the user's own files
+        try:
+            flat = looks.convert(flat, looks.add_cube(cube), cube.stem)
+            t0 = min(1.0, clip.duration / 4)
+            out = render.render([render.Shot(flat, t0, t0 + 1.5)], Path(tmp) / "check.mp4", render.RenderOptions(
+                width=1280, height=720, transition=0, fade_in=0, fade_out=0, grade=looks.Grade("vivid")))
+            made = media.probe(out)
+        finally:
+            paths.looks_dir = kept
+            if flat.conversion:
+                for f in paths.luts_dir().glob(f"convert-*{flat.conversion}"):
+                    f.unlink(missing_ok=True)
+    if made.duration < 1.2 or made.transfer != "bt709":
+        raise RuntimeError(f"the test video came out wrong: {made.describe()}, labelled {made.transfer or 'nothing'}")
+    return f"{made.duration:.1f} s, {made.width}x{made.height} {made.codec}, with a look"
 
 
 def _render(clip) -> str:

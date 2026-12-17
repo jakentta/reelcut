@@ -10,7 +10,7 @@ the AI model has been downloaded it works without the internet.
 
 ## Download
 
-Download **Reelcut-Setup-0.9.0.exe** (1.65 GB) from the
+Download **Reelcut-Setup-0.10.0.exe** (1.65 GB) from the
 [Releases page](https://github.com/jakentta/reelcut/releases/latest) and double-click it. It
 installs for your own Windows account; no administrator rights are needed. The first time Reelcut
 starts, it downloads the AI model (about 3 to 6 GB, once).
@@ -18,8 +18,8 @@ starts, it downloads the AI model (about 3 to 6 GB, once).
 Windows may say "Windows protected your PC", because the installer isn't signed with a paid
 certificate. Click **More info**, then **Run anyway**.
 
-This is a first version (0.9). Colour looks are ready here in the source code and come with the
-next download. Still to come: slow motion, and a cut list for Adobe Premiere Pro.
+This is an early version (0.10). New in it: colour looks, and turning D-Log M clips into normal
+colour. Still to come: slow motion, and a cut list for Adobe Premiere Pro.
 
 ## What it does
 
