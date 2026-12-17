@@ -14,7 +14,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import ai, media, paths, picker, stills, styles, technical
+from . import ai, looks, media, paths, picker, stills, styles, technical
 
 DEFAULT_INTERESTS = ("lone trees in the canola, the town from above, roads cutting through yellow fields, "
                      "the reveal over the treeline")
@@ -30,6 +30,7 @@ class Settings:
     model: str = "auto"
     subfolders: bool = False
     only: str = ""              # only clips whose name contains this (for testing)
+    log_lut: str = ""           # a .cube file for clips filmed in D-Log M (the window sets it per camera itself)
 
 
 @dataclass
@@ -93,11 +94,14 @@ def add_arguments(ap) -> None:
     ap.add_argument("--model", default="auto", help="auto, or a model name such as qwen3-vl:4b-instruct")
     ap.add_argument("--subfolders", action="store_true")
     ap.add_argument("--only", default="", help="only clips whose name contains this (for testing)")
+    ap.add_argument("--log-lut", default="", metavar="FILE",
+                    help="for clips filmed in D-Log M: the .cube file that turns them into normal colour (DJI's own, "
+                         "from dji.com/lut)")
 
 
 def settings_from(args) -> Settings:
     return Settings(args.interests, args.every, args.group, styles.PRESETS[args.style].lengths, args.target, args.model,
-                    args.subfolders, args.only)
+                    args.subfolders, args.only, log_lut=args.log_lut)
 
 
 def console_progress():
@@ -128,6 +132,15 @@ def analyse_folder(folder: Path, s: Settings, say=print, progress=None, cancel=N
         clips = [c for c in clips if s.only in c.name]
     if not clips:
         raise ValueError("No video clips were found in this folder.")
+    flat = [c for c in clips if c.log]
+    if flat and s.log_lut:
+        try:
+            lut = looks.add_cube(Path(s.log_lut))
+        except looks.BadCube as ex:
+            raise SystemExit(f"{s.log_lut} can't be used to convert the clips: {ex}.")
+        clips = [looks.convert(c, lut, Path(s.log_lut).stem) if c.log else c for c in clips]
+    elif flat:
+        say(f"Flat clips ({flat[0].log}), used as filmed: {len(flat)}. Give their conversion file with --log-lut.")
     return analyse_clips(clips, s, folder, say, progress, cancel, server, skipped)
 
 

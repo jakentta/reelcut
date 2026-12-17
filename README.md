@@ -77,6 +77,10 @@ saturation, warmth and tint. A picture of the shot shows it at once, before and 
 line you can drag between the two. A shot that looks bluer or yellower than the others has its
 own cooler/warmer slider. These are fixed changes of colour that you choose, not AI.
 
+Clips filmed in DJI's flat D-Log M colour are recognised: Reelcut asks once for DJI's free
+conversion file for your camera ([dji.com/lut](https://www.dji.com/lut)) and turns them into
+normal colour before anything else is done with them.
+
 Every video Reelcut makes has its edit saved next to it, so you can reopen it later (drop the
 video into the window), change anything, and make it again.
 
@@ -365,6 +369,14 @@ The colour temperature DJI drones record for every frame hardly shows in the pic
 the light from the picture itself swings with what is in view (a lot of sky, a lot of field). So
 Reelcut leaves it to you, with the slider for each shot.
 
+**Flat footage (D-Log M).** The file's own colour labels call it normal colour, but DJI's record
+inside the clip says which colour mode the camera was in (D-Log M, D-Log or D-Log2), so Reelcut
+knows for certain. The conversion file isn't part of Reelcut, because it is DJI's: you choose it on
+the first page, once for each camera, or say that you want the clips as filmed. The conversion comes
+first, in 16-bit colour, so the AI, the brightness correction, the Preview and the looks all work on
+normal colour. This was tested with made-up flat footage, not yet with clips from a drone. For flat
+footage of other makers, choose its `.cube` file as the look instead.
+
 **Reopening a video.** Next to "Reelcut 2026-12-10 14-05.mp4" Reelcut saves
 "Reelcut 2026-12-10 14-05.reelcut", a small text file with the clips, every setting, and each
 shot's start, end, tick, brightness and colour, plus a record of exactly what went into the video. Drop
@@ -418,7 +430,8 @@ Options: `--resolution 4k|1080p`, `--shape wide|tall|square`, `--title "..."`, `
 brightness), `--no-hold` (leave the camera's exposure changes within shots as filmed),
 `--no-steady` (leave shots that shake as filmed), `--look natural|warm|vivid|cinematic|muted` or your
 own `.cube` file, `--strength 70` (of the look, per cent), `--brightness 0.3` (stops), `--contrast`,
-`--saturation`, `--warmth` and `--tint` (-100 to 100), `--clip-sound speech|all|off` (the
+`--saturation`, `--warmth` and `--tint` (-100 to 100), `--log-lut` (the conversion file for D-Log M
+clips), `--clip-sound speech|all|off` (the
 clips' own sound), plus the same options as
 `proof_of_picks.py`.
 

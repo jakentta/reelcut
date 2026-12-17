@@ -453,6 +453,34 @@ def has_cube(name: str) -> bool:
     return bool(re.fullmatch(r"[0-9a-f]{16}\.cube", name)) and (looks_dir() / name).is_file()
 
 
+# --- flat footage ------------------------------------------------------------------------------------------
+def convert(clip, lut: str, name: str = ""):
+    """The flat clip (D-Log M) with the user's conversion file; with "" as it was filmed."""
+    return replace(clip, conversion=lut, conversion_name=name if lut else "")
+
+
+def conversion(clip):
+    """What turns the flat clip's colours (0-1) into normal colour."""
+    return read_cube(looks_dir() / clip.conversion)
+
+
+def conversion_filter(clip) -> list[str]:
+    """The ffmpeg steps for it, in 16-bit colour, ending in normal colour. ffmpeg must run in
+    paths.luts_dir(), where the table is written the first time."""
+    name = f"convert-{VERSION}-{clip.conversion}"
+    out = paths.luts_dir() / name
+    if not out.exists():
+        cube = conversion(clip)
+        plain = cube.table is not None and cube.curve is None and not cube.low.any() and (cube.high == 1).all()
+        g = np.linspace(0, 1, SIZE)
+        write_cube(out, np.clip(cube.table if plain else cube(np.stack(np.meshgrid(g, g, g, indexing="ij"), -1)), 0, 1))
+    matrix = "bt2020" if clip.matrix.startswith("bt2020") else "bt709"
+    return [f"scale=in_color_matrix={matrix}:in_range=tv:out_range=pc:threads=0", "format=gbrp16le",
+            f"lut3d=file={name}:interp=tetrahedral",
+            "scale=out_color_matrix=bt709:in_range=pc:out_range=tv:threads=0", "format=yuv444p10le",
+            "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709"]
+
+
 # --- the tables --------------------------------------------------------------------------------------
 def table(grade: Grade, warmth: float = 0.0, hdr: bool = False, size: int = SIZE) -> np.ndarray:
     g = np.linspace(0, 1, size)

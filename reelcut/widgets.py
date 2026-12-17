@@ -88,6 +88,8 @@ def picture_text(clip) -> str:
     w, h = clip.width, clip.height
     size = "4K" if (w, h) == (3840, 2160) else "2.7K" if w == 2688 else f"{h}p" if w * 9 == h * 16 else f"{w}×{h}"
     hdr = {"hlg": "  ·  HDR (HLG)", "pq": "  ·  HDR (PQ)"}.get(clip.colour, "")
+    if clip.log:
+        hdr = f"  ·  {clip.log}" + (", converted" if clip.conversion else "")
     return f"{size} {clip.fps:.0f} fps{hdr}"
 
 

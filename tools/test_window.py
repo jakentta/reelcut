@@ -9,6 +9,7 @@ the Preview is made and plays, and a short 1080p video is made (into --out, not 
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import os
 import json
 import subprocess
@@ -20,10 +21,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtCore import QEventLoop, QMimeData, QPoint, QPointF, Qt, QTime, QUrl  # noqa: E402
+from PySide6.QtCore import QEvent, QEventLoop, QMimeData, QPoint, QPointF, Qt, QTime, QUrl  # noqa: E402
 from PySide6.QtGui import QDropEvent, QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
-from PySide6.QtWidgets import QApplication, QLineEdit, QMessageBox, QScrollArea  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea  # noqa: E402
 
 from reelcut import app as rapp  # noqa: E402
 from reelcut import finder, library, light, media, paths, render, sound, space, spacebox  # noqa: E402
@@ -139,6 +140,37 @@ def main() -> int:
     drop([args.folder])
     wait(lambda: not w._adding, "adding the folder again")
     check(len(w.clips) == len(all_clips), "dropping the folder again adds the rest, no doubles")
+
+    # Flat (D-Log M) footage: the first page says so, and asks once for the camera's conversion file
+    c0 = next(c for c in w.clips.values() if str(c.path) == str(all_clips[0].path))
+    check(not w.flat_rows.isVisible() and not any(c.log for c in all_clips), "none of these clips is flat: nothing is asked")
+    remembered_flat = w.settings.value("flat", "{}")
+    w.settings.setValue("flat", "{}")
+    w.clips[str(c0.path)] = dataclasses.replace(c0, log="D-Log M", camera="DJI Test")
+    w._show_clips()
+
+    def flat_row() -> str:
+        qapp.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        return " ".join(x.text() for x in w.flat_rows.findChildren(QLabel)) + " | " + \
+            ", ".join(b.text() for b in w.flat_rows.findChildren(QPushButton))
+    check(w.flat_rows.isVisible() and "1 clip in D-Log M" in flat_row() and "Use as filmed" in flat_row(),
+          "a flat clip: its conversion file is asked for")
+    to_normal = args.out / "Flat to normal.cube"
+    to_normal.write_text("LUT_3D_SIZE 2\n" + "\n".join(f"{r} {g} {b}" for b in (0, 1) for g in (0, 1) for r in (0, 1)))
+    w.use_flat("DJI Test", to_normal)
+    wait(lambda: not w.is_busy("seen"), "")
+    now = w.clips[str(c0.path)]
+    check(now.conversion and now.key != c0.key and not w.seen.get(str(c0.path)) and "Flat to normal" in flat_row()
+          and "Change" in flat_row(), "converted: new to the AI, as it looks different")
+    w.use_flat("DJI Test", None)
+    wait(lambda: not w.is_busy("seen"), "")
+    check(not w.clips[str(c0.path)].conversion and "used as filmed" in flat_row() and "| Choose the file…" in flat_row(),
+          "or used as filmed")
+    w.settings.setValue("flat", remembered_flat)
+    w.clips[str(c0.path)] = c0
+    w._show_clips()
+    w._check_seen()
+    wait(lambda: not w.is_busy("seen"), "")
 
     # Free up space: shown, but nothing cleared here (this is the real saved data)
     spaces = []
@@ -315,7 +347,8 @@ def main() -> int:
     cube = args.out / "Golden hour.cube"
     cube.write_text("LUT_3D_SIZE 2\n" + "\n".join(f"{r} {0.9 * g} {0.5 * b}" for b in (0, 1) for g in (0, 1) for r in (0, 1)))
     w.use_cube(cube)
-    check(w.look_box.currentText() == "Golden hour" and e.grade.look == "own" and len(list(check_dir.glob("*.cube"))) == 1,
+    check(w.look_box.currentText() == "Golden hour" and e.grade.look == "own"
+          and (check_dir / e.grade.lut).read_bytes() == cube.read_bytes(),
           "your own .cube file is the look")
     (args.out / "bad.cube").write_text("not a table")
     w.use_cube(args.out / "bad.cube")

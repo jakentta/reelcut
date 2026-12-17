@@ -3,6 +3,7 @@
 One ffmpeg run does it all, so the footage is compressed only once:
   - each moment is read straight from its original file (decoded on the graphics card),
   - a shot that shakes is steadied (see steady.py): a slightly smaller window follows the shake,
+  - flat footage (D-Log M) is converted to normal colour with the user's own file (see looks.py),
   - each shot's exposure correction is applied (see light.py), in the footage's own colour,
   - HLG footage is converted to normal colour with its highlights eased in (see colour.py),
   - the video's colour look and sliders are applied, and a shot's own cooler/warmer setting (see
@@ -260,6 +261,8 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: in
     c = s.clip
     size = proxies._size(c) if opts.preview else (c.width, c.height)
     chain = _light_filter(s, opts, i)
+    if c.conversion and not opts.preview:           # (the Preview's copies are converted already)
+        chain = _then(looks.conversion_filter(c), chain)
     if opts.hdr:
         if c.colour != "hlg":
             raise ValueError(f"{c.name} is not HLG footage, so the video cannot be HDR.")

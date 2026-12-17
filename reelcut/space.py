@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import paths
-from .media import cache_key
+from .media import CONVERTED, cache_key
 
 UNUSED_DAYS = 60
 MARK = "last-used"
@@ -45,6 +45,12 @@ def key_of(path: Path) -> str:
     """The name of a clip's folder in the cache (media.Clip.key), from the file itself."""
     st = path.stat()
     return cache_key(path, st.st_size, st.st_mtime_ns)
+
+
+def is_kept(key: str, keep) -> bool:
+    """Whether a clip's folder belongs to a clip in `keep` (keys from key_of), also when it holds the
+    converted version of flat footage."""
+    return key in keep or key.rsplit(CONVERTED, 1)[0] in keep
 
 
 def mark_used(key: str) -> None:
@@ -149,7 +155,7 @@ def free(keep: set[str] = frozenset(), unused_days: float | None = UNUSED_DAYS) 
     for c in clip_caches():
         for p in _old_versions(c.folder):
             freed += _remove(p)
-        if c.key in keep:
+        if is_kept(c.key, keep):
             continue
         if unused_days is not None and now - c.last_used < unused_days * 86400:
             continue

@@ -205,6 +205,92 @@ def test_a_normal_clip_gets_it_too_and_brightness_comes_first():
     assert np.abs(seen - got * 255).max() < 4, (seen, got * 255)
 
 
+# --- flat footage ------------------------------------------------------------------------------------------
+def _flatten(v):
+    """A made-up flat colour like D-Log M: lifted blacks, a low top and weak colours."""
+    v = np.asarray(v, dtype=float)
+    grey = (v @ np.array([0.2126, 0.7152, 0.0722]))[..., None]
+    return 0.14 + 0.62 * (grey + 0.55 * (v - grey)) ** 0.8
+
+
+def _unflatten(f):
+    g = np.clip((np.asarray(f, dtype=float) - 0.14) / 0.62, 0, None) ** (1 / 0.8)
+    grey = (g @ np.array([0.2126, 0.7152, 0.0722]))[..., None]
+    return np.clip(grey + (g - grey) / 0.55, 0, 1)
+
+
+def test_dji_says_when_a_clip_is_flat():
+    from reelcut import camera
+
+    def part(number: int, body: bytes) -> bytes:
+        return bytes([number << 3 | 2, len(body)]) + body
+
+    def track(mode: int | None) -> bytes:
+        """The start of a clip's record, as DJI writes it (normal colour is simply left out)."""
+        colour_mode = part(3, b"" if mode is None else bytes([1 << 3, mode]))
+        return part(1, b"dvtm_test.proto") + part(2, part(1, b"head") + part(2, part(1, b"lens") + colour_mode)) + part(3, b"frame")
+    assert camera._log_of(track(19)) == "D-Log M" and camera._log_of(track(2)) == "D-Log"
+    assert camera._log_of(track(None)) == "" and camera._log_of(track(9)) == "" and camera._log_of(track(1)) == ""    # HLG, D-Cinelike
+    assert camera._log_of(b"") == "" and camera._log_of(b"\xff\xff\xff") == ""
+
+
+def test_flat_footage_is_converted_first():
+    import subprocess
+    from dataclasses import replace
+    from reelcut import light, space, stills
+    scene = np.clip(colour.hlg_to_normal(tc._pattern()), 0.02, 0.97)           # a picture in normal colour
+    made = {}
+    for name, img in (("plain", scene), ("flat", _flatten(scene))):
+        made[name] = TMP / f"{name}.mp4"
+        subprocess.run([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb48le",
+                        "-s", f"{tc.W}x{tc.H}", "-r", "30", "-i", "-", "-vf", "scale=out_color_matrix=bt709:out_range=tv,"
+                        "format=p010le,setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709", "-frames:v", "60",
+                        "-c:v", "hevc_nvenc", "-profile:v", "main10", "-rc", "constqp", "-qp", "4", "-color_primaries", "bt709",
+                        "-color_trc", "bt709", "-colorspace", "bt709", str(made[name])],
+                       input=(img * 65535 + 0.5).astype("<u2").tobytes() * 60, check=True)
+    cube = TMP / "Flat to normal.cube"
+    n = 33
+    g = np.linspace(0, 1, n)
+    rows = _unflatten(np.stack(np.meshgrid(g, g, g, indexing="ij"), -1)).transpose(2, 1, 0, 3).reshape(-1, 3)
+    cube.write_text(f"LUT_3D_SIZE {n}\n" + "\n".join("%.6f %.6f %.6f" % tuple(r) for r in rows))
+    plain, flat = media.probe(made["plain"]), media.probe(made["flat"])
+    assert flat.colour == "normal" and flat.log == ""                           # no DJI record in a made-up clip
+    flat = replace(flat, log="D-Log M", camera="DJI Test")
+    clip = looks.convert(flat, looks.add_cube(cube), "Flat to normal")
+    # Converted, it is another clip to the caches, but one that belongs to the same file.
+    assert clip.key != flat.key and space.is_kept(clip.key, {flat.key}) and not space.is_kept(clip.key, {plain.key})
+    assert looks.convert(clip, "").key == flat.key and "converted" in clip.describe() and "flat" in flat.describe()
+    want = scene
+    size = dict(width=tc.W, height=tc.H, quality=12, transition=0, fade_in=0, fade_out=0, codec="h264")
+    folders = []
+    try:
+        for look in (Grade(), Grade("vivid")):
+            out = render.render([render.Shot(clip, 0, 2)], TMP / "flat-out.mp4", render.RenderOptions(grade=look, **size))
+            err = np.abs(tc._inside(tc._frame(out, "bt709")) - tc._inside(looks.apply(want, look))) * 255
+            print(f"    flat clip in the video ({look.look}): within {np.percentile(err, 50):.1f} of 255 for half the "
+                  f"picture, {np.percentile(err, 99):.1f} for 99 %")
+            assert np.percentile(err, 50) < 1.5 and np.percentile(err, 99) < 6
+        # The same correction as for the clip that was normal to start with: its light is measured converted.
+        a, b = light.measure(plain), light.measure(clip)
+        folders += [paths.cache_dir() / plain.key, paths.cache_dir() / clip.key]
+        assert np.abs(np.log2(a.key / b.key)).max() < 0.05 and np.abs(a.white - b.white).max() < 0.05, (a.key, b.key)
+        two = [tc._frame(render.render([render.Shot(c, 0, 2, 0.4, 0.01)], TMP / "two.mp4", render.RenderOptions(**size)), "bt709")
+               for c in (plain, clip)]
+        assert np.percentile(np.abs(tc._inside(two[0]) - tc._inside(two[1])), 99) * 255 < 6
+        # The Preview's copy and the stills are converted too, and the Preview doesn't do it twice.
+        copy = proxies.make(clip)
+        out = render.render([render.Shot(clip, 0, 2)], TMP / "flat-preview.mp4", render.preview_options(
+            transition=0, fade_in=0, fade_out=0))
+        still = np.asarray(Image.open(stills.pull(clip).files[0]).convert("RGB").resize((tc.W, tc.H))) / 255
+        for what, got in (("copy", tc._frame(copy, "bt709")), ("preview", tc._frame(out, "bt709")), ("still", still)):
+            err = np.abs(tc._inside(got) - tc._inside(want)) * 255
+            print(f"    flat clip, {what}: within {np.percentile(err, 50):.1f} of 255 for half the picture")
+            assert np.percentile(err, 50) < 2.5, what
+    finally:
+        for f in folders:
+            shutil.rmtree(f, ignore_errors=True)
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     try:

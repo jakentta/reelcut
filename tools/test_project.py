@@ -125,6 +125,18 @@ def test_the_colour_look_is_kept_and_older_edits_had_none():
         assert "look" not in json.loads(save_and_load(e, Path(d)).path.read_text(encoding="utf-8"))
 
 
+def test_flat_clips_keep_their_conversion():
+    e = make(3)
+    c = e.active()[1].clip
+    c.log, c.conversion, c.conversion_name = "D-Log M", "0123456789abcdef.cube", "DJI to Rec709"
+    with tempfile.TemporaryDirectory() as d:
+        saved = save_and_load(e, Path(d))
+        i = saved.clips.index(str(c.path))
+        assert saved.converted == {i: ("0123456789abcdef.cube", "DJI to Rec709")}
+        c.conversion = ""
+        assert save_and_load(e, Path(d)).converted == {}
+
+
 def test_cuts_on_the_beat_are_kept_and_older_edits_had_none():
     e = make(6, styles.PRESETS["balanced"])
     e.beats = made_up_beats()

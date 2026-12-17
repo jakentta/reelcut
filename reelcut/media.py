@@ -19,6 +19,9 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _DJI_NAME = re.compile(r"DJI_(\d{14})_")
 
 
+CONVERTED = "-lut"       # in the cache key of flat footage that is converted
+
+
 class Cancelled(Exception):
     """The user pressed Cancel."""
 
@@ -41,6 +44,9 @@ class Clip:
     size: int
     mtime_ns: int
     audio: bool = False      # has sound of its own (drones record none)
+    log: str = ""            # filmed in a flat colour meant to be converted: "D-Log M" (see camera.log_profile)
+    conversion: str = ""     # ... the .cube file that turns it into normal colour, in Reelcut's looks folder
+    conversion_name: str = ""   # ... and what the user's file was called
 
     @property
     def name(self) -> str:
@@ -48,11 +54,9 @@ class Clip:
 
     @property
     def colour(self) -> str:
-        """'hlg' or 'pq' for high-dynamic-range footage, otherwise 'normal'.
-
-        D-Log M looks like normal footage in the file's tags; it is recognised later from the
-        picture itself (see brief section 7.6), not here.
-        """
+        """'hlg' or 'pq' for high-dynamic-range footage, otherwise 'normal'. Flat footage (`log`) is
+        normal too: that is what it is converted to before anything else is done with it, or
+        what it is treated as when the user wants it as filmed."""
         if self.transfer == "arib-std-b67":
             return "hlg"
         if self.transfer == "smpte2084":
@@ -72,11 +76,15 @@ class Clip:
 
     @property
     def key(self) -> str:
-        """Identifies this exact file for the caches: path, size and modification time."""
-        return cache_key(self.path, self.size, self.mtime_ns)
+        """Identifies this exact file for the caches: path, size and modification time. Flat footage
+        that is converted looks different, so its stills, preview copy and answers are its own."""
+        key = cache_key(self.path, self.size, self.mtime_ns)
+        return f"{key}{CONVERTED}{self.conversion[:6]}" if self.conversion else key
 
     def describe(self) -> str:
         colour = {"hlg": "HLG", "pq": "HDR (PQ)", "normal": "normal colour"}[self.colour]
+        if self.log:
+            colour = f"{self.log}, converted to normal colour" if self.conversion else f"{self.log} (flat)"
         return (f"{self.width}x{self.height}, {self.fps:.2f} fps, {self.codec.upper()} {self.bit_depth}-bit, "
                 f"{colour}, {self.duration:.1f} s")
 
@@ -136,7 +144,7 @@ def probe(path: Path) -> Clip:
         fps = 0.0
     st = path.stat()
     pix_fmt = s.get("pix_fmt", "")
-    return Clip(
+    clip = Clip(
         path=path,
         duration=float(fmt.get("duration") or 0.0),
         width=int(s.get("width") or 0),
@@ -154,6 +162,10 @@ def probe(path: Path) -> Clip:
         mtime_ns=st.st_mtime_ns,
         audio=any(x.get("codec_type") == "audio" for x in streams),
     )
+    if clip.bit_depth > 8 and clip.colour == "normal":      # flat footage says "normal colour" in the file's labels
+        from . import camera
+        clip.log = camera.log_profile(path)
+    return clip
 
 
 def find_clips(folder: Path, include_subfolders: bool = False, progress=None) -> tuple[list[Clip], list[str]]:

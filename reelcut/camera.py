@@ -177,6 +177,34 @@ def _parse(data: bytes, fps: float) -> Camera | None:
     return Camera(times, ev, pitch, kelvin, yaw, lat, lon)
 
 
+# --- the colour mode ------------------------------------------------------------------------------------
+# DJI's own numbers for the camera's colour mode (message ColorMode in the description of this record
+# that comes with Gyroflow's telemetry-parser). Those meant to be converted before they are shown:
+LOGS = {2: "D-Log", 19: "D-Log M", 22: "D-Log2"}
+
+
+def _log_of(data: bytes) -> str:
+    """The flat colour mode named in the first record of the track, or "" for any other mode (HLG is
+    9; normal colour is 0, which is left out)."""
+    try:
+        mode = _get(data, 2, 2, 3, 1)
+    except (ValueError, IndexError, struct.error):
+        return ""
+    return LOGS.get(mode, "") if isinstance(mode, int) else ""
+
+
+def log_profile(path) -> str:
+    """"D-Log M" (or "D-Log", "D-Log2") when a DJI camera's record says the clip was filmed in it,
+    otherwise "". The file's own colour labels don't tell: they say normal colour."""
+    cmd = [str(paths.ffmpeg_tool("ffmpeg")), "-hide_banner", "-nostdin", "-v", "error", "-t", "0.2", "-i", str(path),
+           "-map", "0:d:0", "-c", "copy", "-f", "data", "-"]
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=30, creationflags=NO_WINDOW)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return _log_of(r.stdout) if r.stdout[:64].find(b"dvtm_") >= 0 else ""
+
+
 # --- reading a clip ------------------------------------------------------------------------------
 def _file(clip: Clip):
     return paths.cache_dir() / clip.key / f"camera-v{VERSION}.json"

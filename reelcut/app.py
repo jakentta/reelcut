@@ -217,6 +217,11 @@ class MainWindow(QMainWindow):
         self.clip_summary.setWordWrap(True)
         self.clip_summary.setStyleSheet("color:#c8c8c8;")
         lay.addWidget(self.clip_summary)
+        self.flat_rows = QWidget()                 # a line for each camera with flat (D-Log M) clips on the list
+        self.flat_lay = QVBoxLayout(self.flat_rows)
+        self.flat_lay.setContentsMargins(0, 4, 0, 0)
+        self.flat_rows.hide()
+        lay.addWidget(self.flat_rows)
         lay.addSpacing(8)
         lay.addWidget(heading("What do you find interesting?"))
         self.interests = QPlainTextEdit(self.settings.value("interests", pipeline.DEFAULT_INTERESTS))
@@ -344,6 +349,7 @@ class MainWindow(QMainWindow):
         """Adds dropped or chosen clips, and the clips in dropped or chosen folders."""
         subfolders = self.subfolders.isChecked()
         interests = self._interests()
+        chosen = self._flat_choices()               # flat clips are converted as was chosen for their camera before
         self._adding += 1
         self._show_clips()
 
@@ -361,6 +367,7 @@ class MainWindow(QMainWindow):
                         notes.append(f"{p.name}: {ex}")
                 else:
                     notes.append(f"{p.name}: not a video clip")
+            clips = [looks.convert(c, *chosen[c.camera]) if c.log and c.camera in chosen else c for c in clips]
             seen = {str(c.path): pipeline.done_before(c, interests) for c in clips}
             return clips, notes, seen
 
@@ -408,6 +415,11 @@ class MainWindow(QMainWindow):
             for i, p in found.items():
                 try:
                     clips[i] = media.probe(p)
+                    lut, name = saved.converted.get(i, ("", ""))
+                    if lut and looks.has_cube(lut):
+                        clips[i] = looks.convert(clips[i], lut, name)
+                    elif lut and f"the conversion file ({name})" not in notes:
+                        notes.append(f"the conversion file ({name})")
                 except Exception as ex:   # not readable any more
                     notes.append(f"{p.name} ({ex})")
             song = None
@@ -572,6 +584,81 @@ class MainWindow(QMainWindow):
             text += (f"<br><span style='color:#e0a35f'>Not added: "
                      f"{'; '.join(self.skipped_notes[:4])}{' …' if len(self.skipped_notes) > 4 else ''}</span>")
         self.clip_summary.setText(text)
+        self._show_flat(clips)
+
+    # ------------------------------------------------------------------ flat (D-Log M) footage
+    def _flat_choices(self) -> dict[str, tuple[str, str]]:
+        """What was chosen for each camera's flat clips: (the conversion file's copy, its name), or
+        ("", "") for "as filmed"."""
+        try:
+            kept = json.loads(self.settings.value("flat", "{}"))
+            return {cam: (lut, name) for cam, (lut, name) in kept.items() if not lut or looks.has_cube(lut)}
+        except (ValueError, TypeError, AttributeError):
+            return {}
+
+    def _show_flat(self, clips: list[media.Clip]):
+        while self.flat_lay.count():
+            self.flat_lay.takeAt(0).widget().deleteLater()
+        cameras: dict[str, list[media.Clip]] = {}
+        for c in clips:
+            if c.log:
+                cameras.setdefault(c.camera, []).append(c)
+        self.flat_rows.setVisible(bool(cameras))
+        choices = self._flat_choices()
+        for name, flat in cameras.items():
+            n, used = len(flat), {c.conversion_name for c in flat if c.conversion}
+            waiting = not used and name not in choices
+            what = f"<b>{n} clip{'s' if n != 1 else ''} in {flat[0].log}</b>" + (f" ({name})" if name else "")
+            if used:
+                text = f"{what}: turned into normal colour with “{', '.join(sorted(used))}”."
+            elif not waiting:
+                text = f"{what}: used as filmed, flat and greyish."
+            else:
+                text = (f"{what}: a flat, greyish colour meant to be converted. Choose DJI's conversion file for this "
+                        f"camera, “{flat[0].log} to Rec.709” (free at <a style='color:{ACCENT.name()}' "
+                        f"href='https://www.dji.com/lut'>dji.com/lut</a>), and Reelcut turns "
+                        f"{'them' if n != 1 else 'it'} into normal colour.")
+            row = QFrame()
+            row.setObjectName("details")
+            lay = QHBoxLayout(row)
+            lay.setContentsMargins(10, 8, 10, 8)
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setOpenExternalLinks(True)
+            lay.addWidget(label, 1)
+            choose = QPushButton("Change…" if used else "Choose the file…")
+            choose.clicked.connect(lambda _, n=name: self._choose_flat(n))
+            lay.addWidget(choose)
+            if used or waiting:
+                leave = QPushButton("Use as filmed")
+                leave.clicked.connect(lambda _, n=name: self.use_flat(n, None))
+                lay.addWidget(leave)
+            self.flat_lay.addWidget(row)
+
+    def _choose_flat(self, camera_name: str):
+        path, _ = QFileDialog.getOpenFileName(self, "Choose the conversion file", self.settings.value("look_folder", ""),
+                                              "Colour look-up tables (*.cube)")
+        if path:
+            self.use_flat(camera_name, Path(path))
+
+    def use_flat(self, camera_name: str, path: Path | None):
+        """Converts this camera's flat clips with a .cube file, or (None) uses them as filmed. Remembered
+        for the camera."""
+        lut, name = "", ""
+        if path is not None:
+            try:
+                lut, name = looks.add_cube(path), path.stem
+            except (looks.BadCube, OSError) as ex:
+                self.problem(f"“{path.name}” can't be used to convert the clips: {ex}.")
+                return
+            self.settings.setValue("look_folder", str(path.parent))
+        self.settings.setValue("flat", json.dumps({**self._flat_choices(), camera_name: (lut, name)}))
+        for p, c in self.clips.items():
+            if c.log and c.camera == camera_name:
+                self.clips[p] = looks.convert(c, lut, name)
+                self.seen.pop(p, None)            # in other colours it is a new clip to the AI
+        self._show_clips()
+        self._check_seen()
 
     # ------------------------------------------------------------------ page 2: working
     def _work_page(self) -> QWidget:
@@ -1792,6 +1879,10 @@ class MainWindow(QMainWindow):
                                      f"will be in normal colour. Untick it to keep the video HDR.")
         else:
             self.colour_note.setText("Converted to normal colour: looks the same on every screen.")
+        flat = sorted({short_name(x.clip) for x in e.active() if x.clip.log and not x.clip.conversion})
+        if flat:
+            self.colour_note.setText(f"Clips {', '.join(flat)} are flat and greyish (D-Log M). To turn them into normal "
+                                     f"colour, go back to the clips and choose their conversion file.")
 
     def _repick(self):
         """Picks the moments again for new shot lengths (no AI needed, about a second)."""

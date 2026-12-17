@@ -274,8 +274,15 @@ def measure(clip: Clip, cancel=None) -> Light | None:
     n = min(len(frames), len(times))
     keys, blacks, whites, same, last = [], [], [], [0.0], None
     hi = 0.66 * _top(clip.colour)                    # mid-tones: well clear of the top
+    flat = None
+    if clip.conversion:
+        from . import looks                          # (looks.py itself uses this module)
+        flat = looks.conversion(clip)
     for f in frames[:n]:
-        rgb = to_scene(f[[2, 0, 1]].astype(np.float64) / 65535, clip.colour)      # planes are G, B, R
+        rgb = f[[2, 0, 1]].astype(np.float64) / 65535                            # planes are G, B, R
+        if flat is not None:                                                     # flat footage: converted first
+            rgb = np.moveaxis(flat(np.moveaxis(rgb, 0, -1)), -1, 0)
+        rgb = to_scene(np.clip(rgb, 0, 1), clip.colour)
         y = (0.2627 * rgb[0] + 0.6780 * rgb[1] + 0.0593 * rgb[2]) if clip.colour == "hlg" else \
             (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2])
         keys.append(float(np.exp(np.log(y + 1e-4).mean())))

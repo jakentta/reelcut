@@ -15,7 +15,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import colour, paths, space
+from . import colour, looks, paths, space
 from .media import NO_WINDOW, Cancelled, Clip
 
 STILL_WIDTH = 768
@@ -42,8 +42,10 @@ def _size(clip: Clip) -> tuple[int, int]:
 
 
 def colour_filter(clip: Clip) -> str:
-    """The ffmpeg steps that turn HDR footage into normal colour ("" for footage already in it),
+    """The ffmpeg steps that turn HDR or flat footage into normal colour ("" for footage already in it),
     for the stills and the preview copies. ffmpeg must run in paths.luts_dir()."""
+    if clip.conversion:
+        return ",".join(looks.conversion_filter(clip))
     if clip.colour == "hlg":
         return ",".join(colour.hlg_filter(paths.luts_dir()))
     if clip.colour == "pq":

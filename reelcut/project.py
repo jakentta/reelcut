@@ -60,6 +60,8 @@ class Saved:
     bar_shift: int = 0             # ... and how many beats later the bars start
     titles: Titles = field(default_factory=Titles)   # text at the start and the end (videos before it had none)
     grade: Grade = field(default_factory=Grade)      # the colour look and sliders (videos before it had none)
+    converted: dict[int, tuple[str, str]] = field(default_factory=dict)   # flat clips (by number) and the file
+                                   # that turned each into normal colour: its copy's name, and its own name
 
 
 def edit_file(video: Path) -> Path:
@@ -107,6 +109,8 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
         "saved": datetime.now().isoformat(timespec="seconds"),
         "video": video.name,
         "clips": [str(c.path) for c in clips],
+        **({"converted": {str(i): [c.conversion, c.conversion_name] for i, c in enumerate(clips) if c.conversion}}
+           if any(c.conversion for c in clips) else {}),
         "interests": interests,
         "style": edit.style.to_dict(),
         "order": edit.order,
@@ -178,8 +182,9 @@ def load(path: Path) -> Saved:
             on_beat=bool(d.get("on_beat", False)), beat_offset=int(d.get("beat_offset", 0)),
             bar_shift=int(d.get("bar_shift", 0)) % 4,
             titles=Titles.from_dict(d.get("titles") if isinstance(d.get("titles"), dict) else None),
-            grade=Grade.from_dict(d.get("look")))
-    except (KeyError, TypeError, ValueError, IndexError) as ex:
+            grade=Grade.from_dict(d.get("look")),
+            converted={int(i): (str(v[0]), str(v[1])) for i, v in (d.get("converted") or {}).items()})
+    except (KeyError, TypeError, ValueError, IndexError, AttributeError) as ex:
         raise NotAnEdit(f"{f.name} is damaged and can't be opened ({ex}).") from None
 
 

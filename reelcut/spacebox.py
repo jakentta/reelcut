@@ -100,7 +100,7 @@ class SpaceBox(QDialog):
         self._show()
 
     def _clearable(self) -> list[space.ClipCache]:
-        return [c for c in self.usage.clips if c.key not in self.keep and c.big > 0]
+        return [c for c in self.usage.clips if not space.is_kept(c.key, self.keep) and c.big > 0]
 
     def _show(self):
         u = self.usage
