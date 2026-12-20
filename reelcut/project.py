@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from . import edit as edits
+from . import speed as speedmod
 from .looks import Grade
 from .media import Clip
 from .styles import Style
@@ -62,6 +63,9 @@ class Saved:
     grade: Grade = field(default_factory=Grade)      # the colour look and sliders (videos before it had none)
     converted: dict[int, tuple[str, str]] = field(default_factory=dict)   # flat clips (by number) and the file
                                    # that turned each into normal colour: its copy's name, and its own name
+    slow_motion: bool = False      # Reelcut's slow motion and speeding up, and a little faster on the beat
+    speed_up: bool = False         # (see speed.py); videos before them had none
+    beat_speed: bool = False
 
 
 def edit_file(video: Path) -> Path:
@@ -88,6 +92,8 @@ def _shot(s: edits.EditShot, clip_index: dict[str, int], shot_index: dict[int, i
         "repeat_of": shot_index.get(id(s.repeat_of)) if s.repeat_of else None,
         **({"window_at": round(s.window_at, 3)} if s.window_at is not None else {}),
         **({"warmth": round(s.warmth, 3)} if s.warmth else {}),
+        **({"speed": round(s.speed, 4)} if abs(s.speed - 1) > 1e-6 else {}),
+        **({"speed_set": s.speed_set} if s.speed_set is not None else {}),
     }
 
 
@@ -122,6 +128,7 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
         "even_light": edit.even_light,
         "steady": edit.steady,
         "hold_exposure": edit.hold_exposure,
+        "slow_motion": edit.slow_motion, "speed_up": edit.speed_up, "beat_speed": edit.beat_speed,
         "on_beat": edit.beat is not None,
         **({"beat_offset": int(beat_offset), "bar_shift": int(bar_shift) % 4,
             "tempo": round(edit.beats.tempo, 3)} if edit.beat is not None else {}),
@@ -136,7 +143,8 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
                          **({"zoom": round(v.steady.zoom, 4)} if v.steady is not None and v.steady.steadied else {}),
                          **({"held": round(v.hold.range, 2)} if v.hold is not None else {}),
                          **({"warmth": round(v.warmth, 3)} if v.warmth else {}),
-                         **({"at": round(v.at, 3)} if abs(v.at - 0.5) > 1e-4 else {})}
+                         **({"at": round(v.at, 3)} if abs(v.at - 0.5) > 1e-4 else {}),
+                         **({"speed": round(v.speed, 4)} if abs(v.speed - 1) > 1e-6 else {})}
                         for v in video_shots],
         "joins": [[j.xfade or "cut", j.duration] for j in joins],
     }
@@ -183,7 +191,9 @@ def load(path: Path) -> Saved:
             bar_shift=int(d.get("bar_shift", 0)) % 4,
             titles=Titles.from_dict(d.get("titles") if isinstance(d.get("titles"), dict) else None),
             grade=Grade.from_dict(d.get("look")),
-            converted={int(i): (str(v[0]), str(v[1])) for i, v in (d.get("converted") or {}).items()})
+            converted={int(i): (str(v[0]), str(v[1])) for i, v in (d.get("converted") or {}).items()},
+            slow_motion=bool(d.get("slow_motion", False)), speed_up=bool(d.get("speed_up", False)),
+            beat_speed=bool(d.get("beat_speed", False)))
     except (KeyError, TypeError, ValueError, IndexError, AttributeError) as ex:
         raise NotAnEdit(f"{f.name} is damaged and can't be opened ({ex}).") from None
 
@@ -225,6 +235,10 @@ def analysis_context(a):
 
 def _no_context(clip: Clip, t: float):
     return np.array([]), np.array([]), Path()
+
+
+def _speed(v) -> float:
+    return min(max(float(v), min(speedmod.BY_HAND)), max(speedmod.BY_HAND))
 
 
 def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, Path],
@@ -277,6 +291,9 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
         at = d.get("window_at")
         s.window_at = min(1.0, max(0.0, float(at))) if at is not None else None
         s.warmth = min(1.0, max(-1.0, float(d.get("warmth") or 0.0)))
+        v = d.get("speed_set")
+        s.speed_set = _speed(v) if v is not None else None
+        s.speed = _speed(d.get("speed") or 1.0)    # (a shot fixed by hand keeps it; fit sets the others')
         if d.get("note") and not s.note:
             s.note = str(d["note"])
         used.add(id(s))
@@ -291,7 +308,8 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
     e = edits.Edit(shots, style=saved.style, order=saved.order, length_mode=saved.length_mode,
                    target=saved.target, music_end=saved.music_end, even_light=saved.even_light,
                    steady=saved.steady, hold_exposure=saved.hold_exposure, on_beat=saved.on_beat,
-                   grade=saved.grade)
+                   grade=saved.grade, slow_motion=saved.slow_motion, speed_up=saved.speed_up,
+                   beat_speed=saved.beat_speed)
     if e.order in ("time", "buildup"):
         edits.apply_order(e)
     return e, kept

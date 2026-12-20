@@ -67,6 +67,15 @@ Wind can make a drone shot shake. Reelcut finds the shots that shake and steadie
 (you can turn it off); each one is labelled "Steadied" in the window, and shots that don't shake
 are left exactly as filmed.
 
+Shots where the picture moves fast (a quick turn, a fast fly-by) play in slow motion, at half
+speed: only clips filmed at 50 frames a second or more, so that it stays smooth. Slow, steady
+passes can play 2 or 3 times as fast instead, so they don't drag; that one is off unless you tick
+it, and the note under it names the shots it would speed up. Either way a shot keeps its length
+in the video: it shows less of its clip, or more. You can set any shot's speed yourself, from a
+quarter speed to 4 times as fast. With cuts on the beat, a shot that a cut would trim a little
+plays up to 10 % faster instead, too little to notice, and keeps all of its moment. (New since
+version 0.10: not in the download yet.)
+
 When every shot is HLG (HDR) footage, the video stays HDR: 10-bit H.265 in HLG, labelled so
 that YouTube recognises it as HDR. Otherwise everything is converted to normal colour, with the
 bright parts of HDR footage (a sunny field, the sky) eased in rather than cut off.
@@ -417,6 +426,35 @@ words lower it only part of the way. Speech is found by Silero VAD (about a seco
 remembered per clip). The shots' sound crossfades over the same dissolves as the picture, and
 speech is brought to an even level, whatever the camera recorded.
 
+**Speed.** A shot's speed never changes its length in the video, only how much of its clip it
+shows (its length times its speed). So the edit is fitted first as if every clip played as filmed
+(the lengths, the cuts on the beat and the total stay as they were), and the speeds come after.
+How fast the picture moves comes from the movement that steadying follows: the net movement over
+a second (shake going back and forth cancels out), across and up and down, plus how fast the left
+and right halves of the picture spread apart, which is what flying forward looks like. Slow
+motion: where it typically moves a quarter of the picture's width a second or more, and only in
+clips filmed at 50 frames a second or more (half speed then still has 25 or more); always half
+speed. Speeding up: where it typically moves less than 3 % of the width a second, but does move
+(a still view is left alone), and only where at least 90 % of the frames were followed reliably;
+2 or 3 times as fast, the most that keeps it under about 8 % a second and its quickest moments
+under 12 %. Whole steps, so the frames shown are evenly spaced (every 2nd or 3rd); 1.5 times would
+show them unevenly and pans would judder. The faster shot takes its extra footage from around its
+moment, towards the better footage, as far as its clip has it without running into another shot
+or into a view the camera only carries on to; where there isn't enough, it plays as filmed. Slow
+motion goes first, as it frees footage. By hand: a quarter, half, three quarters, as filmed, 1.5,
+2, 3 or 4 times as fast; a speed the clip hasn't the footage for becomes the fastest it has, and
+the window says so. On the beat: where moving a cut onto a beat trimmed up to 10 % off a shot, the
+shot plays that much faster and keeps its whole moment, if that footage is still free. When the
+clips' own sound is heard, Reelcut leaves the speed of clips with sound alone. Within 10 % the
+clip's sound follows the picture at the same pitch (ffmpeg's `atempo`); a shot sped up or slowed
+down further is silent, since speech would sound wrong. Slow motion shows each frame twice rather
+than blending them (blended frames look smeared), so a half-speed shot from a 60 fps clip moves
+like 30 fps footage. The Preview is made from the 30 fps copies, so slow motion looks less smooth
+there than in the video. Steadying and the held exposure follow the clip's own time, so they are
+the same at any speed: real clips at half speed, at 2 times (steadied, exposure held) and at 3
+times showed, frame by frame, the moment of the clip they should, the same as at normal speed.
+`make_video.py` plays every shot as filmed.
+
 Without the window, make the video from the picks: cut from the original clips, joined with dissolves, with music,
 fading in and out. It goes to a new `Output` folder next to the clips; the clips are never changed.
 
@@ -438,7 +476,8 @@ clips' own sound), plus the same options as
 Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
 `tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`, `tools\test_space.py`,
-`tools\test_hold.py`, `tools\test_shape.py`, `tools\test_colour.py`, `tools\test_looks.py`.
+`tools\test_hold.py`, `tools\test_shape.py`, `tools\test_colour.py`, `tools\test_looks.py`,
+`tools\test_speed.py`.
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell

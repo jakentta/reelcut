@@ -161,6 +161,42 @@ def test_cuts_on_the_beat_are_kept_and_older_edits_had_none():
         assert (old.on_beat, old.beat_offset, old.bar_shift) == (False, 0, 0) and old.style.cut_on == "beat"
 
 
+def test_speeds_are_kept_and_older_edits_had_none():
+    from test_speed import motion
+    e = make(6)
+    e.motions = {s.clip.key: motion(90, across=0.4 if i % 2 else 0.0, forward=0.0 if i % 2 else 0.02)
+                 for i, s in enumerate(x for x in e.shots if x.kind == "pick")}
+    e.beat_speed, e.speed_up = False, True
+    a = e.active()
+    a[0].speed_set = 2.0                         # set by hand
+    edit.fit(e)
+    a[1].start, a[1].end, a[1].locked = a[1].start, a[1].end - 0.4, True    # slowed by Reelcut, then trimmed
+    edit.fit(e)
+    assert a[1].speed == 0.5 and a[0].speed == 2.0 and any(s.speed == 3.0 for s in a)
+    before, speeds = state(e), [s.speed for s in e.shots]
+    clips = list({s.clip.key: s.clip for s in e.shots}.values())
+    with tempfile.TemporaryDirectory() as d:
+        video = Path(d) / "Reelcut 2026-12-10 10-00.mp4"
+        shots = [render.Shot(s.clip, s.start, s.end, speed=s.speed) for s in e.active()]
+        data = project.snapshot(e, clips, "", None, (3840, 2160), "hevc", "hdr", video, shots)
+        f = project.save(data, project.edit_file(video))
+        saved = project.load(f)
+        assert (saved.slow_motion, saved.speed_up, saved.beat_speed) == (True, True, False)
+        assert sorted(v.get("speed", 1) for v in saved.video_shots) == sorted(s.speed for s in e.active())
+        base = make(6)
+        again, kept = project.restore(base, [s.clip for s in base.shots], saved, found_all(saved))
+        assert (again.slow_motion, again.speed_up, again.beat_speed) == (True, True, False)
+        again.motions = {s.clip.key: e.motions[s.clip.key] for s in again.shots if s.clip.key in e.motions}
+        edit.fit(again)
+        assert state(again) == before and [s.speed for s in again.shots] == speeds
+        assert [s.speed_set for s in again.shots] == [s.speed_set for s in e.shots]
+        for key in ("slow_motion", "speed_up", "beat_speed"):
+            del data[key]                        # saved before speed existed
+        project.save(data, f)
+        old = project.load(f)
+        assert (old.slow_motion, old.speed_up, old.beat_speed) == (False, False, False)
+
+
 def test_changed_moments_are_kept_as_in_the_video():
     e = make(6)
     e.length_mode, e.target = "target", 40

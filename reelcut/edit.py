@@ -30,10 +30,17 @@ the lengths a little: longer shots where the music is quiet, shorter ones where 
 a long last shot when the video ends with the song. With the order "Best shot on the big moment",
 the highest-scoring shot comes in exactly on the song's big moment (where the chorus or the drop
 begins), the rest staying in the order they were filmed.
+
+Speed comes last (speed.py): a shot's speed doesn't change its length in the video, only how much of
+its clip it shows, so the edit is fitted at the clips' own speed, and then shots where the picture
+moves fast are slowed down, slow steady passes are sped up (when chosen), and a shot that a cut
+on the beat would trim a little plays up to 10 % faster instead, each as far as its clip has the
+footage.
 """
 from __future__ import annotations
 
 import copy
+import math
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -41,6 +48,7 @@ import numpy as np
 
 from . import beats as beatmod
 from . import light, picker
+from . import speed as speedmod
 from . import views as viewmod
 from .looks import Grade
 from .media import Clip
@@ -82,6 +90,12 @@ class EditShot:
                                     # (0 = left or top, 1 = right or bottom); None = Reelcut decides
     carries_on: "EditShot | None" = None   # left out by Reelcut: the camera carries on from this shot
     warmth: float = 0.0             # this shot cooler (below 0) or warmer (above), set by hand (looks.py)
+    speed: float = 1.0              # how fast it plays (2 = twice as fast): its length in the video is
+                                    # its part of the clip divided by this (speed.py)
+    speed_set: float | None = None  # the speed set by hand; None = Reelcut decides
+    speed_why: str = ""             # why it has its speed: "fast" (slow motion), "slow" (sped up), "beat"
+                                    # (a little faster, to keep its footage on the beat), "hand", "" (as filmed)
+    speed_short: bool = False       # the speed set by hand was more than the clip had footage for
 
     def __post_init__(self):
         if self.start < 0:
@@ -93,6 +107,12 @@ class EditShot:
 
     @property
     def length(self) -> float:
+        """How long it is in the video."""
+        return (self.end - self.start) / self.speed
+
+    @property
+    def source_length(self) -> float:
+        """How much of its clip it shows."""
         return self.end - self.start
 
     @property
@@ -136,6 +156,13 @@ class Edit:
                                     # the same-view test, with the camera records known (views.py)
     stretch: float = field(default=1.0, compare=False, repr=False)
                                     # shots may run this x the style's longest (set by fit, see STRETCH)
+    slow_motion: bool = True        # slow down shots where the picture moves fast (speed.py)
+    speed_up: bool = False          # speed up slow, steady passes (an option: off unless chosen)
+    beat_speed: bool = True         # a little faster, rather than trim a shot to put its cut on a beat
+    motions: dict | None = field(default=None, compare=False, repr=False)
+                                    # how the picture moves in each clip, by clip key (steady.Motion)
+    keep_sound: bool = field(default=False, compare=False)
+                                    # the clips' own sound is heard: Reelcut changes their speed at most 10 %
 
     @property
     def beat(self) -> float | None:
@@ -185,7 +212,8 @@ def picks_length(edit: Edit) -> float:
     With the cuts on the music, the lengths change a little, so it is worked out on a copy."""
     if edit.beat is not None:
         trial = replace(edit, shots=[copy.copy(s) for s in edit.shots], length_mode="picks")
-        fit(trial)
+        _reset_speeds(trial)
+        _fit(trial)                  # (speeds don't change the length)
         return trial.total()
     must = [s for s in edit.shots if s.user is True]
     picks = sorted((s for s in edit.shots if s.user is None and s.kind == "pick"
@@ -411,7 +439,26 @@ def _distribute(chosen: list[EditShot], need: float, lo: float, hi: float,
 
 
 def fit(edit: Edit) -> None:
-    """Chooses the shots and their lengths for the edit's length setting."""
+    """Chooses the shots and their lengths for the edit's length setting, then their speeds."""
+    _reset_speeds(edit)
+    _fit(edit)
+    _speeds(edit)
+
+
+def _reset_speeds(edit: Edit) -> None:
+    """Back to the clips' own speed, which the edit is fitted at. A shot whose start and end were
+    set by hand keeps its speed as it was (or the user's, if they set one): its length in the
+    video follows from them."""
+    for s in edit.shots:
+        if s.locked:
+            if s.speed_set is not None:
+                s.speed, s.speed_why = s.speed_set, "hand"
+        else:
+            s.speed, s.speed_why = 1.0, ""
+        s.speed_short = False
+
+
+def _fit(edit: Edit) -> None:
     lo, hi = edit.style.lengths
     ideal = (lo + hi) / 2
     for s in edit.shots:
@@ -689,9 +736,94 @@ def on_the_music(edit: Edit, end: float | None = None) -> bool:
             before_drop = _best_on_the_big_moment(edit, b.drop)
             if before_drop is not None:
                 if attempt(grid, {edit.active().index(before_drop): b.drop}):
+                    _keep_footage(edit, before)
                     return True
                 undo()
         if attempt(grid, {}):
+            _keep_footage(edit, before)
             return True
         undo()
     return False
+
+
+def _keep_footage(edit: Edit, before: dict[int, tuple[float, float]]) -> None:
+    """Where putting a cut on a beat trimmed a little off a shot (`before`: each shot's part of its
+    clip until then, by id), the shot plays up to 10 % faster and keeps all of it, if that footage is
+    still free (speed.py)."""
+    if not edit.beat_speed:
+        return
+    act = edit.active()
+    views = edit.views or viewmod.Views()
+    for s in act:
+        if s.locked or id(s) not in before:
+            continue
+        a, b = before[id(s)]
+        L = s.length
+        if not (L + 0.02 < b - a <= L * (1 + speedmod.BEAT_FIT) + 1e-6):
+            continue
+        left, right = _bounds(s, act, views, b - a)
+        if a >= left - 1e-6 and b <= right + 1e-6:
+            s.start, s.end = a, b
+            s.speed = (b - a) / L
+            s.speed_why = "beat"
+
+
+def _set_speed(s: EditShot, v: float, act: list[EditShot], views: viewmod.Views) -> bool:
+    """Plays a shot at speed `v` for the same time in the video: its part of the clip grows or
+    shrinks to `v` x its length, around its moment and towards its better footage. False when the
+    clip hasn't the footage for it (the shot is then left as it was)."""
+    L = s.length
+    was = (s.start, s.end, s.speed)
+    need = L * v
+    left, right = _bounds(s, act, views, need)
+    resize(s, need, left, right)
+    if s.end - s.start < need - 1e-3:
+        s.start, s.end, s.speed = was
+        return False
+    # Exactly that speed and length: resize keeps to the millisecond, so the end goes where they say.
+    s.end, s.speed = s.start + need, v
+    return True
+
+
+def _speeds(edit: Edit) -> None:
+    """Each shot's speed, for the length the edit gave it (see speed.py): set by hand, or Reelcut's
+    slow motion and speeding up when they are on. Slow motion goes first, as it frees footage."""
+    act = edit.active()
+    views = edit.views or viewmod.Views()
+    motions = edit.motions or {}
+    plans = []
+    for s in act:
+        if s.locked:
+            continue
+        if s.speed_set is not None:
+            plans.append((s, s.speed_set, "hand"))
+            continue
+        quiet = edit.keep_sound and s.clip.audio          # its sound is heard: no big speed changes
+        v, why = speedmod.choose(s.clip, motions.get(s.clip.key), s.start, s.end,
+                                 edit.slow_motion and not quiet, edit.speed_up and not quiet)
+        if why:
+            plans.append((s, v, why))
+    for s, v, why in sorted(plans, key=lambda p: (p[1] > 1, -p[0].priority)):
+        if why == "hand":
+            if not _set_speed(s, v, act, views):
+                left, right = _bounds(s, act, views, s.length * v)
+                # As fast as there is footage for, in steps of 0.05:
+                most = math.floor(min(v, (right - left) / s.length) * 20 + 1e-6) / 20
+                if most > 1:
+                    _set_speed(s, most, act, views)
+                s.speed_short = True
+            s.speed_why = "hand"
+        elif why == "fast":
+            if _set_speed(s, v, act, views):
+                s.speed_why = "fast"
+        else:
+            m = motions.get(s.clip.key)
+            for step in [x for x in speedmod.STEPS if x <= v][::-1]:
+                was = (s.start, s.end, s.speed)
+                if not _set_speed(s, step, act, views):
+                    continue
+                typical, top, _ = speedmod.pace_of(m, s.start, s.end)
+                if typical * step <= speedmod.AIM_PACE * 1.15 and top * step <= speedmod.TOP_PACE:
+                    s.speed_why = "slow"
+                    break
+                s.start, s.end, s.speed = was     # faster stretches came in: too fast at this speed

@@ -29,6 +29,7 @@ from pathlib import Path
 import numpy as np
 
 from . import paths
+from . import speed as speedmod
 from .media import NO_WINDOW, Cancelled, Clip
 
 MODES = ("speech", "all", "off")
@@ -90,15 +91,21 @@ def ensure_model() -> Path:
 
 
 def decode(path: Path, start: float = 0.0, length: float | None = None, rate: int = RATE,
-           channels: int = 2) -> np.ndarray:
-    """The sound of a file as float samples, shape (samples, channels); silence when it has none."""
+           channels: int = 2, tempo: float = 1.0) -> np.ndarray:
+    """The sound of a file as float samples, shape (samples, channels); silence when it has none.
+    With a `tempo` (1.1 = 10 % faster) it is played that much faster or slower at the same pitch, so
+    `length` seconds of the file come out as length / tempo."""
     cmd = [str(paths.ffmpeg_tool("ffmpeg")), "-hide_banner", "-nostdin", "-v", "error"]
     if start:
         cmd += ["-ss", f"{start:.3f}"]
     if length is not None:
         cmd += ["-t", f"{length:.3f}"]
-    cmd += ["-i", str(Path(path).absolute()), "-vn", "-map", "0:a:0?", "-ac", str(channels), "-ar", str(rate),
-            "-f", "f32le", "-"]
+    cmd += ["-i", str(Path(path).absolute()), "-vn", "-map", "0:a:0?", "-ac", str(channels), "-ar", str(rate)]
+    if abs(tempo - 1) > 1e-6:
+        cmd += ["-af", f"atempo={tempo:.6f}"]
+    cmd += ["-f", "f32le", "-"]
+    if length is not None:
+        length = length / tempo
     r = subprocess.run(cmd, capture_output=True, creationflags=NO_WINDOW)
     if r.returncode != 0 and not _has_sound(path):
         n = int(round(length * rate)) if length is not None else 0
@@ -209,10 +216,17 @@ class Piece:
     """One shot's part of the soundtrack."""
     clip: Clip
     start: float           # in the clip, seconds
-    length: float
+    length: float          # in the video, seconds
     at: float              # where it starts in the video, seconds
     fade_in: float         # the join before it (0 = a hard cut)
     fade_out: float        # the join after it
+    speed: float = 1.0     # how fast the shot plays (speed.py)
+
+    @property
+    def heard(self) -> bool:
+        """Its own sound is heard only when it is played at about its own speed (up to 10 % faster or
+        slower, at the same pitch): sped up or slowed down further, speech would sound wrong."""
+        return abs(self.speed - 1) <= speedmod.SOUND_FOLLOWS + 1e-6
 
 
 def pieces(shots, joins) -> list[Piece]:
@@ -223,8 +237,9 @@ def pieces(shots, joins) -> list[Piece]:
         after = joins[i].duration if i < len(shots) - 1 and joins[i].xfade else 0.0
         if i > 0:
             at -= before
-        out.append(Piece(s.clip, s.start, s.end - s.start, at, before, after))
-        at += s.end - s.start
+        speed = getattr(s, "speed", 1.0)
+        out.append(Piece(s.clip, s.start, (s.end - s.start) / speed, at, before, after, speed))
+        at += (s.end - s.start) / speed
     return out
 
 
@@ -331,12 +346,13 @@ def mix(shots, joins, length: float, mode: str, music: Path | None = None, music
     for p in pieces(shots, joins):
         if cancel and cancel():
             raise Cancelled
-        if mode not in ("speech", "all") or not p.clip.audio:
+        if mode not in ("speech", "all") or not p.clip.audio or not p.heard:
             continue
-        x = decode(p.clip.path, p.start, p.length, rate)
+        x = decode(p.clip.path, p.start, p.length * p.speed, rate, tempo=p.speed)
         m = len(x)
-        local = [(max(0.0, a - p.start), min(p.length, b - p.start)) for a, b in speech_of(p.clip)
-                 if b > p.start and a < p.start + p.length]
+        # The speech, from the clip's time to the video's.
+        local = [(max(0.0, (a - p.start) / p.speed), min(p.length, (b - p.start) / p.speed))
+                 for a, b in speech_of(p.clip) if b > p.start and a < p.start + p.length * p.speed]
         inside = _bump(m, rate, local, 0, 0) > 0.5
         if local and inside.any():
             gain = SPEECH_LEVEL / max(_level(x, inside), 1e-4)

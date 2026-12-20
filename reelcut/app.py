@@ -31,6 +31,7 @@ from . import (ai, camera, library, light, looks, media, music, paths, pipeline,
 from . import edit as edits
 from . import views as viewmod
 from . import finder, spacebox
+from . import speed
 from .version import VERSION
 from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, guard_wheel, mmss, picture_text, short_name
 
@@ -505,6 +506,11 @@ class MainWindow(QMainWindow):
         self.beat_box.blockSignals(True)            # (the same for the cuts on the beat)
         self.beat_box.setChecked(saved.on_beat)
         self.beat_box.blockSignals(False)
+        for box, on in ((self.slow_box, saved.slow_motion), (self.fast_box, saved.speed_up),
+                        (self.beat_speed_box, saved.beat_speed)):     # (and the speeds)
+            box.blockSignals(True)
+            box.setChecked(on)
+            box.blockSignals(False)
         self._set_nudge(saved.beat_offset, saved.bar_shift)
         if any(c.audio for c in clips.values()):    # (with drone clips alone it makes no difference)
             self.sound_box.blockSignals(True)
@@ -817,7 +823,12 @@ class MainWindow(QMainWindow):
 
         def done(_):
             self.motion_progress = None
-            self.refresh()
+            # How the picture moves in each clip decides the speeds: Reelcut's choice is made again
+            # (but not in a reopened edit, which shows the video as it was made until something changes).
+            if todo and self.edit is not None and not self.reopened:
+                self.refit()
+            else:
+                self.refresh()
 
         def failed(msg):
             log.warning("proxies: %s", msg)
@@ -1023,10 +1034,37 @@ class MainWindow(QMainWindow):
         self.warm_reset.clicked.connect(lambda: self.warm.setValue(0))
         row.addWidget(self.warm_reset)
         lay.addLayout(row)
-        for a, b in ((self.bright_title, self.warm_title), (self.bright_more, self.warm_more)):
-            width = max(a.sizeHint().width(), b.sizeHint().width())      # the sliders one above the other
-            a.setMinimumWidth(width)
-            b.setMinimumWidth(width)
+        row = QHBoxLayout()
+        self.speed_shot_title = QLabel("Speed of this shot:   slower")
+        row.addWidget(self.speed_shot_title)
+        self.speed_slider = QSlider(Qt.Orientation.Horizontal)
+        self.speed_slider.setRange(0, len(speed.BY_HAND) - 1)       # quarter speed ... 4x as fast
+        self.speed_slider.setFixedWidth(260)
+        self.speed_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.speed_slider.setTickInterval(1)
+        self.speed_slider.setPageStep(1)
+        self.speed_slider.setPalette(pal)
+        self.speed_slider.setToolTip("Slower is slow motion, faster speeds the shot up. The shot keeps its length "
+                                     "in the video: it shows less of its clip, or more.")
+        self.speed_slider.valueChanged.connect(self._speed_moved)
+        row.addWidget(self.speed_slider)
+        self.speed_more = QLabel("faster")
+        row.addWidget(self.speed_more)
+        row.addSpacing(16)
+        self.speed_label = QLabel("")
+        self.speed_label.setMinimumWidth(240)
+        row.addWidget(self.speed_label)
+        row.addStretch(1)
+        self.speed_auto = QPushButton("Reelcut's choice")
+        self.speed_auto.setToolTip("Undo your change to this shot's speed")
+        self.speed_auto.clicked.connect(self._speed_reset)
+        row.addWidget(self.speed_auto)
+        lay.addLayout(row)
+        for group in ((self.bright_title, self.warm_title, self.speed_shot_title),
+                      (self.bright_more, self.warm_more, self.speed_more)):
+            width = max(w.sizeHint().width() for w in group)            # the sliders one above the other
+            for w in group:
+                w.setMinimumWidth(width)
         row = QHBoxLayout()
         self.place_title = QLabel("Window of the tall video:   left")
         row.addWidget(self.place_title)
@@ -1232,17 +1270,34 @@ class MainWindow(QMainWindow):
         row.addStretch(1)
         lay.addWidget(self.nudge)
         self.bar_shift = 0
-        self.end_label = QLabel("When the song is longer than the video:")
-        lay.addWidget(self.end_label)
+        self.beat_speed_box = QCheckBox("Up to 10 % faster, rather than trim a shot")
+        self.beat_speed_box.setToolTip("When putting a cut on a beat would trim a little off a shot, the shot "
+                                       "plays a little faster instead (at most 10 %, too little to notice) and "
+                                       "keeps all of its moment.")
+        self.beat_speed_box.setChecked(self.settings.value("beat_speed", True, type=bool))
+        self.beat_speed_box.toggled.connect(lambda on: (self.settings.setValue("beat_speed", on), self.refit()))
+        self.beat_speed_row = QWidget()
+        row = QHBoxLayout(self.beat_speed_row)
+        row.setContentsMargins(22, 0, 0, 0)
+        row.addWidget(self.beat_speed_box)
+        lay.addWidget(self.beat_speed_row)
+        row = QHBoxLayout()
+        self.end_label = QLabel("When the song is longer:")
+        self.end_label.setToolTip("When the song is longer than the video")
+        row.addWidget(self.end_label)
         self.end_group = QButtonGroup(self)
-        self.end_fade = QRadioButton("Fade the music out at the end")
-        self.end_cut = QRadioButton("Stop the music at the end")
+        self.end_fade = QRadioButton("Fade it out")
+        self.end_cut = QRadioButton("Stop it")
+        self.end_fade.setToolTip("Fade the music out at the end of the video")
+        self.end_cut.setToolTip("Stop the music at the end of the video")
         self.end_group.addButton(self.end_fade, 0)
         self.end_group.addButton(self.end_cut, 1)
         (self.end_cut if self.settings.value("music_end", "fade") == "cut" else self.end_fade).setChecked(True)
         self.end_group.idToggled.connect(lambda i, on: on and self._music_end_changed())
-        lay.addWidget(self.end_fade)
-        lay.addWidget(self.end_cut)
+        row.addWidget(self.end_fade)
+        row.addWidget(self.end_cut)
+        row.addStretch(1)
+        lay.addLayout(row)
         self.music_note = QLabel("")
         self.music_note.setWordWrap(True)
         self.music_note.setStyleSheet("color:#e0a35f;")
@@ -1405,6 +1460,30 @@ class MainWindow(QMainWindow):
         self.steady_note.setWordWrap(True)
         self.steady_note.setStyleSheet("color:#9aa0a8;")
         lay.addWidget(self.steady_note)
+        row = QHBoxLayout()
+        self.speed_title = QLabel("Speed:")
+        row.addWidget(self.speed_title)
+        self.slow_box = QCheckBox("Slow motion")
+        self.slow_box.setToolTip("Shots where the picture moves fast play at half speed. Only clips filmed at 50 "
+                                 "frames a second or more, so that the slow motion stays smooth. A shot keeps "
+                                 "its length in the video; it shows less of its clip.")
+        self.slow_box.setChecked(self.settings.value("slow_motion", True, type=bool))
+        self.slow_box.toggled.connect(lambda on: (self.settings.setValue("slow_motion", on), self.refit()))
+        row.addWidget(self.slow_box)
+        self.fast_box = QCheckBox("Speed up slow parts")
+        self.fast_box.setToolTip("Slow, steady passes (a drone flying slowly forward or turning gently) play 2 or "
+                                 "3 times as fast, so they don't drag. A shot keeps its length in the video; it "
+                                 "shows more of its clip, where the clip has it. Off unless you tick it: the note "
+                                 "below names the shots it would speed up.")
+        self.fast_box.setChecked(self.settings.value("speed_up", False, type=bool))     # (off unless chosen)
+        self.fast_box.toggled.connect(lambda on: (self.settings.setValue("speed_up", on), self.refit()))
+        row.addWidget(self.fast_box)
+        row.addStretch(1)
+        lay.addLayout(row)
+        self.speed_note = QLabel("")
+        self.speed_note.setWordWrap(True)
+        self.speed_note.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(self.speed_note)
         # Text: the title in one row; the smaller line and the end text one click away.
         grid = QGridLayout()
         self.title_edit = QLineEdit()
@@ -1623,6 +1702,11 @@ class MainWindow(QMainWindow):
         e.beats = self._song_beats()
         e.views = viewmod.Views(self.cameras)
         e.grade = self.grade
+        e.slow_motion = self.slow_box.isChecked()
+        e.speed_up = self.fast_box.isChecked()
+        e.beat_speed = self.beat_speed_box.isChecked()
+        e.motions = self.motions
+        e.keep_sound = self._sound_mode() in ("speech", "all")
 
     def _after_light(self):
         """New light measurements, and perhaps new camera records: with those, Reelcut can tell
@@ -1725,6 +1809,9 @@ class MainWindow(QMainWindow):
         self._light_note()
         self._hold_note()
         self._steady_note()
+        self._speed_note()
+        for note in (self.hold_note, self.speed_note):
+            note.setVisible(bool(note.text()))
         self._colour_state()
         self._update_trim()
         if self.player.mode == "preview" or self.preview_wanted:
@@ -1953,18 +2040,21 @@ class MainWindow(QMainWindow):
             self.untrim.setEnabled(False)
             self._show_bright()
             self._show_warm()
+            self._show_speed()
             self._show_place()
             return
         others = [(o.start, o.end) for o in e.active() if o.clip is s.clip and o is not s]
         self.clipbar.set_shot(s, others, max(1.0, 2 * e.style.overlap() + 0.1), s.clip.duration)
         state = "in the video" if s.enabled else "not in the video"
+        played = "" if abs(s.speed - 1) < 1e-3 else f", {speed.describe(s.speed)}"
         self.trim_label.setText(f"<b>{short_name(s.clip)}</b>  {mmss(s.start, True)} – {mmss(s.end, True)}  "
-                                f"({s.length:.1f} s, {state})<br>"
+                                f"({s.length:.1f} s{played}, {state})<br>"
                                 f"<span style='color:#9aa0a8'>{s.description}</span>" + self._hold_line(s)
                                 + self._steady_line(s))
         self.untrim.setEnabled(s.locked)
         self._show_bright()
         self._show_warm()
+        self._show_speed()
         self._show_place()
 
     def _show_bright(self):
@@ -2028,6 +2118,101 @@ class MainWindow(QMainWindow):
         self._show_warm()
         self.settle_timer.start()
         self._compare_soon()
+
+    # ------------------------------------------------------------------ speed
+    def _show_speed(self):
+        s, e = self.selected, self.edit
+        on = s is not None and e is not None and s in e.shots
+        for w in (self.speed_shot_title, self.speed_slider, self.speed_more, self.speed_label, self.speed_auto):
+            w.setVisible(on)
+        if not on:
+            return
+        self.speed_slider.blockSignals(True)
+        self.speed_slider.setValue(min(range(len(speed.BY_HAND)), key=lambda i: abs(speed.BY_HAND[i] - s.speed)))
+        self.speed_slider.blockSignals(False)
+        why = {"fast": "Reelcut's choice: the picture moves fast",
+               "slow": "Reelcut's choice: a slow, steady pass",
+               "beat": "Reelcut's choice: keeps its moment on the beat",
+               "hand": "set by you"}.get(s.speed_why, "")
+        if s.speed_short:
+            why = f"the clip only has footage for {speed.describe(s.speed)}" if s.speed > 1 else \
+                "the clip hasn't the footage for it"
+        elif not why and s.speed_set is None and not s.locked:
+            why = "Reelcut's choice"
+        if s.speed < 1 and not speed.smooth_enough(s.clip, s.speed):
+            why += (f"; filmed at {s.clip.fps:.0f} frames a second, so it won't be smooth"
+                    if s.clip.fps else "; it won't be smooth")
+        text = speed.describe(s.speed)
+        self.speed_label.setText(text + (f"  ·  <span style='color:#9aa0a8'>{why}</span>" if why else ""))
+        self.speed_auto.setEnabled(s.speed_set is not None)
+
+    def _speed_moved(self, v):
+        s = self.selected
+        if s is None:
+            return
+        s.speed_set = speed.BY_HAND[v]
+        self.refit()
+        self._play_shot(s, force=True)
+
+    def _speed_reset(self):
+        s = self.selected
+        if s is not None:
+            s.speed_set = None
+            self.refit()
+            self._play_shot(s, force=True)
+
+    def _speed_note(self):
+        e = self.edit
+        if e is None:
+            return
+        act = e.active()
+        groups: dict[str, list[int]] = {}
+        for i, s in enumerate(act):
+            if s.speed_why and abs(s.speed - 1) > 1e-3:
+                groups.setdefault(s.speed_why, []).append(i + 1)
+        n = len(groups.get("beat", []))
+        self.beat_speed_box.setText("Up to 10 % faster, rather than trim a shot" +
+                                    (f": {n} shot{'s' if n > 1 else ''}" if n else ""))
+        quiet = e.keep_sound
+        motions = self.motions
+
+        def could(slow_motion, speed_up):
+            """Shots Reelcut would play at another speed with that option on."""
+            return [i + 1 for i, s in enumerate(act) if not s.locked and s.speed_set is None
+                    and not (quiet and s.clip.audio)
+                    and speed.choose(s.clip, motions.get(s.clip.key), s.start, s.end, slow_motion, speed_up)[1]]
+
+        def which(ns):
+            return f"Shot{'s' if len(ns) > 1 else ''} {_numbers(ns)}"
+        parts = []
+        if self.motion_progress and any(s.clip.key not in motions for s in act):
+            done, total = self.motion_progress
+            parts.append(f"Checking how the picture moves: {done} of {total}…")
+        if "fast" in groups:
+            ns = groups["fast"]
+            parts.append(f"{which(ns)} move{'s' if len(ns) == 1 else ''} fast, so "
+                         f"{'they play' if len(ns) > 1 else 'it plays'} at half speed.")
+        elif not e.slow_motion and (ns := could(True, False)):
+            parts.append(f"{which(ns)} move{'s' if len(ns) == 1 else ''} fast: tick “Slow motion” to "
+                         f"play {'them' if len(ns) > 1 else 'it'} at half speed.")
+        if "slow" in groups:
+            ns = groups["slow"]
+            rates = " or ".join(sorted({f"{act[k - 1].speed:g}" for k in ns}))
+            parts.append(f"{which(ns)} {'are slow, steady passes' if len(ns) > 1 else 'is a slow, steady pass'}, "
+                         f"so {'they play' if len(ns) > 1 else 'it plays'} {rates} times as fast.")
+        elif not e.speed_up and (ns := could(False, True)):
+            parts.append(f"{which(ns)} {'are slow, steady passes' if len(ns) > 1 else 'is a slow, steady pass'}: "
+                         f"tick “Speed up slow parts” to play {'them' if len(ns) > 1 else 'it'} faster.")
+        if "hand" in groups:
+            parts.append(f"{which(groups['hand'])}: the speed you set.")
+        if not parts and act and (e.slow_motion or e.speed_up) and not self.motion_progress:
+            if e.slow_motion and not any(speed.smooth_enough(s.clip, speed.SLOW) for s in act):
+                parts.append("Slow motion needs clips filmed at 50 frames a second or more.")
+            else:
+                parts.append("Every shot plays as filmed.")
+        if quiet and any(s.clip.audio for s in act) and (e.slow_motion or e.speed_up):
+            parts.append("Shots whose own sound is heard keep their speed.")
+        self.speed_note.setText(" ".join(parts))
 
     # ------------------------------------------------------------------ the look
     def _offer_cube(self, lut: str, name: str):
@@ -2269,8 +2454,8 @@ class MainWindow(QMainWindow):
         which = f"Shot{'s' if len(held) > 1 else ''} {_numbers([n for n, _ in held])}"
         if e.hold_exposure:
             most = max(h.range for _, h in held)
-            self.hold_note.setText(f"{which}: the camera changed its exposure during the shot (as it does when the "
-                                   f"sky or the sun comes into view), so that is evened out, by up to {most:.1f} stops.")
+            self.hold_note.setText(f"{which}: the camera changed its exposure during the shot, so that is "
+                                   f"evened out, by up to {most:.1f} stops.")
         else:
             self.hold_note.setText(f"{which}: the camera changed its exposure during the shot. Tick the box to "
                                    f"even it out.")
@@ -2339,8 +2524,7 @@ class MainWindow(QMainWindow):
         if e.steady:
             most = max(st.zoom for _, st in shaky)
             self.steady_note.setText(f"{which}, so {'they are' if len(shaky) > 1 else 'it is'} steadied: "
-                                     f"held still and enlarged by up to {round((most - 1) * 100)} %. "
-                                     f"The others are left as filmed.")
+                                     f"held still and enlarged by up to {round((most - 1) * 100)} %.")
         else:
             self.steady_note.setText(f"{which}. Tick the box to steady {'them' if len(shaky) > 1 else 'it'}.")
 
@@ -2470,9 +2654,10 @@ class MainWindow(QMainWindow):
         crop = self._crop(shot.clip)
         drag = (f"  ·  the {self._video_shape()} video keeps the bright window: drag it to move it"
                 if crop is not None else "")
+        played = "" if abs(shot.speed - 1) < 1e-3 else f", {speed.describe(shot.speed)}"
         if self.player.show_shot(proxies.proxy_path(shot.clip), shot.start, shot.end,
                                  f"Shot from {short_name(shot.clip)}, {mmss(shot.start, True)} – "
-                                 f"{mmss(shot.end, True)} ({state}){drag}"):
+                                 f"{mmss(shot.end, True)} ({state}{played}){drag}", rate=shot.speed):
             self._show_window(shot)
 
     # ------------------------------------------------------------------ music
@@ -2618,6 +2803,7 @@ class MainWindow(QMainWindow):
         on = self.beat_box.isChecked()
         self.beat_box.setEnabled(b is not None)
         self.nudge.setVisible(b is not None and on)
+        self.beat_speed_row.setVisible(b is not None and on)
         if self.song is None:
             text = ""
         elif b is None:
@@ -2634,7 +2820,10 @@ class MainWindow(QMainWindow):
 
     def _sound_changed(self, *_):
         self.settings.setValue("clip_sound", self._sound_mode())
-        self.refresh()
+        if self.edit is not None and any(s.clip.audio for s in self.edit.active()):
+            self.refit()                    # a shot whose sound is heard keeps about its own speed
+        else:
+            self.refresh()
 
     def _sound_state(self):
         a, e = self.analysis, self.edit
@@ -2701,7 +2890,8 @@ class MainWindow(QMainWindow):
     def _video_shots(self) -> list[render.Shot]:
         e = self.edit
         return [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light), steady=self._video_steady(s),
-                            hold=self._video_hold(s), warmth=s.warmth, at=self.window_at(s)) for s in e.active()]
+                            hold=self._video_hold(s), warmth=s.warmth, at=self.window_at(s), speed=s.speed)
+                for s in e.active()]
 
     def make_preview(self, autoplay=True):
         e = self.edit

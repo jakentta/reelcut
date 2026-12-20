@@ -1,0 +1,225 @@
+"""Tests for speed (reelcut/speed.py): which shots are slowed down or sped up, how the edit keeps its
+lengths, and that the video shows the right moment of the clip in every frame.
+
+    python tools/test_speed.py
+"""
+import subprocess
+import sys
+import tempfile
+from dataclasses import replace
+from pathlib import Path
+
+import numpy as np
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from reelcut import edit, media, paths, render, sound, speed, steady  # noqa: E402
+from test_edit import DISSOLVES, clip, made_up_beats, make, shot  # noqa: E402
+
+TMP = Path(tempfile.mkdtemp(prefix="reelcut-speed-"))
+
+
+def motion(duration: float, across: float = 0.0, forward: float = 0.0, sure: float = 1.0) -> steady.Motion:
+    """A made-up camera movement: the picture moving `across` (share of the width a second) and
+    spreading as if flying forward at `forward`, followed reliably in a `sure` share of the frames."""
+    fps = 30000 / 1001
+    n = int(duration * fps)
+    t = np.arange(n) / fps
+    left = np.zeros((n, 2))
+    right = np.zeros((n, 2))
+    left[:, 0], right[:, 0] = -forward / fps, forward / fps
+    ok = np.ones(n, bool)
+    ok[: int(n * (1 - sure))] = False
+    return steady.Motion(t, across * t, np.zeros(n), ok, left, right)
+
+
+# --- how fast the picture moves --------------------------------------------------------------------
+def test_pace_across_and_forward():
+    m = motion(20, across=0.10)
+    assert abs(speed.pace_of(m, 5, 15)[0] - 0.10) < 0.002
+    m = motion(20, forward=0.04)
+    assert abs(speed.pace_of(m, 5, 15)[0] - 0.04) < 0.002          # flying forward counts too
+    # Shake doesn't: the picture jumping back and forth every frame, going nowhere.
+    m = motion(20)
+    m.x = 0.01 * (-1.0) ** np.arange(len(m.x))
+    assert speed.pace_of(m, 5, 15)[0] < 0.002
+
+
+def test_reelcuts_choice():
+    c60, c30 = clip(1), replace(clip(2), fps=29.97)
+    assert speed.choose(c60, motion(30, across=0.40), 5, 11, True, True) == (0.5, "fast")
+    assert speed.choose(c30, motion(30, across=0.40), 5, 11, True, True) == (1.0, "")   # 30 fps: not smooth slowed
+    assert speed.choose(c60, motion(30, across=0.40), 5, 11, False, True) == (1.0, "")  # slow motion off
+    assert speed.choose(c60, motion(30, forward=0.02), 5, 11, True, True) == (3.0, "slow")
+    assert speed.choose(c60, motion(30, across=0.03), 5, 11, True, True) == (1.0, "")   # not slow enough
+    assert speed.choose(c60, motion(30, across=0.028), 5, 11, True, True) == (2.0, "slow")
+    assert speed.choose(c60, motion(30, across=0.001), 5, 11, True, True) == (1.0, "")  # (nearly) still
+    assert speed.choose(c60, motion(30, across=0.02, sure=0.5), 5, 11, True, True) == (1.0, "")   # not followed
+    assert speed.choose(c60, motion(30, across=0.02), 5, 11, True, False) == (1.0, "")  # speeding up off
+    assert speed.choose(c60, None, 5, 11, True, True) == (1.0, "")
+    assert speed.badge(0.5) == "½×" and speed.badge(3) == "3×" and speed.badge(1) == ""
+    assert speed.describe(2) == "2× as fast" and speed.describe(0.5) == "half speed" and speed.describe(1.06) == "6 % faster"
+
+
+# --- the edit ----------------------------------------------------------------------------------------
+def _check_room(e: edit.Edit):
+    """No shot runs past its clip's ends or into another shot from the same clip."""
+    act = e.active()
+    for s in act:
+        assert edit.MARGIN - 1e-6 <= s.start < s.end <= s.clip.duration - edit.MARGIN + 1e-6, (s.start, s.end)
+        for o in act:
+            if o is not s and o.clip is s.clip:
+                assert o.end + edit.GAP - 1e-6 <= s.start or s.end + edit.GAP - 1e-6 <= o.start
+
+
+def test_speeds_change_what_shots_show_not_their_lengths():
+    for mode in ("picks", "target", "song"):
+        plain, sped = make(), make()
+        for e in (plain, sped):
+            e.length_mode, e.target, e.music_length = mode, 40.0, 75.0
+        plain.slow_motion = plain.speed_up = False
+        sped.speed_up = True
+        sped.motions = {s.clip.key: motion(90, across=0.4 if i % 3 == 0 else 0.0, forward=0.02 if i % 3 == 1 else 0.0)
+                        for i, s in enumerate(x for x in sped.shots if x.kind == "pick")}
+        edit.fit(plain)
+        edit.fit(sped)
+        a, b = plain.active(), sped.active()
+        assert [s.pick_start for s in a] == [s.pick_start for s in b]
+        assert np.allclose([s.length for s in a], [s.length for s in b], atol=1e-6), mode
+        assert abs(plain.total() - sped.total()) < 1e-6
+        slowed = [s for s in b if s.speed_why == "fast"]
+        faster = [s for s in b if s.speed_why == "slow"]
+        assert slowed and faster, mode
+        for s in slowed:
+            assert s.speed == 0.5 and abs(s.source_length - s.length / 2) < 1e-6
+            assert s.pick_start - 1e-6 <= s.start and s.end <= s.pick_end + 1e-6      # from the AI's moment
+        for s in faster:
+            assert s.speed == 3.0 and abs(s.source_length - 3 * s.length) < 2e-3
+        assert all(s.speed == 1 for s in b if not s.speed_why)
+        _check_room(sped)
+
+
+def test_no_footage_no_speeding_up():
+    c = clip(1, duration=12.0)
+    e = edit.Edit([shot(c, 3, 9, 7.0, good=(0, 12))], style=DISSOLVES, speed_up=True)
+    e.motions = {c.key: motion(12, forward=0.02)}
+    edit.fit(e)
+    s = e.active()[0]
+    assert s.speed == 1 and (s.start, s.end) == (3, 9)          # 12 s or 18 s of clip needed, 11.4 there
+    # Set by hand, it goes as fast as the clip allows, and says so.
+    s.speed_set = 4.0
+    edit.fit(e)
+    assert s.speed_short and s.speed == 1.9 and abs(s.length - 6) < 1e-6, s.speed
+    _check_room(e)
+
+
+def test_set_by_hand():
+    e = make(4)
+    e.motions = {s.clip.key: motion(90, across=0.4) for s in e.shots}        # all fast
+    a = e.active()
+    a[0].speed_set = 1.0                         # as filmed, by hand: no slow motion
+    a[1].speed_set = 2.0
+    a[2].start, a[2].end, a[2].locked, a[2].speed_set = 20.0, 32.0, True, 3.0   # trimmed by hand too
+    edit.fit(e)
+    assert a[0].speed == 1 and a[0].speed_why == "hand"
+    assert a[1].speed == 2 and a[1].speed_why == "hand" and abs(a[1].source_length - 2 * a[1].length) < 2e-3
+    assert (a[2].start, a[2].end) == (20, 32) and abs(a[2].length - 4) < 1e-9     # its length follows
+    assert a[3].speed == 0.5 and a[3].speed_why == "fast"
+    assert abs(e.total() - sum(s.length for s in a) + 3 * 1.0) < 1e-6
+    # A clip whose own sound is heard: only the user's speed changes.
+    e2 = make(2)
+    e2.motions = {s.clip.key: motion(90, across=0.4) for s in e2.shots}
+    for s in e2.shots:
+        s.clip.audio = True
+    e2.keep_sound = True
+    edit.fit(e2)
+    assert all(s.speed == 1 for s in e2.active())
+
+
+def test_a_little_faster_keeps_the_footage_on_the_beat():
+    def fitted(on: bool) -> edit.Edit:
+        e = make(8, styles_beat)
+        b = made_up_beats(bpm=92)
+        b.energy = np.full(len(b.times), 0.5)       # neither quiet nor loud: shots as near 6 s as the beats allow
+        e.beats = b
+        e.beat_speed = on
+        e.slow_motion = e.speed_up = False
+        edit.fit(e)
+        return e
+    from reelcut import styles
+    styles_beat = styles.Style(4.0, 8.0, (("cut", 1),), 0.8, cut_on="beat")       # hard cuts on every beat
+    trimmed, kept = fitted(False), fitted(True)
+    assert np.allclose(trimmed.starts(), kept.starts()) and abs(trimmed.total() - kept.total()) < 1e-6
+    faster = [s for s in kept.active() if s.speed_why == "beat"]
+    assert faster, [round(s.length, 3) for s in kept.active()]
+    for s in faster:
+        assert 1 < s.speed <= 1 + speed.BEAT_FIT + 1e-6
+        assert (s.start, s.end) == (s.pick_start, s.pick_end)        # all of the picked moment
+    _check_room(kept)
+
+
+# --- the video -----------------------------------------------------------------------------------------
+W, H, FPS = 320, 180, 60
+
+
+def level(t):
+    """The test clip's brightness at second t: it counts the seconds."""
+    return 20 + 45 * np.asarray(t)
+
+
+def _test_clip() -> media.Clip:
+    f = TMP / "count.mp4"
+    n = 5 * FPS
+    frames = np.repeat(np.round(level(np.arange(n) / FPS)).astype(np.uint8)[:, None, None], W * H, 1).reshape(n, H, W)
+    subprocess.run([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "gray",
+                    "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000",
+                    "-t", "5", "-vf", "format=yuv420p", "-c:v", "h264_nvenc", "-rc", "constqp", "-qp", "8", "-g", "15",
+                    "-c:a", "aac", "-shortest", str(f)], input=frames.tobytes(), check=True)
+    return media.probe(f)
+
+
+def _levels(video: Path) -> np.ndarray:
+    raw = subprocess.run([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-i", str(video), "-vf", "format=gray",
+                          "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(raw, np.uint8).reshape(-1, H, W)[:, 40:140, 60:260].mean(axis=(1, 2))
+
+
+def test_the_video_shows_the_right_moment_at_each_speed():
+    c = _test_clip()
+    shots = [render.Shot(c, 0.5, 2.5, speed=2.0), render.Shot(c, 1.0, 2.0, speed=0.5), render.Shot(c, 3.0, 4.0)]
+    assert [s.length for s in shots] == [1.0, 2.0, 1.0]
+    opts = render.RenderOptions(width=W, height=H, transition=0, fade_in=0, fade_out=0, codec="h264", quality=12)
+    out = render.render(shots, TMP / "speeds.mp4", opts)
+    got = _levels(out)
+    assert len(got) == 4 * FPS, len(got)
+    t = np.arange(len(got)) / FPS
+    src = np.where(t < 1, 0.5 + 2 * t, np.where(t < 3, 1.0 + 0.5 * (t - 1), 3.0 + (t - 3)))
+    err = got - level(src)
+    err = np.abs(err - np.median(err[t >= 3]))     # less the colour conversion's own shift, seen in the last shot (1x)
+    print(f"    each frame within {err.max():.1f} brightness levels of the right moment (a frame is {45 / FPS:.2f}; "
+          f"compression adds about 1.5)")
+    assert err.max() < 1.0 * 45 / FPS + 1.5, err.max()          # a frame either way, and compression
+    # A dissolve across a sped-up shot still lands where it should.
+    opts = replace(opts, transition=0.5)
+    out = render.render(shots, TMP / "speeds-dissolve.mp4", opts)
+    assert abs(len(_levels(out)) - (4 - 2 * 0.5) * FPS) <= 1
+
+
+def test_the_clip_sound_follows_small_speed_changes_only():
+    c = _test_clip()
+    x = sound.decode(c.path, 1.0, 2.2, tempo=1.1)
+    assert abs(len(x) / sound.RATE - 2.0) < 0.01                 # 2.2 s of the clip in 2 s
+    shots = [render.Shot(c, 0.5, 1.55, speed=1.05), render.Shot(c, 2.0, 4.0, speed=2.0)]
+    m = sound.mix(shots, [render.Join(None, 0.0)], 2.0, "all", fade_in=0, fade_out=0, speech_of=lambda clip: [])
+    loud = np.abs(m.samples).mean(axis=1)
+    first, second = loud[int(0.1 * sound.RATE): int(0.9 * sound.RATE)], loud[int(1.1 * sound.RATE): int(1.9 * sound.RATE)]
+    assert first.mean() > 0.01 and second.max() < 1e-4, (first.mean(), second.max())
+
+
+if __name__ == "__main__":
+    tests = [(k, v) for k, v in list(globals().items()) if k.startswith("test_")]
+    for name, fn in tests:
+        fn()
+        print("ok ", name)
+    print(f"All {len(tests)} tests passed")

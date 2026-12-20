@@ -8,6 +8,8 @@ One ffmpeg run does it all, so the footage is compressed only once:
   - HLG footage is converted to normal colour with its highlights eased in (see colour.py),
   - the video's colour look and sliders are applied, and a shot's own cooler/warmer setting (see
     looks.py); in an HDR video the HLG picture gets the same change,
+  - a shot plays at its own speed (see speed.py): slow motion shows each of the clip's frames for
+    longer, a faster shot shows every 2nd or 3rd frame,
   - everything is brought to the same size and frame rate; for a tall or square video, a window of
     that shape is cut from each shot (see shape.py), where the user placed it,
   - neighbouring shots are joined with a hard cut or a transition (a dissolve, wipe, zoom and so
@@ -55,9 +57,16 @@ class Shot:
     hold: "light.Hold | None" = None        # the camera's exposure changes within the shot, undone
     warmth: float = 0.0      # this shot cooler (below 0) or warmer (above), on top of the video's look (looks.py)
     at: float = 0.5          # for a video of another shape: where the window sits (0 = left/top, 1 = right/bottom)
+    speed: float = 1.0       # how fast it plays (2 = twice as fast, 0.5 = slow motion), see speed.py
 
     @property
     def length(self) -> float:
+        """How long it is in the video."""
+        return (self.end - self.start) / self.speed
+
+    @property
+    def source_length(self) -> float:
+        """How much of its clip it shows."""
         return self.end - self.start
 
 
@@ -160,7 +169,7 @@ def _held_filter(i: int, s: Shot, opts: RenderOptions) -> list[str]:
     between curve files at the right frames (a list of commands, like the steadying's)."""
     c = s.clip
     rate = _rate(s, opts)
-    n = max(1, int(np.ceil(s.length * rate - 1e-6)))
+    n = max(1, int(np.ceil(s.source_length * rate - 1e-6)))       # in the clip's own time
     t = np.arange(n) / rate
     steps = np.round((_stops(s, opts) + s.hold.at(t)) / HOLD_STEP).astype(int)
     kind = f"{c.colour}-preview" if opts.preview else c.colour
@@ -282,7 +291,7 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: in
     if s.steady is not None and s.steady.steadied:
         # After the colour conversion: zscale given a cropped frame kept putting out the same picture.
         rate = _rate(s, opts)
-        step, size = steady.crop_filter(s.steady, f"st{i}", size, rate, s.length, luts_dir(),
+        step, size = steady.crop_filter(s.steady, f"st{i}", size, rate, s.source_length, luts_dir(),
                                         finer=2 if opts.preview else 1)
         chain.append(step)
     # Fill the frame: a window of the video's shape, where the user put it (the middle unless
@@ -292,7 +301,15 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: in
         chain.append(f"crop={cw}:{ch}:{x}:{y}")
     if (cw, ch) != (W, H):
         chain.append(f"scale={W}:{H}:flags=lanczos")
-    chain += [f"fps={fps.numerator}/{fps.denominator}", "setsar=1", "settb=AVTB", "setpts=PTS-STARTPTS"]
+    if abs(s.speed - 1) > 1e-6:
+        # The clip's own time until here (the steadying and the held exposure follow it); from here
+        # on the video's. The frame rate then shows each frame longer, or leaves some out.
+        chain.append(f"setpts=(PTS-STARTPTS)/{s.speed:.6f}")
+    # Each frame of the video shows the clip's last frame up to its moment. (Rounded to the nearest
+    # instead, a 3x shot would show every frame a third of a frame late: the frame-rate step keeps
+    # the last of the clip's frames that round to the same video frame.)
+    rounding = ":round=up" if s.speed > 1 + 1e-6 else ""
+    chain += [f"fps={fps.numerator}/{fps.denominator}{rounding}", "setsar=1", "settb=AVTB", "setpts=PTS-STARTPTS"]
     if frames:
         # Exactly the frames this shot covers in the video: left to itself a shot comes out about
         # a frame long, and over many hard cuts the cuts drifted late (0.2 s after 30 cuts).
@@ -328,7 +345,7 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
     for s in shots:
         if not opts.preview:
             cmd += ["-hwaccel", "cuda"]
-        cmd += ["-ss", f"{s.start:.3f}", "-t", f"{s.length:.3f}", "-i", str(Path(_source(s, opts)).absolute())]
+        cmd += ["-ss", f"{s.start:.3f}", "-t", f"{s.source_length:.3f}", "-i", str(Path(_source(s, opts)).absolute())]
     music_index = track_index = None
     inputs = len(shots)
     if opts.soundtrack:

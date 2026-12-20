@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstract
                                QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import music
+from . import speed as speedmod
 from .edit import EditShot
 
 ACCENT = QColor("#f2c12e")        # canola yellow
@@ -243,6 +244,16 @@ class ShotDelegate(QStyledItemDelegate):
         f.setPointSizeF(f.pointSizeF() * 0.9)
         p.setFont(f)
         p.drawText(lr, Qt.AlignmentFlag.AlignCenter, f"{shot.length:.1f} s")
+        # Its speed, if it isn't played as filmed, left of the length
+        mark = speedmod.badge(shot.speed)
+        if mark:
+            sw = QFontMetrics(f).horizontalAdvance(mark) + 12
+            sr = QRectF(lr.x() - sw - 4, lr.y(), sw, 19)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 170))
+            p.drawRoundedRect(sr, 5, 5)
+            p.setPen(ACCENT)
+            p.drawText(sr, Qt.AlignmentFlag.AlignCenter, mark)
         # A word about the shot (such as "Steadied"), bottom left of the picture
         badge = getattr(self.strip, "badges", {}).get(id(shot))
         if badge:
@@ -960,14 +971,14 @@ class Player(QWidget):
         self.caption.setText("Preview of the whole video (small copy; the real video is made from the originals)")
         self._load(path, at, play)
 
-    def show_shot(self, path: Path, start: float, end: float, caption: str):
+    def show_shot(self, path: Path, start: float, end: float, caption: str, rate: float = 1.0):
         if self.mode == "preview" and self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             return False      # don't take over while the whole Preview is playing
         self.mode = "shot"
         self.window_ = (start, end)
         self.marks = []
         self.caption.setText(caption)
-        self._load(path, start, True)
+        self._load(path, start, True, rate)
         return True
 
     @property
@@ -999,8 +1010,9 @@ class Player(QWidget):
         self.slider.setEnabled(not on)
         self.time.setEnabled(not on)
 
-    def _load(self, path: Path, at: float, play: bool):
+    def _load(self, path: Path, at: float, play: bool, rate: float = 1.0):
         self._set_comparing(False)
+        self.media.setPlaybackRate(rate)          # a shot at its own speed; the Preview has it built in
         self.stack.setCurrentWidget(self.video)
         if self.source != path:
             # Stop first: switching files while playing leaves Qt's player stuck at the start.

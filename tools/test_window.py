@@ -28,6 +28,9 @@ from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMessageBox, QPus
 
 from reelcut import app as rapp  # noqa: E402
 from reelcut import finder, library, light, media, paths, render, sound, space, spacebox  # noqa: E402
+from reelcut.speed import BY_HAND  # noqa: E402
+
+speed_steps = list(BY_HAND)
 
 
 def main() -> int:
@@ -55,6 +58,8 @@ def main() -> int:
     w.beat_box.setChecked(True)
     w.steady_box.setChecked(True)
     w.hold_box.setChecked(True)
+    for box in (w.slow_box, w.fast_box, w.beat_speed_box):
+        box.setChecked(True)
     w.order_box.setCurrentIndex(w.order_box.findData("time"))
     for key in ("size_tall", "size_square"):          # the sizes remembered for the other shapes
         w.settings.remove(key)
@@ -314,14 +319,17 @@ def main() -> int:
     def differ() -> float:
         a, b = sides()
         pts = [(a.width() * i // 9, a.height() * j // 9) for i in range(1, 9) for j in range(1, 9)]
-        return sum(abs(a.pixelColor(*q).blue() - b.pixelColor(*q).blue()) for q in pts) / len(pts)
+        def rgb(c):
+            return c.red(), c.green(), c.blue()
+        return sum(abs(x - y) for q in pts for x, y in zip(rgb(a.pixelColor(*q)), rgb(b.pixelColor(*q)))) / len(pts)
     target = e.active()[3]
     w._select(target)
     check(w.grade == Grade() and w.look_box.currentData() == "none" and w.adjust.isHidden(), "no look to start with")
     w.look_box.setCurrentIndex(w.look_box.findData("cinematic"))
     wait(lambda: w.player.mode == "compare" and w.player.sides.after is not None, "the before/after picture", 10)
     check(e.grade.look == "cinematic" and w.player.compare_btn.isChecked() and "Shot 4" in w.player.caption.text()
-          and differ() > 3, f"choosing Cinematic shows it at once, before and after: {w.player.caption.text()}")
+          and differ() > 3, f"choosing Cinematic shows it at once, before and after: {w.player.caption.text()} "
+          f"(look {e.grade.look}, button {w.player.compare_btn.isChecked()}, colours differ by {differ():.1f})")
     w._show_adjust(True)
     w.grade_sliders["warmth"][0].setValue(60)
     was = differ()
@@ -413,6 +421,38 @@ def main() -> int:
         w._select(None)
     else:
         check("None of the shots shake" in note, f"no shot shakes: {note}")
+
+    # Speed: once the clips' movement is known, fast shots are slowed down and slow passes sped up,
+    # each keeping its length in the video.
+    lengths, total = [x.length for x in e.active()], e.total()
+    print("      speeds by shot:", ", ".join(f"{numbers[id(x)]}: {x.speed:g}{x.speed_why[:1]}" for x in e.active()
+                                            if abs(x.speed - 1) > 1e-3) or "all as filmed")
+    print("     ", w.speed_note.text())
+    changed = [x for x in e.active() if abs(x.speed - 1) > 1e-3]
+    check(all(abs(x.source_length - x.length * x.speed) < 2e-3 and x.speed_why for x in changed)
+          and all(abs(v.speed - x.speed) < 1e-9 for v, x in zip(w._video_shots(), e.active()))
+          and bool(w.speed_note.text()),
+          f"{len(changed)} shots at another speed, each showing its length x speed of its clip: {w.speed_note.text()}")
+    w.slow_box.setChecked(False)
+    w.fast_box.setChecked(False)
+    check(all(x.speed_why in ("", "beat") for x in e.active()) and abs(e.total() - total) < 0.06
+          and not w.settings.value("slow_motion", True, type=bool) and ("tick" in w.speed_note.text()) == bool(changed),
+          f"slow motion and speeding up off: back to as filmed, still {e.total():.1f} s: {w.speed_note.text()}")
+    w.slow_box.setChecked(True)
+    w.fast_box.setChecked(True)
+    target = e.active()[2]
+    w._select(target)
+    check(w.speed_slider.isVisible(), "the selected shot has a speed slider")
+    w.speed_slider.setValue(speed_steps.index(2.0))
+    check(target.speed_set == 2.0 and "you" in w.speed_label.text() and w.speed_auto.isEnabled()
+          and (target.speed == 2.0 or target.speed_short) and abs(target.length - lengths[2]) < 0.06
+          and w._video_shots()[2].speed == target.speed,
+          f"setting it to 2x by hand: {w.speed_label.text()}, {target.source_length:.1f} s of its clip in "
+          f"{target.length:.1f} s")
+    shot("4-speed")
+    w._speed_reset()
+    check(target.speed_set is None and abs(e.total() - total) < 0.06, "Reelcut's choice again")
+    w._select(None)
 
     # Holding the exposure: DJI drones record the exposure of every frame, and where the camera
     # changed it within a shot (the sky or the sun coming into view), that is undone.
@@ -687,11 +727,13 @@ def main() -> int:
     w.look_box.setCurrentIndex(w.look_box.findData("vivid"))                          # a look on all of it
     w.grade_sliders["strength"][0].setValue(70)
     w.place.setValue(80)                                                             # its window moved
+    w._select(e.active()[2])
+    w.speed_slider.setValue(speed_steps.index(1.5))                                  # one sped up by hand
     w._select(None)
 
     def state(ed):
         return [(x.clip.key, x.kind, round(x.start, 3), round(x.end, 3), x.enabled, x.locked, x.exposure,
-                 x.window_at, x.warmth) for x in ed.shots]
+                 x.window_at, x.warmth, round(x.speed, 4), x.speed_set) for x in ed.shots]
     before, before_style = state(e), w.style
     t = time.time()
     w.make_video()
@@ -721,6 +763,10 @@ def main() -> int:
           f"its edit is saved next to it ({saved.stat().st_size / 1000:.0f} kB), "
           f"{sum('zoom' in v for v in kept['video_shots'])} shots steadied, "
           f"{sum('held' in v for v in kept['video_shots'])} with the exposure held")
+    check(kept["slow_motion"] is True and kept["speed_up"] is True and kept["beat_speed"] is True
+          and [v.get("speed", 1) for v in kept["video_shots"]] == [round(x.speed, 4) for x in e.active()]
+          and kept["video_shots"][2].get("speed") == e.active()[2].speed,
+          f"the speeds are saved: {[v.get('speed', 1) for v in kept['video_shots']]}")
     check(kept["size"] == [1080, 1920] and kept["titles"]["title"] == "Reelcut"
           and kept["video_shots"][1].get("at") == 0.8 and kept["look"] == {"look": "vivid", "strength": 0.7}
           and kept["video_shots"][1].get("warmth") == 0.3,
@@ -730,6 +776,7 @@ def main() -> int:
     w.target_box.setTime(QTime(0, 1, 0))
     w.steady_box.setChecked(False)
     w.hold_box.setChecked(False)
+    w.slow_box.setChecked(False)
     w.look_box.setCurrentIndex(0)
     w.shape_box.setCurrentIndex(w.shape_box.findData("wide"))
     w.title_edit.setText("")
@@ -743,6 +790,7 @@ def main() -> int:
              "size": w.size_box.currentIndex() == 1, "target": w._target_seconds() == 20,
              "label": "Reopened" in w.folder_label.text(), "steady": w.steady_box.isChecked() and r.steady,
              "hold": w.hold_box.isChecked() and r.hold_exposure,
+             "speed": w.slow_box.isChecked() and r.slow_motion and w.fast_box.isChecked() and r.speed_up,
              "beat": w.beat_box.isChecked() and r.on_beat and r.beat is not None,
              "shape": w._video_shape() == "tall" and w._video_size() == (1080, 1920),
              "look": r.grade == w.grade == Grade("vivid", 0.7) and w.look_box.currentData() == "vivid",
@@ -755,7 +803,7 @@ def main() -> int:
                     print("       now", a, "\n       was", b)
     check(state(r) == before and w.style == before_style and abs(r.total() - 20) < 0.01
           and w.size_box.currentIndex() == 1 and w._target_seconds() == 20 and "Reopened" in w.folder_label.text()
-          and parts["steady"] and parts["hold"] and parts["beat"] and parts["shape"] and parts["text"] and parts["look"],
+          and parts["steady"] and parts["hold"] and parts["speed"] and parts["beat"] and parts["shape"] and parts["text"] and parts["look"],
           f"reopened in {time.time() - t:.1f} s: the same {len(r.active())} shots, trims, ticks, brightness, "
           f"windows, text and settings")
     shot("7-reopened")
