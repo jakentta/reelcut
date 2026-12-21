@@ -10,7 +10,7 @@ the AI model has been downloaded it works without the internet.
 
 ## Download
 
-Download **Reelcut-Setup-0.11.1.exe** (1.66 GB) from the
+Download **Reelcut-Setup-0.11.2.exe** (1.66 GB) from the
 [Releases page](https://github.com/jakentta/reelcut/releases/latest) and double-click it. It
 installs for your own Windows account; no administrator rights are needed. The first time Reelcut
 starts, it downloads the AI model (about 3 to 6 GB, once).
@@ -27,9 +27,11 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install 0.11 from this
 page once.)
 
-This is an early version (0.11.1). New in it: over 1,100 songs that need no credit, which start
-playing within a few seconds; a shot you point at plays once instead of over and over; and typing a
-video length no longer makes the window stick. New in 0.11: automatic updates, slow motion and
+This is an early version (0.11.2). New in it: clips filmed at 100 or 120 frames a second play at
+half speed, as smooth slow motion, and a "Check for updates" button with "Update now". New in
+0.11.1: over 1,100 songs that need no credit, which start playing within a few seconds; a shot you
+point at plays once instead of over and over; and typing a video length no longer makes the window
+stick. New in 0.11: automatic updates, slow motion and
 speeding up, the options on tabs, and fewer good moments left out as repeats. Still to come: a cut
 list for Adobe Premiere Pro.
 
