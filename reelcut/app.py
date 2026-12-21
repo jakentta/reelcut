@@ -24,10 +24,11 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
                                QPlainTextEdit,
                                QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSpinBox, QSplitter,
+                               QTabWidget,
                                QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
 
 from . import (ai, camera, library, light, looks, media, music, paths, pipeline, project, proxies, render, shape,
-               sound, space, standout, steady, styles, titles)
+               sound, space, standout, steady, styles, titles, update)
 from . import edit as edits
 from . import views as viewmod
 from . import finder, spacebox
@@ -90,6 +91,8 @@ def heading(text: str) -> QLabel:
 
 
 class MainWindow(QMainWindow):
+    update_news = Signal(str)       # from the update check, which runs away from the window
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Reelcut")
@@ -142,6 +145,24 @@ class MainWindow(QMainWindow):
         self.settle_timer.timeout.connect(self.refresh)
         QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._space)
         self.resize(1500, 950)
+
+        # Automatic updates: only in a copy installed by the setup program (see update.py).
+        self.update_label = QLabel("")
+        self.update_label.setStyleSheet(f"color:{ACCENT.name()};")
+        self.update_label.hide()
+        self.statusBar().addWidget(self.update_label)
+        self.update_news.connect(self._update_news)
+        self._update_stop: threading.Event | None = None
+        if update.wanted():
+            try:
+                ready = update.pending()
+            except Exception:
+                log.exception("could not look for a downloaded update")
+                ready = None
+            if ready:
+                self._update_news(self._ready_text(ready["version"]))
+            if self.auto_update_box.isChecked():
+                self._start_updates()
 
     # ------------------------------------------------------------------ jobs
     def run_job(self, name: str, fn, progress=None, done=None, failed=None) -> Job:
@@ -246,6 +267,16 @@ class MainWindow(QMainWindow):
         reopen.clicked.connect(self._choose_edit)
         row.addWidget(reopen)
         row.addStretch(1)
+        self.auto_update_box = QCheckBox("Update automatically")
+        self.auto_update_box.setToolTip(
+            "New versions of Reelcut come from its page on GitHub: it looks twice a day, downloads a new "
+            "version in the background, checks that it really comes from Reelcut, and installs it when you "
+            "close Reelcut.\nApart from finding music, this is the only thing Reelcut does online.")
+        self.auto_update_box.setChecked(self.settings.value("auto_update", True, type=bool))
+        self.auto_update_box.toggled.connect(self._auto_update_changed)
+        self.auto_update_box.setVisible(update.wanted())
+        row.addWidget(self.auto_update_box)
+        row.addSpacing(12)
         self.space_btn = QPushButton("Free up space…")
         self.space_btn.setObjectName("link")
         self.space_btn.setToolTip("What Reelcut keeps on this PC (stills, preview copies, AI models), "
@@ -489,7 +520,6 @@ class MainWindow(QMainWindow):
             box.blockSignals(True)
             box.setText(text)
             box.blockSignals(False)
-        self._show_more_text(False)                 # shown when there is text in them
         i = self.codec_box.findData(saved.codec)
         if i >= 0:                                  # (nor the saved codec)
             self.codec_box.blockSignals(True)
@@ -1100,13 +1130,27 @@ class MainWindow(QMainWindow):
         return page
 
     def _options_panel(self) -> QWidget:
-        panel = QWidget()
-        lay = QVBoxLayout(panel)
-        lay.setContentsMargins(12, 0, 4, 0)
+        # The options on four tabs, so none of them needs scrolling to (each tab still scrolls in a
+        # window too small for it, and the wheel guard needs a scrolling area round the boxes).
+        self.option_tabs = QTabWidget()
+        self.option_tabs.setDocumentMode(True)
+        self.option_tabs.setUsesScrollButtons(False)
+
+        def tab(name: str) -> QVBoxLayout:
+            page = QWidget()
+            lay = QVBoxLayout(page)
+            lay.setContentsMargins(12, 8, 4, 0)
+            scroll = QScrollArea()
+            scroll.setWidget(page)
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            self.option_tabs.addTab(scroll, name)
+            return lay
 
         # Style: a preset, with the details behind "More choices"
         self.style = self._saved_style()
-        lay.addWidget(heading("Style"))
+        lay = tab("Style and length")
         row = QHBoxLayout()
         self.preset_box = QComboBox()
         for key, name in styles.NAMES.items():
@@ -1220,7 +1264,8 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.length_info)
 
         # Music
-        lay.addWidget(heading("Music and sound"))
+        lay.addStretch(1)
+        lay = tab("Music and sound")
         row = QHBoxLayout()
         self.find_music_btn = QPushButton("Find free music…")
         self.find_music_btn.setToolTip("Songs from a free music library that suit the video: the AI judges "
@@ -1319,7 +1364,8 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.sound_note)
 
         # Output
-        lay.addWidget(heading("Video"))
+        lay.addStretch(1)
+        lay = tab("Video")
         row = QHBoxLayout()
         row.addWidget(QLabel("Shape:"))
         self.shape_box = QComboBox()
@@ -1484,7 +1530,9 @@ class MainWindow(QMainWindow):
         self.speed_note.setWordWrap(True)
         self.speed_note.setStyleSheet("color:#9aa0a8;")
         lay.addWidget(self.speed_note)
-        # Text: the title in one row; the smaller line and the end text one click away.
+        # Text: the title, a smaller line under it, and text at the end.
+        lay.addStretch(1)
+        lay = tab("Text")
         grid = QGridLayout()
         self.title_edit = QLineEdit()
         self.title_edit.setPlaceholderText("none")
@@ -1494,10 +1542,6 @@ class MainWindow(QMainWindow):
         self.end_edit.setPlaceholderText("none")
         tip = ("White, with a soft shadow, fading in and out: the title over the first few seconds, "
                "the end text over the last five.")
-        self.more_text = QPushButton("More text ▸")
-        self.more_text.setCheckable(True)
-        self.more_text.setToolTip("A smaller line under the title, and text at the end")
-        self.more_text.toggled.connect(self._show_more_text)
         self.text_labels = []
         for r, (label, box) in enumerate((("Title:", self.title_edit), ("Under it:", self.subtitle_edit),
                                           ("At the end:", self.end_edit))):
@@ -1508,10 +1552,11 @@ class MainWindow(QMainWindow):
             grid.addWidget(box, r, 1)
             box.textChanged.connect(self._titles_changed)
             self.text_labels.append(text)
-        grid.addWidget(self.more_text, 0, 2)
         lay.addLayout(grid)
-        self._show_more_text(False)
-
+        note = QLabel(tip)
+        note.setWordWrap(True)
+        note.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(note)
         lay.addStretch(1)
 
         # The buttons stay in view below the options, whatever the window's height.
@@ -1545,12 +1590,9 @@ class MainWindow(QMainWindow):
         self._busy(None)
         self._output_changed()
 
-        scroll = QScrollArea()
-        scroll.setWidget(panel)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        for box in panel.findChildren(QComboBox):
+        self.option_tabs.setCurrentIndex(int(self.settings.value("options_tab", 0)))
+        self.option_tabs.currentChanged.connect(lambda i: self.settings.setValue("options_tab", i))
+        for box in self.option_tabs.findChildren(QComboBox):
             box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             box.setMinimumContentsLength(8)
         side = QWidget()
@@ -1558,7 +1600,7 @@ class MainWindow(QMainWindow):
         side.setMaximumWidth(520)
         col = QVBoxLayout(side)
         col.setContentsMargins(0, 0, 0, 0)
-        col.addWidget(scroll, 1)
+        col.addWidget(self.option_tabs, 1)
         col.addWidget(bottom)
         return side
 
@@ -2609,15 +2651,6 @@ class MainWindow(QMainWindow):
     def _titles(self) -> titles.Titles:
         return titles.Titles(self.title_edit.text(), self.subtitle_edit.text(), self.end_edit.text())
 
-    def _show_more_text(self, on: bool):
-        on = on or bool(self.subtitle_edit.text() or self.end_edit.text())
-        for w in (self.text_labels[1], self.subtitle_edit, self.text_labels[2], self.end_edit):
-            w.setVisible(on)
-        self.more_text.blockSignals(True)
-        self.more_text.setChecked(on)
-        self.more_text.blockSignals(False)
-        self.more_text.setText("Less ▾" if on else "More text ▸")
-
     def _titles_changed(self, *_):
         if self.edit is not None and (self.player.mode == "preview" or self.preview_wanted):
             self.preview_timer.start(1200)      # once the typing stops
@@ -3070,11 +3103,70 @@ class MainWindow(QMainWindow):
                 return
         for j in list(self._running):
             j.cancel()
+        if self._update_stop is not None:
+            self._update_stop.set()            # a download carries on next time from where it was
         for j in list(self._running):
             j.wait(5000)
         self.player.release()
         self.server.stop()
+        if update.wanted():
+            try:
+                update.note_ok()               # (this version started and closed properly)
+                ready = update.pending()
+                if ready and self.auto_update_box.isChecked():
+                    update.apply(ready)        # installs once Reelcut has closed
+            except Exception:
+                log.exception("could not start installing the update")
         super().closeEvent(ev)
+
+    # ------------------------------------------------------------------ updates
+    @staticmethod
+    def _ready_text(ver: str) -> str:
+        return f"Reelcut {ver} is ready: it installs when you close Reelcut"
+
+    def _update_news(self, text: str):
+        self.update_label.setText(text)
+        self.update_label.setVisible(bool(text))
+
+    def _auto_update_changed(self, on: bool):
+        self.settings.setValue("auto_update", on)
+        if on:
+            self._start_updates()
+        elif self._update_stop is not None:
+            self._update_stop.set()
+            self._update_stop = None
+            self._update_news("")
+
+    def _start_updates(self):
+        """Looks for a new version a minute after starting, then twice a day, away from the window."""
+        if self._update_stop is not None:
+            return
+        stop = self._update_stop = threading.Event()
+        news, ready_text = self.update_news, self._ready_text
+        shown = [-1]
+
+        def progress(ver, got, size):
+            pc = int(got * 100 / size)
+            if pc != shown[0]:
+                shown[0] = pc
+                news.emit(f"Downloading Reelcut {ver}: {pc} %")
+
+        def loop():
+            wait = 3.0 if os.environ.get("REELCUT_UPDATE_URL") else update.FIRST_CHECK
+            while not stop.wait(wait):
+                wait = update.EVERY
+                try:
+                    ver = update.check_and_download(progress, stop.is_set)
+                except update.Cancelled:
+                    return
+                except Exception as ex:          # offline, or GitHub busy: tried again later
+                    log.info("update check failed: %s", ex)
+                    ready = update.pending()
+                    ver = ready and ready["version"]
+                if not stop.is_set():
+                    news.emit(ready_text(ver) if ver else "")
+
+        threading.Thread(target=loop, name="updates", daemon=True).start()
 
 
 def dark(app: QApplication):
@@ -3160,6 +3252,39 @@ def main() -> int:
     app.setApplicationVersion(VERSION)
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("reelcut.ico"))))
     dark(app)
+    if _updates_first():
+        return 0
     win = MainWindow()
     win.show()
+    QTimer.singleShot(5000, _started_properly)
     return app.exec()
+
+
+def _updates_first() -> bool:
+    """Before the window: True when Reelcut should close again straight away, because an update is
+    being installed (it opens by itself afterwards) or because this version failed to start twice
+    and the version before is being put back. Only in a copy installed by the setup program."""
+    if not update.wanted():
+        return False
+    try:
+        being = update.installing()
+        if being:
+            update.open_afterwards()
+            QMessageBox.information(None, "Reelcut", f"Reelcut is being updated to version {being}.\n\n"
+                                                     "It opens by itself when that is done, in a minute or two.")
+            return True
+        if update.maybe_roll_back():
+            return True
+        update.after_start()
+        update.note_start()
+    except Exception:
+        log.exception("update step failed; carrying on")
+    return False
+
+
+def _started_properly():
+    if update.wanted():
+        try:
+            update.note_ok()
+        except Exception:
+            log.exception("could not note the start")

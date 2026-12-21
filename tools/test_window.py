@@ -33,6 +33,19 @@ from reelcut.speed import BY_HAND  # noqa: E402
 speed_steps = list(BY_HAND)
 
 
+def tab_of(x) -> QScrollArea:
+    """The scrolling tab page an option is on."""
+    area = x.parentWidget()
+    while not isinstance(area, QScrollArea):
+        area = area.parentWidget()
+    return area
+
+
+def on_tab(x) -> bool:
+    """Whether an option shows on its tab (whether that tab is open or not)."""
+    return x.isVisibleTo(tab_of(x).widget())
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("folder", type=Path)
@@ -113,8 +126,8 @@ def main() -> int:
     w.start_analysis()
     wait(lambda: w.pages.currentIndex() != 1, "analysis of 3 clips")
     check(w.analysis is not None and len(w.analysis.clips) == 3, "with 3 clips on the list, only those 3 are used")
-    check(not w.size_note.isVisible(), "4K clips: no note about enlarging")
-    check(not w.sound_box.isVisible() and not w.sound_note.isVisible(),
+    check(not on_tab(w.size_note), "4K clips: no note about enlarging")
+    check(not on_tab(w.sound_box) and not on_tab(w.sound_note),
           "drone clips have no sound: no clip sound choice is shown")
     w._back()
 
@@ -132,7 +145,7 @@ def main() -> int:
               f"only 1080p clips ({small[0].name}): 1080p suggested, not 4K")
         w.size_box.setCurrentIndex(0)
         wait(lambda: True, "")
-        check(w.size_note.isVisible() and "1080p" in w.size_note.text() and "enlarges" in w.size_note.text(),
+        check(on_tab(w.size_note) and "1080p" in w.size_note.text() and "enlarges" in w.size_note.text(),
               f"choosing 4K anyway says so: '{w.size_note.text()[:60]}...'")
         check(w.settings.value("size", 0) == remembered, "and doesn't make 4K the choice for 4K clips")
         w._back()
@@ -255,21 +268,32 @@ def main() -> int:
     shot("2-on-the-beat")
     w.order_box.setCurrentIndex(w.order_box.findData("time"))
     w.beat_box.setChecked(False)
-    check(e.beat is None and not w.nudge.isVisible() and w.timeline.beats is None
+    check(e.beat is None and not on_tab(w.nudge) and w.timeline.beats is None
           and all(j.duration in (0.0, e.style.overlap()) for j in e.joins()) and abs(e.total() - song) < 0.06,
           "unticking 'Cut on the beat' puts the cuts back where they were")
     w.beat_box.setChecked(True)
     check(w.colour_box.isEnabled() and w._hdr(), "all shots HLG -> HDR offered and chosen")
     shot("2-review-song")
-    options = next(a for a in w.findChildren(QScrollArea) if a.widget().findChild(type(w.preset_box)))
-    check(options.verticalScrollBar().maximum() == 0 and options.height() > w.height() * 0.8,
-          f"all the options show without scrolling, in a column {options.height()} px high")
+    tabs = w.option_tabs
+    names = [tabs.tabText(i) for i in range(tabs.count())]
+    fits = []
+    for i in range(tabs.count()):
+        tabs.setCurrentIndex(i)
+        QApplication.processEvents()
+        area = tabs.widget(i)
+        fits.append(area.verticalScrollBar().maximum() == 0)
+        shot(f"2-tab-{i + 1}")
+    check(all(fits) and tabs.height() > w.height() * 0.7,
+          f"the options are on {tabs.count()} tabs ({', '.join(names)}), each showing all of its options "
+          f"without scrolling, in a column {tabs.height()} px high: {fits}")
+    options = tab_of(w.shape_box)          # the longest one: Video
+    tabs.setCurrentWidget(options)
 
     # Turning the mouse wheel over the options scrolls them and never changes a choice: scrolling
     # down over the boxes once turned "Wide" into "Square" and the clips' sound off unnoticed.
-    w.resize(1600, 700)
+    tabs.setMaximumHeight(300)                 # (each tab fits the window now: squeeze them instead)
     bar = options.verticalScrollBar()
-    wait(lambda: bar.maximum() > 0, "a window short enough for the options to scroll", 10)
+    wait(lambda: bar.maximum() > 0, "the options squeezed short enough to scroll", 10)
     bar.setValue(0)
     boxes = [w.shape_box, w.size_box, w.colour_box, w.sound_box, w.order_box, w.codec_box, w.look_box]
     was = [b.currentIndex() for b in boxes] + [w.beat_offset_box.value()]
@@ -280,8 +304,8 @@ def main() -> int:
                                                    Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
     check([b.currentIndex() for b in boxes] + [w.beat_offset_box.value()] == was and bar.value() > 0,
           f"the mouse wheel over the choices scrolls the options ({bar.value()} px) and changes none of them")
-    w.resize(1600, 1000)
-    wait(lambda: bar.maximum() == 0, "the window back to its size", 10)
+    tabs.setMaximumHeight(16777215)
+    wait(lambda: bar.maximum() == 0, "the options back to their size", 10)
 
     # Evening out the brightness
     wait(lambda: not w.is_busy("light"), "measuring the light")
@@ -525,7 +549,7 @@ def main() -> int:
           "tall: 1080 × 1920 suggested (the window from 4K is 1216 pixels wide)")
     w.size_box.setCurrentIndex(0)
     wait(lambda: True, "")
-    check(w.size_note.isVisible() and "enlarges" in w.size_note.text(), f"4K tall says it enlarges: {w.size_note.text()}")
+    check(on_tab(w.size_note) and "enlarges" in w.size_note.text(), f"4K tall says it enlarges: {w.size_note.text()}")
     w.size_box.setCurrentIndex(1)
     act = e.active()
     wait(lambda: all(x.clip.key in w.standouts for x in act), "what stands out in the clips", timeout=600)
@@ -649,7 +673,7 @@ def main() -> int:
     w.refresh()
     w.preview_timer.stop()          # this test makes the Preview itself
     remembered_sound = w.settings.value("clip_sound", "speech")
-    check(w.sound_box.isVisible(), "a clip with sound: the choice is offered")
+    check(on_tab(w.sound_box), "a clip with sound: the choice is offered")
     w.sound_box.setCurrentIndex(w.sound_box.findData("speech"))
     w.preview_timer.stop()
     shot("7-clip-sound")

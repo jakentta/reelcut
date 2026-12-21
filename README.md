@@ -18,6 +18,13 @@ starts, it downloads the AI model (about 3 to 6 GB, once).
 Windows may say "Windows protected your PC", because the installer isn't signed with a paid
 certificate. Click **More info**, then **Run anyway**.
 
+From the version after 0.10, Reelcut updates itself: it looks for a new version on this page twice
+a day, downloads it in the background, and installs it when you close Reelcut. Every update is
+signed, and Reelcut installs only one whose signature matches its own key. If a new version fails
+to start twice, the version before is put back. Untick "Update automatically" on the first page to
+update by hand instead. (Version 0.10 and earlier can't update themselves: install the next
+version from this page once.)
+
 This is an early version (0.10). New in it: colour looks, and turning D-Log M clips into normal
 colour. Still to come: slow motion, and a cut list for Adobe Premiere Pro.
 
@@ -107,7 +114,9 @@ Coming next: saving a cut list that Adobe Premiere Pro opens as a ready-made tim
 - Your clips, stills and videos never leave your computer.
 - Reelcut goes online only to download, once, the AI model and the small speech finder, and,
   when you click "Find free music…", to read the free music library's list and download the song
-  you choose (from incompetech.com, or the no-credit music from archive.org). Nothing about your clips is sent anywhere.
+  you choose (from incompetech.com, or the no-credit music from archive.org), and, unless you
+  untick "Update automatically", to look for a new version of Reelcut on its GitHub page twice a
+  day. Nothing about your clips is sent anywhere.
 - The AI model, the stills, the AI's answers and the small preview copies are kept in a
   `.reelcut` folder in your user folder (`%USERPROFILE%\.reelcut`).
 - From DJI clips Reelcut also reads where the drone was while filming (to tell when two moments
@@ -450,7 +459,9 @@ clip's sound follows the picture at the same pitch (ffmpeg's `atempo`); a shot s
 down further is silent, since speech would sound wrong. Slow motion shows each frame twice rather
 than blending them (blended frames look smeared), so a half-speed shot from a 60 fps clip moves
 like 30 fps footage. The Preview is made from the 30 fps copies, so slow motion looks less smooth
-there than in the video. Steadying and the held exposure follow the clip's own time, so they are
+there than in the video. The video gets the frame rate most of its shots were filmed at, but never
+more than 60 frames a second, all that YouTube shows: clips filmed at 120 count as 60, and give
+slow motion where every frame is new. Steadying and the held exposure follow the clip's own time, so they are
 the same at any speed: real clips at half speed, at 2 times (steadied, exposure held) and at 3
 times showed, frame by frame, the moment of the clip they should, the same as at normal speed.
 `make_video.py` plays every shot as filmed.
@@ -477,7 +488,8 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
 `tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`, `tools\test_space.py`,
 `tools\test_hold.py`, `tools\test_shape.py`, `tools\test_colour.py`, `tools\test_looks.py`,
-`tools\test_speed.py`.
+`tools\test_speed.py`, `tools\test_update.py` (automatic updates, against a web server on this PC
+with a throw-away key, including the hidden install and roll-back scripts).
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell
@@ -501,3 +513,25 @@ The installer installs for the current Windows user only (no administrator right
 `%LOCALAPPDATA%\Programs\Reelcut`. The AI model is not in it: the program downloads it the first
 time it starts, into `%USERPROFILE%\.reelcut`, which uninstalling leaves in place. Any copy of
 Reelcut can check itself: `Reelcut.exe --self-check report.txt [clip]` writes one line per part.
+
+### Releases and automatic updates
+
+Each release carries the installer, `manifest.json` (its version, size and SHA-256 fingerprint) and
+`manifest.json.sig`, the manifest's Ed25519 signature. An installed Reelcut (`reelcut\update.py`)
+reads the manifest of the newest release, checks the signature against the public key in
+`reelcut\version.py` and the downloaded installer against the fingerprint (once when it is
+downloaded and again just before it runs), and installs it silently when Reelcut closes, after
+copying the program folder to a backup in `%USERPROFILE%\.reelcut\updates`. A version that
+fails to start twice is replaced by that backup and skipped from then on. Only a copy installed
+by the setup program updates itself.
+
+The secret half of the key is made once with `tools\release_key.py` and kept outside the
+project, in `%USERPROFILE%\.reelcut-release\` (keep a copy somewhere safe: without it, installed
+copies can't be updated automatically). To make a release: change the version in
+`reelcut\version.py`, run `build.ps1`, then
+
+```powershell
+.venv\Scripts\python.exe tools\release.py --publish --notes "What is new"
+```
+
+which signs the manifest and, after asking, publishes all three files on GitHub.

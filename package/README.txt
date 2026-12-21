@@ -32,9 +32,16 @@ WHERE THINGS GO
 
 
 GOING ONLINE
-Reelcut goes online only to download, once, the AI model and the small speech finder, and when
-you click "Find free music..." to read the music list and download the song you choose. Nothing
-about your clips is sent anywhere.
+Reelcut goes online only to download, once, the AI model and the small speech finder, when you
+click "Find free music..." to read the music list and download the song you choose, and to look
+for a new version of Reelcut (see below). Nothing about your clips is sent anywhere.
+
+
+UPDATES
+Reelcut looks for a new version on its GitHub page twice a day, downloads it in the background
+and installs it when you close Reelcut. It installs only an update signed with Reelcut's own key.
+If a new version fails to start twice, the version before is put back. To update by hand
+instead, untick "Update automatically" on the first page.
 
 
 WHAT IS IN THIS FOLDER

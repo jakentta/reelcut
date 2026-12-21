@@ -54,6 +54,7 @@ def main(args: list[str]) -> int:
     check("music lists", _music_lists)
     check("speech finder", _speech_finder)
     check("AI engine", _ai_engine)
+    check("updates", _updates)
     if clip_path is not None:
         clip = check("reading the clip", lambda: _probe(clip_path))
         if clip is not None:
@@ -66,6 +67,17 @@ def main(args: list[str]) -> int:
     lines += ["", "Everything works." if not failed else f"{failed} check(s) failed."]
     report.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return 0 if not failed else 1
+
+
+def _updates() -> str:
+    """The signature check that every update must pass works (its library is in the program)."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from . import update
+    if update.verify(b"a manifest", Ed25519PrivateKey.generate().sign(b"a manifest")):
+        raise RuntimeError("an update signed with another key was accepted")
+    where = update.install_dir()
+    return (f"signatures are checked; installed in {where}, so it updates itself" if where else
+            "signatures are checked; not installed by Setup, so it never updates itself")
 
 
 def _run(args: list[str], timeout: float = 60) -> str:

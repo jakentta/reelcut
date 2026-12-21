@@ -52,6 +52,10 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Type: filesandordirs; Name: "{app}\_internal"
 Type: filesandordirs; Name: "{app}\runtime"
 
+[UninstallDelete]
+; downloaded updates and the backup of the version before (see reelcut/update.py)
+Type: filesandordirs; Name: "{%USERPROFILE}\.reelcut\updates"
+
 [Files]
 Source: "..\dist\{#AppName}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
