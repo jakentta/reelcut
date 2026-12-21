@@ -10,7 +10,7 @@ the AI model has been downloaded it works without the internet.
 
 ## Download
 
-Download **Reelcut-Setup-0.10.0.exe** (1.65 GB) from the
+Download **Reelcut-Setup-0.11.0.exe** (1.66 GB) from the
 [Releases page](https://github.com/jakentta/reelcut/releases/latest) and double-click it. It
 installs for your own Windows account; no administrator rights are needed. The first time Reelcut
 starts, it downloads the AI model (about 3 to 6 GB, once).
@@ -18,15 +18,16 @@ starts, it downloads the AI model (about 3 to 6 GB, once).
 Windows may say "Windows protected your PC", because the installer isn't signed with a paid
 certificate. Click **More info**, then **Run anyway**.
 
-From the version after 0.10, Reelcut updates itself: it looks for a new version on this page twice
+From version 0.11 on, Reelcut updates itself: it looks for a new version on this page twice
 a day, downloads it in the background, and installs it when you close Reelcut. Every update is
 signed, and Reelcut installs only one whose signature matches its own key. If a new version fails
 to start twice, the version before is put back. Untick "Update automatically" on the first page to
-update by hand instead. (Version 0.10 and earlier can't update themselves: install the next
-version from this page once.)
+update by hand instead. (Version 0.10 and earlier can't update themselves: install 0.11
+from this page once.)
 
-This is an early version (0.10). New in it: colour looks, and turning D-Log M clips into normal
-colour. Still to come: slow motion, and a cut list for Adobe Premiere Pro.
+This is an early version (0.11). New in it: automatic updates, slow motion and speeding up, the
+options on tabs, and fewer good moments left out as repeats. Still to come: a cut list for Adobe
+Premiere Pro.
 
 ## What it does
 
@@ -80,8 +81,7 @@ passes can play 2 or 3 times as fast instead, so they don't drag; that one is of
 it, and the note under it names the shots it would speed up. Either way a shot keeps its length
 in the video: it shows less of its clip, or more. You can set any shot's speed yourself, from a
 quarter speed to 4 times as fast. With cuts on the beat, a shot that a cut would trim a little
-plays up to 10 % faster instead, too little to notice, and keeps all of its moment. (New since
-version 0.10: not in the download yet.)
+plays up to 10 % faster instead, too little to notice, and keeps all of its moment.
 
 When every shot is HLG (HDR) footage, the video stays HDR: 10-bit H.265 in HLG, labelled so
 that YouTube recognises it as HDR. Otherwise everything is converted to normal colour, with the
