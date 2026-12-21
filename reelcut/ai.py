@@ -110,6 +110,17 @@ SAME_QUESTION = (
     "show the SAME subject: the same individual tree, building or town, possibly from a different height, "
     "angle or distance. Two different trees in similar fields are NOT the same. Answer in JSON."
 )
+# For footage not filmed from a drone (people, animals, action): a repeat is the same people doing
+# the same thing again, not the same place. Asked the drone question about 125 pairs of moments
+# filmed at a swimming pool, the AI found all 8 real repeats but called 26 other pairs "the same"
+# too, whatever the people did: it was the same pool. Of the versions tried, this one found 6 of
+# the 8 with one wrong "same".
+SAME_QUESTION_GROUND = (
+    "Two stills from videos. For each, say in a few words who is in it and what they are doing. Then say "
+    "whether both show the same person or people doing the same thing (the same activity, in the same spot), "
+    "even if seen from a different angle or distance, or a moment later. Other people, or the same people "
+    "doing something else, are NOT the same. Answer in JSON."
+)
 SAME_SCHEMA = {
     "type": "object",
     "properties": {"first": {"type": "string"}, "second": {"type": "string"}, "same": {"type": "boolean"}},
@@ -365,15 +376,17 @@ class Scorer:
         _save(self._cache_file(clip), cache)
         return v
 
-    def same_subject(self, a: Path, b: Path) -> bool:
-        """Do two stills show the same tree, building or place? Answers are cached."""
+    def same_subject(self, a: Path, b: Path, drone: bool = True) -> bool:
+        """Do two stills show the same tree, building or place (both from a drone), or the same
+        thing happening again (other footage)? Answers are cached."""
+        question = SAME_QUESTION if drone else SAME_QUESTION_GROUND
         base = paths.cache_dir()
         pair = "|".join(sorted(str(p.resolve().relative_to(base.resolve())) for p in (a, b)))
-        f = base / f"same-{hashlib.sha1((self.model + SAME_QUESTION).encode()).hexdigest()[:12]}.json"
+        f = base / f"same-{hashlib.sha1((self.model + question).encode()).hexdigest()[:12]}.json"
         cache = json.loads(f.read_text()) if f.exists() else {}
         if pair not in cache:
             self.server.start()
-            r = self.server.chat(self.model, [a.read_bytes(), b.read_bytes()], SAME_QUESTION,
+            r = self.server.chat(self.model, [a.read_bytes(), b.read_bytes()], question,
                                  schema=SAME_SCHEMA, system=None)
             try:
                 cache[pair] = bool(json.loads(r["message"]["content"]).get("same", False))

@@ -254,7 +254,7 @@ def _pick(a: Analysis, progress=None, check_cancel=lambda: None) -> None:
 
     def same(x, y):
         check_cancel()
-        return a.scorer.same_subject(x.best_still, y.best_still)
+        return a.scorer.same_subject(x.best_still, y.best_still, drone=x.clip.is_drone and y.clip.is_drone)
     picker.mark_repeats(a.moments, same=same,
                         progress=(lambda n, total: progress("repeats", n, total, None)) if progress else None)
     s = a.settings

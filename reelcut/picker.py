@@ -276,33 +276,33 @@ def mark_repeats(moments: list[Moment], same=None, progress=None) -> None:
 
     `same(a, b)` answers whether two moments show the same subject (the AI). Without it, only
     near-identical pictures count as the same.
+
+    A group of moments showing "the same thing" is one where every two of them were judged the
+    same, not a chain: the AI sometimes calls one picture the same as several unrelated ones, and
+    chaining through such a picture once made 15 of 22 moments, all filmed at one swimming pool,
+    "repeats" of a single shot.
     """
-    parent = list(range(len(moments)))
-
-    def root(i):
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
+    linked: set[tuple[int, int]] = set()
     pairs = candidate_pairs(moments)
     for n, (i, j, pic, words) in enumerate(pairs):
         if progress:
             progress(n, len(pairs))
         is_same = same(moments[i], moments[j]) if same else (pic >= 0.85 or (pic >= 0.7 and words >= 0.5))
         if is_same:
-            parent[root(i)] = root(j)
+            linked |= {(i, j), (j, i)}
             for a, b in ((i, j), (j, i)):
                 moments[a].similar.append((f"{moments[b].clip.path.stem} {moments[b].start:.0f}s",
                                            round(pic, 2), round(words, 2)))
-    kept: dict[int, list[Moment]] = {}
-    order = sorted(range(len(moments)), key=lambda i: -moments[i].score)
-    for i in order:
-        group = kept.setdefault(root(i), [])
-        if len(group) >= MAX_REPEATS:
-            moments[i].repeat_of = group[0]
+    groups: list[list[int]] = []
+    for i in sorted(range(len(moments)), key=lambda i: -moments[i].score):
+        # the best group this moment is the same as, all of it; or a group of its own
+        group = next((g for g in groups if all((i, k) in linked for k in g)), None)
+        if group is None:
+            groups.append([i])
+        elif len(group) >= MAX_REPEATS:
+            moments[i].repeat_of = moments[group[0]]
         else:
-            group.append(moments[i])
+            group.append(i)
 
 
 def fit_length(moments: list[Moment], target: float) -> list[Moment]:

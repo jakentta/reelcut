@@ -14,7 +14,8 @@ What "carried on" means:
     TURN degrees or tilted by TILT, or the drone flown MOVE metres on, for the view to be new. In
     the clip that started this, the skips were 5 s apart with the camera turned 4 degrees and the
     drone 15 m further on; the cuts that looked right had turned 76 degrees, or flown 360-420 m.
-  - Without such a record (other cameras), moments APART seconds apart count as different.
+  - Without such a record, moments APART seconds apart count as different. And with a camera that
+    isn't a drone, a new clip is a new shot: someone stopped filming and started again on purpose.
   - Moments more than FAR apart are never "carried on": if they show the same thing, that is a
     repeat, which the AI judges (picker.py).
 Clips filmed one after the other count too: a drone that stopped recording and started again a
@@ -67,7 +68,7 @@ class Views:
         pa = ca.pose(ta) if ca is not None else None
         pb = cb.pose(tb) if cb is not None else None
         if pa is None or pb is None:
-            return gap < APART
+            return gap < APART and (a is b or a.is_drone)
         turned = abs((pa[0] - pb[0] + 180) % 360 - 180)
         tilted = abs(pa[1] - pb[1])
         moved = EARTH * math.hypot(pb[2] - pa[2], (pb[3] - pa[3]) * math.cos((pa[2] + pb[2]) / 2))

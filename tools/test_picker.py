@@ -90,6 +90,41 @@ def test_is_drone():
     assert not fake_clip(10, "DJI_0001.MP4", "DJI OsmoAction2").is_drone
 
 
+
+def test_repeats_need_every_pair_to_agree():
+    """A picture the AI calls "the same" as unrelated ones doesn't chain them into one group: at the
+    pool, chaining through one such picture made 15 of 22 moments repeats of one shot."""
+    clip = fake_clip(60)
+    ms = [picker.Moment(clip, i * 5.0, i * 5.0 + 2, score, f"moment {i}", [], [], Path(f"{i}.jpg"), [])
+          for i, score in enumerate((9, 8, 7, 6, 5, 4))]
+    # 0, 1 and 2 show the same thing; 3 is "the same" as 0, 4 and 5, which have nothing in common
+    same = {(0, 1), (0, 2), (1, 2), (0, 3), (3, 4), (3, 5)}
+    real = picker.candidate_pairs
+    picker.candidate_pairs = lambda moments: [(i, j, 0.5, 0.0) for i in range(len(moments))
+                                              for j in range(i + 1, len(moments))]
+    try:
+        picker.mark_repeats(ms, same=lambda x, y: tuple(sorted((ms.index(x), ms.index(y)))) in same)
+    finally:
+        picker.candidate_pairs = real
+    out = [i for i, m in enumerate(ms) if m.repeat_of is not None]
+    assert out == [2] and ms[2].repeat_of is ms[0], out      # (as a chain: 2, 3, 4 and 5)
+
+
+def test_a_new_clip_is_a_new_shot_unless_from_a_drone():
+    """A drone that stops filming and starts again flies on the same way; someone with an action
+    camera who does that means to start a new shot."""
+    from dataclasses import replace
+    from datetime import timedelta
+    from reelcut import views
+    v = views.Views({})
+    for camera, name, carries_on in (("GoPro HERO11", "GX01165{}.MP4", False), ("DJI Mini4 Pro", "DJI_{}.MP4", True)):
+        a = fake_clip(20, name.format(4), camera)
+        b = replace(fake_clip(20, name.format(5), camera), recorded=a.recorded + timedelta(seconds=25))
+        assert v.same(a, 18.0, b, 5.0) == carries_on, camera       # 12 s apart, in two clips
+        assert v.same(a, 2.0, a, 14.0), camera                     # 12 s apart in one clip: carried on
+        assert v.same(a, 18.0, b, 2.0), camera                     # under 10 s apart: always
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for t in tests:
