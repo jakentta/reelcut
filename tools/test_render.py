@@ -80,6 +80,17 @@ def test_colour_size_and_frame_rate():
     assert render._frame_rate(shots, render.RenderOptions()) == Fraction(60000, 1001)
 
 
+def test_never_more_than_60_frames_a_second():
+    fast, normal = clip("fast.MP4", fps=120000 / 1001), clip("normal.MP4", fps=30000 / 1001)
+    rate = lambda *shots: render._frame_rate(list(shots), render.RenderOptions())
+    assert rate(render.Shot(fast, 0, 9)) == Fraction(60000, 1001)       # every second frame
+    assert rate(render.Shot(clip("pal.MP4", fps=100.0), 0, 9)) == 50    # not 60: that would be uneven
+    assert rate(render.Shot(clip("240.MP4", fps=240.0), 0, 9)) == 60
+    assert rate(render.Shot(normal, 0, 9)) == Fraction(30000, 1001)     # slower ones as they are
+    # 60 and 120 fps shots want the same video, so together they outweigh the 30 fps one.
+    assert rate(render.Shot(fast, 0, 4), render.Shot(clip(), 0, 4), render.Shot(normal, 0, 6)) == Fraction(60000, 1001)
+
+
 def test_music_is_cut_and_faded():
     shots = [render.Shot(clip(), 0, 10), render.Shot(clip(), 20, 30)]
     cmd, length = render.build_command(shots, Path("out.mp4"), render.RenderOptions(music=Path("song.mp3")))

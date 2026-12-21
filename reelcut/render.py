@@ -36,6 +36,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 from fractions import Fraction
+from math import ceil
 from pathlib import Path
 
 import numpy as np
@@ -74,7 +75,7 @@ class Shot:
 class RenderOptions:
     width: int = 3840
     height: int = 2160
-    fps: Fraction | None = None      # None = the frame rate most of the shots have
+    fps: Fraction | None = None      # None = the frame rate most of the shots have, 60 at most
     transition: float = 1.0          # dissolve length in seconds; 0 = hard cuts (when joins is None)
     joins: list[Join] | None = None  # how each shot is joined to the next; None = all like `transition`
     fade_in: float = 1.0
@@ -119,13 +120,22 @@ def output_path(folder: Path, name: str = "Reelcut") -> Path:
     return p
 
 
+TOP_RATE = 60         # frames a second: more than this YouTube and most screens don't show
+
+
+def _video_rate(fps: float) -> Fraction:
+    """The rate a clip asks of the video: its own, or for a faster one an even part of it (120 -> 60)."""
+    rate = Fraction(fps).limit_denominator(1001)
+    return rate / max(1, ceil(rate / TOP_RATE))
+
+
 def _frame_rate(shots: list[Shot], opts: RenderOptions) -> Fraction:
     if opts.fps:
         return opts.fps
     # The frame rate covering most of the video's time; ties go to the higher one.
     weight = Counter()
     for s in shots:
-        weight[Fraction(s.clip.fps).limit_denominator(1001)] += s.length
+        weight[_video_rate(s.clip.fps)] += s.length
     return max(weight, key=lambda f: (weight[f], f))
 
 
