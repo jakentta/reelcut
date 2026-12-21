@@ -22,8 +22,10 @@ From version 0.11 on, Reelcut updates itself: it looks for a new version on this
 a day, downloads it in the background, and installs it when you close Reelcut. Every update is
 signed, and Reelcut installs only one whose signature matches its own key. If a new version fails
 to start twice, the version before is put back. Untick "Update automatically" on the first page to
-update by hand instead. (Version 0.10 and earlier can't update themselves: install 0.11
-from this page once.)
+update by hand instead. **Check for updates**, next to it, looks for a new version straight away
+and downloads it; **Update now** at the bottom of the window then closes Reelcut, installs it and
+opens Reelcut again. (Version 0.10 and earlier can't update themselves: install 0.11 from this
+page once.)
 
 This is an early version (0.11.1). New in it: over 1,100 songs that need no credit, which start
 playing within a few seconds; a shot you point at plays once instead of over and over; and typing a
@@ -119,7 +121,7 @@ Coming next: saving a cut list that Adobe Premiere Pro opens as a ready-made tim
   you listen to or choose (from incompetech.com, or the no-credit music from huggingface.co or
   archive.org), and, unless you
   untick "Update automatically", to look for a new version of Reelcut on its GitHub page twice a
-  day. Nothing about your clips is sent anywhere.
+  day (and when you click "Check for updates"). Nothing about your clips is sent anywhere.
 - The AI model, the stills, the AI's answers and the small preview copies are kept in a
   `.reelcut` folder in your user folder (`%USERPROFILE%\.reelcut`).
 - From DJI clips Reelcut also reads where the drone was while filming (to tell when two moments
@@ -499,7 +501,8 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_hold.py`, `tools\test_shape.py`, `tools\test_colour.py`, `tools\test_looks.py`,
 `tools\test_speed.py`, `tools\test_player.py` (the player and the length box, in a window nobody sees),
 `tools\test_update.py` (automatic updates, against a web server on this PC
-with a throw-away key, including the hidden install and roll-back scripts).
+with a throw-away key, including the hidden install and roll-back scripts),
+`tools\test_update_button.py` (the window's "Check for updates" and "Update now", the same way).
 The window test drives the window unseen on a real folder and saves pictures of it:
 
 ```powershell

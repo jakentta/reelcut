@@ -98,11 +98,26 @@ clear()
 case("a signed newer version is downloaded and checked", NEWER, update.check_and_download)
 case("...and waits to be installed", NEWER, lambda: (update.pending() or {}).get("version"))
 case("...and isn't downloaded again", NEWER, update.check_and_download)
+case("...and the Check for updates button hears so", (NEWER, f"Reelcut {NEWER} is downloaded."), update.check)
+
+# 1b. the twice-a-day check and the button at the same moment: one download, both get the version
+clear()
+both = []
+pair = [threading.Thread(target=lambda: both.append(update.check()[0])) for _ in range(2)]
+for t in pair:
+    t.start()
+for t in pair:
+    t.join()
+case("two checks at once download it once, and both get it", True,
+     lambda: both == [NEWER, NEWER] and (update.pending() or {}).get("version") == NEWER
+     and not list(update.updates_dir().glob("*.part")))
 
 # 2. the same version as this one: nothing to do
 publish(version.VERSION)
 clear()
 case("the same version as this one is left alone", None, update.check_and_download)
+case("...and the button hears it is the newest", (None, f"Reelcut {version.VERSION} is the newest version."),
+     update.check)
 
 # 3. a release from before automatic updates (no manifest): nothing, and no error
 for f in FEED.iterdir():
@@ -114,6 +129,7 @@ publish()
 (FEED / "manifest.json.sig").write_bytes(Ed25519PrivateKey.generate().sign((FEED / "manifest.json").read_bytes()))
 clear()
 case("a manifest signed with another key is refused", None, update.check_and_download)
+case("...and the button hears why", lambda r: r[0] is None and "not signed" in r[1], update.check)
 
 # 5. the manifest changed after signing: refused
 publish()

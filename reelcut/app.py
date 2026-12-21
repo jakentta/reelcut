@@ -93,6 +93,8 @@ def heading(text: str) -> QLabel:
 
 class MainWindow(QMainWindow):
     update_news = Signal(str)       # from the update check, which runs away from the window
+    update_ready = Signal(str)      # (the version) a new version is downloaded and checked
+    update_checked = Signal(object, str)   # (new version or None, what to say): the button's check ended
 
     def __init__(self):
         super().__init__()
@@ -152,16 +154,22 @@ class MainWindow(QMainWindow):
         self.update_label.setStyleSheet(f"color:{ACCENT.name()};")
         self.update_label.hide()
         self.statusBar().addWidget(self.update_label)
+        self.update_now_btn = QPushButton("Update now")
+        self.update_now_btn.setToolTip("Closes Reelcut, installs the new version (it takes a minute or two) and "
+                                       "opens Reelcut again.")
+        self.update_now_btn.clicked.connect(self._update_now)
+        self.update_now_btn.hide()
+        self.statusBar().addWidget(self.update_now_btn)
         self.update_news.connect(self._update_news)
+        self.update_ready.connect(self._show_ready)
+        self.update_checked.connect(self._update_checked)
         self._update_stop: threading.Event | None = None
+        self._closing = threading.Event()      # stops the button's download when Reelcut closes
+        self._checking = False                 # the button's check is running
+        self._update_asked = False             # the user checked or pressed "Update now": install even if not automatic
+        self._reopen = False                   # open Reelcut again once the update is in
         if update.wanted():
-            try:
-                ready = update.pending()
-            except Exception:
-                log.exception("could not look for a downloaded update")
-                ready = None
-            if ready:
-                self._update_news(self._ready_text(ready["version"]))
+            self._show_pending()
             if self.auto_update_box.isChecked():
                 self._start_updates()
 
@@ -277,6 +285,13 @@ class MainWindow(QMainWindow):
         self.auto_update_box.toggled.connect(self._auto_update_changed)
         self.auto_update_box.setVisible(update.wanted())
         row.addWidget(self.auto_update_box)
+        self.check_btn = QPushButton("Check for updates")
+        self.check_btn.setObjectName("link")
+        self.check_btn.setToolTip("Looks on Reelcut's GitHub page for a new version now, and downloads it if there "
+                                  "is one.\nIt is installed when you close Reelcut, or straight away with “Update now”.")
+        self.check_btn.clicked.connect(self._check_updates)
+        self.check_btn.setVisible(update.wanted())
+        row.addWidget(self.check_btn)
         row.addSpacing(12)
         self.space_btn = QPushButton("Free up space…")
         self.space_btn.setObjectName("link")
@@ -3105,10 +3120,12 @@ class MainWindow(QMainWindow):
         if self.is_busy("render"):
             r = QMessageBox.question(self, "Reelcut", "The video is still being made. Stop and close?")
             if r != QMessageBox.StandardButton.Yes:
+                self._reopen = False
                 ev.ignore()
                 return
         for j in list(self._running):
             j.cancel()
+        self._closing.set()
         if self._update_stop is not None:
             self._update_stop.set()            # a download carries on next time from where it was
         for j in list(self._running):
@@ -3119,20 +3136,37 @@ class MainWindow(QMainWindow):
             try:
                 update.note_ok()               # (this version started and closed properly)
                 ready = update.pending()
-                if ready and self.auto_update_box.isChecked():
-                    update.apply(ready)        # installs once Reelcut has closed
+                if ready and (self.auto_update_box.isChecked() or self._update_asked):
+                    if update.apply(ready) and self._reopen:   # installs once Reelcut has closed
+                        update.open_afterwards()               # ...and then opens it again
             except Exception:
                 log.exception("could not start installing the update")
         super().closeEvent(ev)
 
     # ------------------------------------------------------------------ updates
-    @staticmethod
-    def _ready_text(ver: str) -> str:
-        return f"Reelcut {ver} is ready: it installs when you close Reelcut"
-
     def _update_news(self, text: str):
         self.update_label.setText(text)
         self.update_label.setVisible(bool(text))
+        self.update_now_btn.hide()
+
+    def _show_ready(self, ver: str):
+        """A new version is downloaded and checked: says so, with "Update now"."""
+        if self.auto_update_box.isChecked() or self._update_asked:
+            self._update_news(f"Reelcut {ver} is ready: it installs when you close Reelcut")
+        else:
+            self._update_news(f"Reelcut {ver} is downloaded")
+        self.update_now_btn.show()
+
+    def _show_pending(self):
+        try:
+            ready = update.pending()
+        except Exception:
+            log.exception("could not look for a downloaded update")
+            ready = None
+        if ready:
+            self._show_ready(ready["version"])
+        else:
+            self._update_news("")
 
     def _auto_update_changed(self, on: bool):
         self.settings.setValue("auto_update", on)
@@ -3141,14 +3175,63 @@ class MainWindow(QMainWindow):
         elif self._update_stop is not None:
             self._update_stop.set()
             self._update_stop = None
-            self._update_news("")
+        if not self._checking:
+            self._show_pending()
+
+    def _check_updates(self):
+        """The "Check for updates" button: looks for a new version now and downloads it, whether or not
+        Reelcut updates automatically."""
+        if self._checking:
+            return
+        self._checking = True
+        self.check_btn.setEnabled(False)
+        self._update_news("Looking for a new version of Reelcut…")
+        news, checked, closing = self.update_news, self.update_checked, self._closing
+        shown = [-1]
+
+        def progress(ver, got, size):
+            pc = int(got * 100 / size)
+            if pc != shown[0]:
+                shown[0] = pc
+                news.emit(f"Downloading Reelcut {ver}: {pc} %")
+
+        def work():
+            try:
+                ver, note = update.check(progress, closing.is_set)
+            except update.Cancelled:
+                return
+            except Exception as ex:
+                log.info("update check failed: %s", ex)
+                ver, note = None, ("Could not reach GitHub to look for a new version. Check the internet "
+                                   "connection and try again.")
+            checked.emit(ver, note)
+
+        threading.Thread(target=work, name="update check", daemon=True).start()
+
+    def _update_checked(self, ver, note: str):
+        self._checking = False
+        self.check_btn.setEnabled(True)
+        if ver:
+            self._update_asked = True          # asked for, so it is installed even if not updating automatically
+            self._show_ready(ver)
+            return
+        self._update_news(note)
+        # The answer stays a while; then back to what was there (an update downloaded earlier, or nothing).
+        QTimer.singleShot(15000, lambda: self._show_pending()
+                          if not self._checking and self.update_label.text() == note else None)
+
+    def _update_now(self):
+        """Closes Reelcut; the update is installed and Reelcut opens again (closeEvent, update.apply)."""
+        self._update_asked = True
+        self._reopen = True
+        self.close()
 
     def _start_updates(self):
         """Looks for a new version a minute after starting, then twice a day, away from the window."""
         if self._update_stop is not None:
             return
         stop = self._update_stop = threading.Event()
-        news, ready_text = self.update_news, self._ready_text
+        news, ready_news = self.update_news, self.update_ready
         shown = [-1]
 
         def progress(ver, got, size):
@@ -3169,8 +3252,12 @@ class MainWindow(QMainWindow):
                     log.info("update check failed: %s", ex)
                     ready = update.pending()
                     ver = ready and ready["version"]
-                if not stop.is_set():
-                    news.emit(ready_text(ver) if ver else "")
+                if stop.is_set():
+                    pass
+                elif ver:
+                    ready_news.emit(ver)
+                else:
+                    news.emit("")
 
         threading.Thread(target=loop, name="updates", daemon=True).start()
 

@@ -13,6 +13,9 @@
   4. If the new version then fails to start twice in a row, the backup is put back and that
      version is skipped. Once the new version has started properly, the backup (about 3 GB) goes.
 
+The "Check for updates" button does steps 1 and 2 at once, and its "Update now" closes Reelcut, installs
+the update and opens Reelcut again.
+
 Only a copy installed by the setup program updates itself; one run from its source folder never
 does. Nothing about the user, their clips or their videos is sent: just ordinary requests for the
 files. Files live in %USERPROFILE%\\.reelcut\\updates (the uninstaller removes that folder).
@@ -26,6 +29,7 @@ import os
 import shutil
 import subprocess
 import sys
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -40,6 +44,7 @@ MAX_SETUP_BYTES = 2_500_000_000          # (GitHub takes files up to 2 GB)
 HIDDEN_CONSOLE = 0x08000000 | 0x00000200  # CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP: PowerShell needs a console
 FIRST_CHECK = 60.0                        # seconds after starting
 EVERY = 12 * 3600.0                       # then this often
+_one_at_a_time = threading.Lock()         # the twice-a-day check and the button never download at once
 
 
 class Cancelled(Exception):
@@ -129,36 +134,47 @@ def check_and_download(progress=None, cancel=None) -> str | None:
     """Looks for a newer version and downloads it. Returns the new version once it is ready, or None.
     progress(version, bytes so far, bytes in all) is called as it downloads; cancel() stops it
     (what was downloaded is kept, and the next try carries on from there)."""
+    return check(progress, cancel)[0]
+
+
+def check(progress=None, cancel=None) -> tuple[str | None, str]:
+    """check_and_download(), also saying in plain words how it went (for the "Check for updates" button).
+    Raises an error when GitHub can't be reached."""
+    with _one_at_a_time:
+        return _check(progress, cancel)
+
+
+def _check(progress, cancel) -> tuple[str | None, str]:
     base = base_url()
     try:
         data = _fetch(base + MANIFEST, 64 * 1024)
     except urllib.error.HTTPError as ex:
         if ex.code == 404:              # a release from before automatic updates
             log.info("update check: the newest release has no manifest")
-            return None
+            return None, f"Reelcut {version.VERSION} is the newest version."
         raise
     sig = _fetch(base + MANIFEST + ".sig", 1024)
     if not verify(data, sig):
         log.warning("update check: the signature does NOT match, so this update is ignored")
-        return None
+        return None, "A new version was found, but it is not signed by Reelcut's maker, so it was left alone."
     m = json.loads(data.decode("utf-8"))
     new = str(m.get("version", ""))
     if m.get("app") != version.APP_NAME or version.parse(new) <= version.parse(version.VERSION):
         log.info("update check: up to date (%s, newest %s)", version.VERSION, new or "?")
-        return None
+        return None, f"Reelcut {version.VERSION} is the newest version."
     s = load_state()
     if new in s.get("bad", []):
         log.info("update check: %s is marked as not working, so it is skipped", new)
-        return None
+        return None, f"Reelcut {new} did not start properly on this PC before, so it is skipped."
     setup = os.path.basename(str(m["setup"]))
     size, sha = int(m["size"]), str(m["sha256"]).lower()
     if not setup.lower().endswith(".exe") or not 0 < size < MAX_SETUP_BYTES or len(sha) != 64:
         log.warning("update check: the manifest looks wrong, so it is ignored")
-        return None
+        return None, "A new version was found, but its details look wrong, so it was left alone."
     path = updates_dir() / setup
     ready = s.get("ready") or {}
     if ready.get("version") == new and ready.get("sha256") == sha and _unchanged(ready, path):
-        return new
+        return new, f"Reelcut {new} is downloaded."
 
     # Carry on with a download that was cut off, if it is of the same file.
     part = path.with_name(path.name + ".part")
@@ -202,7 +218,7 @@ def check_and_download(progress=None, cancel=None) -> str | None:
         s.pop("downloading", None)
         save_state(s)
         log.warning("update: the download did not match its fingerprint, so it was thrown away")
-        return None
+        return None, "The download did not match its fingerprint, so it was thrown away. Try again later."
     os.replace(part, path)
     s = load_state()
     s.pop("downloading", None)
@@ -214,7 +230,7 @@ def check_and_download(progress=None, cancel=None) -> str | None:
                   "notes": str(m.get("notes", ""))[:2000]}
     save_state(s)
     log.info("update %s downloaded and checked; it installs when Reelcut is closed", new)
-    return new
+    return new, f"Reelcut {new} is downloaded."
 
 
 # ------------------------------------------------------------------ install side
