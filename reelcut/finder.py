@@ -1,20 +1,19 @@
 """The window for finding free music: songs (library.py) that suit the video, best first, to listen
-to and choose from: music that needs no credit, or a bigger choice that needs a credit."""
+to and choose from: music that needs no credit, or Kevin MacLeod's, which needs one."""
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtWidgets import (QAbstractItemView, QButtonGroup, QDialog, QGridLayout, QHBoxLayout, QHeaderView,
                                QLabel, QPushButton, QRadioButton, QTreeWidget, QTreeWidgetItem, QVBoxLayout)
 
 from . import library
 
-SHOWN = 12
+SHOWN = 18
 ABOUT = {
     library.FREE: ("Public domain (CC0): free for any use with no credit needed, YouTube videos that earn "
-                   "money included. From FreePD.com, and from Komiku and Loyalty Freak Music, who give their "
-                   "music away on the Free Music Archive. The songs come from the Internet Archive, checked to "
-                   "be the very files they published."),
+                   "money included. From artists who give their music away on the Free Music Archive, and from "
+                   "FreePD.com. Each download is checked to be the very file that was published."),
     library.CREDITED: ("From Kevin MacLeod's free library (incompetech.com). Free to use, also on YouTube "
                        "videos that earn money, as long as the video's description gives the credit: "
                        "Reelcut saves it next to the video for you."),
@@ -71,9 +70,9 @@ class MusicFinder(QDialog):
         row = QHBoxLayout()
         self.sources = QButtonGroup(self)
         self.source_buttons: dict[str, QRadioButton] = {}
-        for key, text in ((library.FREE, f"Needs no credit ({count[library.FREE]} songs)"),
-                          (library.CREDITED, f"Bigger choice, needs a credit in the description "
-                                             f"({count[library.CREDITED]} songs)")):
+        for key, text in ((library.FREE, f"Needs no credit ({count[library.FREE]:,} songs)"),
+                          (library.CREDITED, f"By Kevin MacLeod, needs a credit in the description "
+                                             f"({count[library.CREDITED]:,} songs)")):
             b = QRadioButton(text)
             b.setEnabled(count[key] > 0)
             if not count[key] and missing:
@@ -143,9 +142,10 @@ class MusicFinder(QDialog):
         self.audio.setVolume(0.8)
         self.player.setAudioOutput(self.audio)
         self.player.playbackStateChanged.connect(lambda *_: self._listen_state())
-        self.player.errorOccurred.connect(lambda *_: self.about.setText(
-            f"Couldn't play it: {self.player.errorString() or 'the library could not be reached'}"))
+        self.player.errorOccurred.connect(lambda *_: self._listen_failed())
         self.playing: library.Track | None = None
+        self.elsewhere: list[str] = []      # more places that have the song being played
+        self.starting = False               # it was asked for, but is not heard yet
         self._fill()
 
     # --- the list -----------------------------------------------------------------------
@@ -168,13 +168,14 @@ class MusicFinder(QDialog):
 
     def _fill(self, keep=False):
         current = self._track()
-        ranked = library.rank([t for t in self.tracks if t.source == self.source], self.wanted)
+        ranked = library.mixed(library.rank([t for t in self.tracks if t.source == self.source], self.wanted), SHOWN)
         self.licence.setText(ABOUT[self.source])
         self.shown = ranked[:SHOWN + self.extra]
         self.list.setColumnHidden(2, not any(t.bpm for t in self.shown))     # (FreePD gives no tempo)
         self.list.clear()
         for t in self.shown:
-            it = QTreeWidgetItem([t.title, ", ".join(t.feels), f"{t.bpm} bpm" if t.bpm else "",
+            by = f"   ({t.composer})" if t.composer and t.source == library.FREE else ""
+            it = QTreeWidgetItem([t.title + by, ", ".join(t.feels), f"{t.bpm} bpm" if t.bpm else "",
                                   _mmss(t.length)])
             if self.wanted.length and t.length < self.wanted.length - 1:
                 it.setToolTip(3, "Shorter than the video: it would start again from the beginning")
@@ -212,20 +213,40 @@ class MusicFinder(QDialog):
         t = self._track()
         if t is None:
             return
-        if self.playing is t and self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
-            self.player.stop()
-            return
+        again = self.playing is t and (self.starting
+                                       or self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState)
+        self.starting = False
         self.player.stop()
+        if again:
+            self.playing = None
+            self._listen_state()
+            return
         self.playing = t
         local = library.local_path(t)
-        self.player.setSource(QUrl.fromLocalFile(str(local)) if local.exists() else QUrl(t.url))
+        places = [str(local)] if local.exists() else t.places
+        self.elsewhere = [] if local.exists() else places[1:]
+        self.player.setSource(QUrl.fromLocalFile(places[0]) if local.exists() else QUrl(places[0]))
+        self.starting = True
         self.player.play()
         self._listen_state()
 
+    def _listen_failed(self):
+        if self.elsewhere:                       # (not from inside Qt's own signal)
+            url = self.elsewhere.pop(0)
+            t = self.playing
+            QTimer.singleShot(0, lambda: self.playing is t and (self.player.setSource(QUrl(url)), self.player.play()))
+            return
+        self.starting = False
+        self._listen_state()
+        self.about.setText(f"Couldn't play it: {self.player.errorString() or 'the library could not be reached'}")
+
     def _listen_state(self):
-        on = (self.playing is not None and self.playing is self._track()
-              and self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState)
-        self.listen_btn.setText("■  Stop" if on else "▶  Listen")
+        on = self.player.playbackState() == QMediaPlayer.PlaybackState.PlayingState
+        if on:
+            self.starting = False
+        mine = self.playing is not None and self.playing is self._track()
+        self.listen_btn.setText("▶  Listen" if not mine else "Starting…" if self.starting
+                                else "■  Stop" if on else "▶  Listen")
 
     def _use(self):
         self.chosen = self._track()

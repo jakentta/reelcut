@@ -1,6 +1,7 @@
 """Finding video clips in a folder and reading their details with ffprobe."""
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import re
@@ -92,8 +93,15 @@ class Clip:
 def cache_key(path: Path, size: int, mtime_ns: int) -> str:
     """The name of a clip's folder in Reelcut's cache: its name and a code from its place, size
     and date, so a clip that is moved or changed counts as new."""
-    raw = f"{str(path.resolve()).lower()}|{size}|{mtime_ns}"
-    return f"{path.stem}-{hashlib.sha1(raw.encode()).hexdigest()[:12]}"
+    return _cache_key(str(path), size, mtime_ns)
+
+
+@functools.lru_cache(maxsize=10000)
+def _cache_key(path: str, size: int, mtime_ns: int) -> str:
+    """Remembered: choosing the shots asks for it thousands of times, and asking Windows each time for
+    the full name of the file took most of the time a new cut took."""
+    raw = f"{str(Path(path).resolve()).lower()}|{size}|{mtime_ns}"
+    return f"{Path(path).stem}-{hashlib.sha1(raw.encode()).hexdigest()[:12]}"
 
 
 def _bit_depth(pix_fmt: str, bits_raw: str | None) -> int:

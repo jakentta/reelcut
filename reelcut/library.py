@@ -2,18 +2,20 @@
 
 1. Music that needs no credit at all (public domain, CC0), from two lists that come with Reelcut:
    - FreePD.com (2008-2025), which released its music as "Free for Commercial Use, Free Of
-     Royalties, Free Of Attribution, Creative Commons 0". The site has closed; its files are kept by
-     the Internet Archive. The list (freepd.json, beside this file) was made by
+     Royalties, Free Of Attribution, Creative Commons 0". The site has closed; its files are kept at
+     Hugging Face and by the Internet Archive. The list (freepd.json, beside this file) was made by
      tools/build_freepd_index.py from FreePD's own archived pages. Each piece has a feel taken from
      FreePD's category and the mood pictures FreePD gave it.
-   - Artists who give their music away as CC0 (Komiku, Loyalty Freak Music): the list (cc0.json)
-     was made by tools/build_cc0_index.py, taking only songs whose own page at the Free Music
-     Archive, where the artists publish, says CC0, and whose file at the Internet Archive is the
-     same as the artist's. Feels from the artist's own words for the song (title, album, genres)
-     and how lively it sounds; tempo from Reelcut's beat finder.
-   Each download is checked against the file's known MD5.
+   - Artists who give their music away as CC0 on the Free Music Archive: the list (cc0.json) was
+     made by tools/build_cc0_index.py, taking only songs whose own page there says CC0, whose copy
+     at Hugging Face has the very size of the artist's file, and that have no singing. Feels from the
+     artist's own words for the song (title, album, genres) and how lively it sounds; tempo from
+     Reelcut's beat finder.
+   Songs come from Hugging Face, where they start within a few seconds, and from the Internet Archive
+   (often 10 seconds or more) when that fails. Each download is checked against the file's known
+   SHA-256 or MD5.
 
-2. A bigger choice that needs a credit in the video's description: Kevin MacLeod's library at
+2. Music that needs a credit in the video's description: Kevin MacLeod's library at
 incompetech.com. About 1,400 pieces, all free to use in any video under the Creative Commons Attribution 4.0
 licence. The library's own answers (incompetech.com/music/royalty-free/faq.html and youtubeFAQ.html,
 read 2026-12-10) about YouTube videos: "Yes, AND you can monetize the videos. Be sure to credit me",
@@ -30,13 +32,16 @@ What suits the video is decided from:
 """
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import math
+import re
 import time
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
+from http.client import HTTPException
 from pathlib import Path
 
 from . import paths
@@ -101,10 +106,18 @@ class Track:
     origin: str = ""              # music that needs no credit: where it was published (FreePD.com, ...)
     licence_page: str = ""        # ... the page that gives it away
     licence_words: str = ""       # ... and the words it uses
+    sha256: str = ""              # ... the file's known SHA-256, where that is what is known
+    backup_url: str = ""          # ... a second place that has the same file
+    liked: float = 0.5            # ... how often it is downloaded there, against the others (0..1)
 
     @property
     def url(self) -> str:
         return self.files_url + urllib.parse.quote(self.filename)
+
+    @property
+    def places(self) -> list[str]:
+        """Where the song can be had, the quickest first."""
+        return [self.url] + ([self.backup_url] if self.backup_url else [])
 
     @property
     def needs_credit(self) -> bool:
@@ -224,22 +237,27 @@ def free_catalogue() -> list[Track]:
     except (OSError, ValueError):
         data = {}
     files, page = str(data.get("files") or ""), str(data.get("licence_source") or "")
+    fast = str(data.get("fast_files") or "")
     for p in data.get("pieces", []):
         try:
             composer = str(p.get("composer") or "").strip()
             category = str(p.get("category") or "").capitalize()
             about = (f"By {composer}. " if composer else "") + f"From FreePD's {category} music."
-            out.append(Track(title=str(p["title"]), filename=str(p["file"]), length=float(p["length"]),
+            quick = str(p.get("fast") or "") if fast else ""
+            out.append(Track(title=str(p["title"]), filename=quick or str(p["file"]), length=float(p["length"]),
                              bpm=_bpm(p.get("bpm")), feels=[f for f in p.get("feels", []) if f in FEELS], genre="",
                              instruments="", description=about, source=FREE, composer=composer, md5=str(p["md5"]),
-                             files_url=files, origin=FREEPD_NAME, licence_page=page, licence_words=FREEPD_WORDS))
+                             files_url=fast if quick else files, origin=FREEPD_NAME, licence_page=page,
+                             licence_words=FREEPD_WORDS,
+                             backup_url=files + urllib.parse.quote(str(p["file"])) if quick else ""))
         except (KeyError, TypeError, ValueError):
             continue
     try:
         data = json.loads(CC0_LIST.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         data = {}
-    files = str(data.get("files") or "")
+    files, backups = str(data.get("files") or ""), str(data.get("backup_files") or "")
+    counts = sorted(int(p.get("downloads") or 0) for p in data.get("pieces", []))
     for p in data.get("pieces", []):
         try:
             artist, album = str(p["artist"]), str(p.get("album") or "")
@@ -249,10 +267,13 @@ def free_catalogue() -> list[Track]:
                 about += f" {', '.join(genres)}."
             out.append(Track(title=str(p["title"]), filename=str(p["file"]), length=float(p["length"]),
                              bpm=_bpm(p.get("bpm")), feels=[f for f in p.get("feels", []) if f in FEELS],
-                             genre=", ".join(genres), instruments="", description=about, source=FREE,
-                             composer=artist, md5=str(p["md5"]), files_url=files,
+                             genre="", instruments="", description=about, source=FREE, composer=artist,
+                             md5=str(p.get("md5") or ""), sha256=str(p.get("sha256") or ""),
+                             files_url=str(p.get("files") or files),
+                             backup_url=backups + urllib.parse.quote(str(p["backup"])) if p.get("backup") else "",
                              origin=f"{artist} (Free Music Archive)", licence_page=str(p["licence_page"]),
-                             licence_words=CC0_WORDS))
+                             licence_words=CC0_WORDS,
+                             liked=bisect.bisect_left(counts, int(p.get("downloads") or 0)) / len(counts)))
         except (KeyError, TypeError, ValueError):
             continue
     return out
@@ -312,10 +333,33 @@ def rank(tracks: list[Track], w: Wanted) -> list[Track]:
             # The video will follow the song: about as long as all the good moments suits best.
             r = t.length / max(w.usual, 30)
             s += 0.6 if 0.6 <= r <= 1.5 else -0.3 * abs(math.log(max(r, 1e-3)))
+        if t.source == FREE:
+            s += 0.3 * t.liked        # of songs that suit equally well, the ones people choose
         t.score = s + _tie(t.title)
         t.why = why
         out.append(t)
     out.sort(key=lambda t: -t.score)
+    return out
+
+
+def mixed(ranked: list[Track], page: int = 12, each: int = 3) -> list[Track]:
+    """The same songs in nearly the same order, with at most `each` by one artist among every `page`:
+    a few artists have given away hundreds of songs, and would fill the list by themselves."""
+    out: list[Track] = []
+    left = list(ranked)
+    while left:
+        count: dict[str, int] = {}
+        now, later = [], []
+        for t in left:
+            if len(now) < page and (not t.composer or t.source != FREE or count.get(t.composer, 0) < each):
+                count[t.composer] = count.get(t.composer, 0) + 1
+                now.append(t)
+            else:
+                later.append(t)
+        if len(now) < page:                       # only a few artists left: as they come
+            return out + now + later
+        out += now
+        left = later
     return out
 
 
@@ -380,58 +424,72 @@ def style_feels(style: str) -> list[str]:
 
 
 # --- getting a song -----------------------------------------------------------------------
+def _file_name(text: str, longest: int = 100) -> str:
+    """A name Windows accepts: artists use quotes, question marks and slashes in theirs."""
+    return re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", text).strip(" .")[:longest].strip(" .") or "_"
+
+
 def local_path(t: Track) -> Path:
     if t.source == FREE:          # (their own folders: some titles are also in the other library)
         folder = "FreePD" if t.origin in ("", FREEPD_NAME) else t.composer
-        return music_dir() / folder / Path(t.filename).name
+        name = re.sub(r"(\.mp3)+$", "", t.filename.rsplit("/", 1)[-1], flags=re.I)
+        return music_dir() / _file_name(folder, 60) / (_file_name(name) + ".mp3")
     return music_dir() / t.filename
 
 
-def _md5(p: Path) -> str:
-    h = hashlib.md5()
-    with open(p, "rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
+def _is_the_file(t: Track, p: Path) -> bool:
+    """True when the download is the very file that was published (as far as Reelcut knows it)."""
+    known = {kind: v.lower() for kind, v in (("sha256", t.sha256), ("md5", t.md5)) if v}
+    data = p.read_bytes()                         # (a song is a few MB)
+    return not known or any(hashlib.new(kind, data).hexdigest() == v for kind, v in known.items())
 
 
 def download(t: Track, progress=None, cancel=None) -> Path:
     """Downloads the song once (a few MB) into Reelcut's music folder, with a note of its credit
-    beside it, and returns where it is."""
+    beside it, and returns where it is. If the first place doesn't answer, or has another file by
+    now, the second one is asked."""
     p = local_path(t)
     if p.exists() and p.stat().st_size > 0:
         _write_note(t, p)
         return p
     p.parent.mkdir(parents=True, exist_ok=True)
     part = p.with_suffix(p.suffix + ".part")
-    try:
-        req = urllib.request.Request(t.url, headers={"User-Agent": USER_AGENT})
-        with urllib.request.urlopen(req, timeout=60) as r, open(part, "wb") as f:
-            total = int(r.headers.get("Content-Length") or 0)
-            done = 0
-            while True:
-                if cancel and cancel():
-                    raise Cancelled
-                chunk = r.read(1 << 16)
-                if not chunk:
-                    break
-                f.write(chunk)
-                done += len(chunk)
-                if progress and total:
-                    progress(done / total)
-    except Cancelled:
+    problem = ""
+    for url in t.places:
+        try:
+            _download_to(part, url, 20 if len(t.places) > 1 else 60, progress, cancel)
+        except Cancelled:
+            part.unlink(missing_ok=True)
+            raise
+        except (OSError, HTTPException) as e:
+            part.unlink(missing_ok=True)
+            problem = problem or f"Could not download {t.title}: {e}"
+            continue
+        if _is_the_file(t, part):
+            part.replace(p)
+            _write_note(t, p)
+            return p
         part.unlink(missing_ok=True)
-        raise
-    except OSError as e:
-        part.unlink(missing_ok=True)
-        raise LibraryError(f"Could not download {t.title}: {e}") from e
-    if t.md5 and _md5(part) != t.md5.lower():
-        part.unlink(missing_ok=True)
-        raise LibraryError(f"The download of {t.title} was not the file {t.origin or FREEPD_NAME} published, so it was "
-                           "not used. Try again later, or choose another song.")
-    part.replace(p)
-    _write_note(t, p)
-    return p
+        problem = (f"The download of {t.title} was not the file {t.origin or FREEPD_NAME} published, so it was "
+                   "not used. Try again later, or choose another song.")
+    raise LibraryError(problem)
+
+
+def _download_to(part: Path, url: str, timeout: float, progress, cancel) -> None:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as r, open(part, "wb") as f:
+        total = int(r.headers.get("Content-Length") or 0)
+        done = 0
+        while True:
+            if cancel and cancel():
+                raise Cancelled
+            chunk = r.read(1 << 16)
+            if not chunk:
+                break
+            f.write(chunk)
+            done += len(chunk)
+            if progress and total:
+                progress(done / total)
 
 
 def _note_path(p: Path) -> Path:
@@ -443,7 +501,7 @@ def _write_note(t: Track, p: Path) -> None:
         note = {"title": t.title, "composer": t.composer, "from": t.origin or FREEPD_NAME, "needs_credit": False,
                 "licence": "CC0 (public domain): free for any use, no credit needed",
                 "licence_words": t.licence_words or FREEPD_WORDS, "licence_url": t.licence_page, "credit": "",
-                "md5": t.md5, "feels": t.feels, "bpm": t.bpm, "source": t.url}
+                "md5": t.md5, "sha256": t.sha256, "feels": t.feels, "bpm": t.bpm, "source": t.url}
     else:
         note = {"title": t.title, "composer": COMPOSER, "from": "incompetech.com", "needs_credit": True,
                 "licence": "CC BY 4.0", "licence_url": LICENSE_URL, "credit": t.credit, "isrc": t.isrc,
@@ -482,6 +540,7 @@ def credit_file_text(music: Path | None) -> str:
     YouTube. For music that needs none: where it came from and its licence, for the same reason."""
     n = _note(music)
     if n.get("needs_credit") is False:
+        mark = f"SHA-256: {n['sha256']}" if n.get("sha256") else f"MD5: {n.get('md5', '')}"
         by = f" by {n['composer']}" if n.get("composer") else ""
         words = n.get("licence_words") or FREEPD_WORDS
         how = (f"which gave it away as “{words}”" if words == FREEPD_WORDS
@@ -491,7 +550,7 @@ def credit_file_text(music: Path | None) -> str:
                 "(Not for the description: if YouTube ever shows a claim on the music, which can happen even "
                 "with public-domain music when someone has wrongly registered it, this shows where it came "
                 "from and that it is free to use.)\n"
-                f"Licence: {n.get('licence_url', '')}\nFile: {n.get('source', '')}\nMD5: {n.get('md5', '')}\n")
+                f"Licence: {n.get('licence_url', '')}\nFile: {n.get('source', '')}\n{mark}\n")
     credit = credit_for(music)
     if not credit:
         return ""

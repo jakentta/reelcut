@@ -2,6 +2,7 @@
 
     python tools/test_library.py
 """
+import re
 import shutil
 import sys
 import tempfile
@@ -91,14 +92,20 @@ def test_the_music_that_needs_no_credit():
     free = library.free_catalogue()
     freepd = [t for t in free if t.origin == library.FREEPD_NAME]
     cc0 = [t for t in free if t.origin != library.FREEPD_NAME]
-    assert len(freepd) > 100 and len(cc0) > 100, (len(freepd), len(cc0))
+    assert len(freepd) > 100 and len(cc0) > 700, (len(freepd), len(cc0))
+    assert sum(t.url.startswith("https://huggingface.co/") for t in free) > 0.95 * len(free)
+    assert len({library.local_path(t) for t in free}) == len(free), "two songs would be the same file on the PC"
     for t in free:
         assert t.source == library.FREE and not t.needs_credit and t.credit == "", t
-        assert len(t.md5) == 32 and t.length >= 45 and t.url.startswith("https://archive.org/download/"), t
+        assert t.length >= 45 and (len(t.sha256) == 64 or len(t.md5) == 32), t
+        # From the quick place, in a version of it that can't change; the Internet Archive as a backup.
+        assert (t.url.startswith("https://huggingface.co/datasets/") and re.search(r"/resolve/[0-9a-f]{40}/", t.url)
+                or t.url.startswith("https://archive.org/download/")), t
+        assert not t.backup_url or t.backup_url.startswith("https://archive.org/download/") and len(t.md5) == 32, t
         assert t.licence_page.startswith(("http://web.archive.org/", "https://freemusicarchive.org/music/")), t
     for t in cc0:
-        assert t.composer in ("Komiku", "Loyalty Freak Music") and t.feels and t.licence_words == library.CC0_WORDS, t
-        assert t.licence_page.startswith(f"https://freemusicarchive.org/music/{t.composer.replace(' ', '_')}/"), t
+        assert t.composer and t.feels and t.licence_words == library.CC0_WORDS and 0 <= t.liked <= 1, t
+        assert t.licence_page.startswith("https://freemusicarchive.org/music/"), t
         assert not any(w in (t.title + t.description).lower() for w in ("halloween", "christmas", "spooky")), t
     assert sum(1 for t in cc0 if t.bpm) > 0.9 * len(cc0)
     titles = {t.title for t in free}
@@ -109,6 +116,41 @@ def test_the_music_that_needs_no_credit():
     assert all({"Calming", "Relaxed"} & set(t.feels) for t in best), [(t.title, t.feels) for t in best]
     w = library.Wanted(["Epic", "Driving"], "quick", 90)
     assert "Epic" in library.rank(free, w)[0].feels
+    # Whatever the mood and the style, there is a page of songs that suit, by several artists.
+    for feel in library.FEELS:
+        for style in library.STYLE_ENERGY:
+            first = library.mixed(library.rank(free, library.Wanted([feel], style, 90)))[:12]
+            assert sum(feel in t.feels for t in first) >= 6, (feel, style, [(t.title, t.feels) for t in first])
+            assert len({t.composer for t in first}) >= 4, (feel, style, [t.composer for t in first])
+
+
+def song(title, composer="", **k):
+    return library.Track(title=title, filename=f"{title}.mp3", length=120, bpm=100, feels=["Bright"], genre="",
+                         instruments="", description="", source=library.FREE, composer=composer, **k)
+
+
+def test_one_artist_does_not_fill_the_list():
+    ranked = [song(f"a{n}", "A") for n in range(10)] + [song(f"b{n}", "B") for n in range(4)] + \
+             [song(f"c{n}", "C") for n in range(4)] + [song("x"), song("y"), song("z"), song("q")]
+    got = library.mixed(ranked, 12, 3)
+    assert len(got) == len(ranked) and {id(t) for t in got} == {id(t) for t in ranked}
+    first = [t.title for t in got[:12]]
+    assert first == ["a0", "a1", "a2", "b0", "b1", "b2", "c0", "c1", "c2", "x", "y", "z"], first
+    assert [t.title for t in got[12:16]] == ["a3", "a4", "a5", "b3"], [t.title for t in got[12:]]
+    # Kevin MacLeod's library is all by him: nothing to mix.
+    his = [library.Track(title=str(n), filename="x.mp3", length=99, bpm=None, feels=[], genre="", instruments="",
+                         description="") for n in range(30)]
+    assert library.mixed(his) == his
+
+
+def test_names_windows_accepts():
+    t = song("x", 'A "B" / C?')
+    t.filename = 'folder/A "B" - What? Why: this*.mp3.mp3'
+    t.origin = "FMA"
+    assert library.local_path(t).name == "A _B_ - What_ Why_ this_.mp3", library.local_path(t)
+    assert library.local_path(t).parent.name == "A _B_ _ C_"
+    t.filename = "y" * 300 + ".mp3"
+    assert len(library.local_path(t).name) < 110
 
 
 class FakeResponse:
@@ -150,6 +192,33 @@ def test_a_no_credit_song_is_checked_and_noted():
         assert library.needs_no_credit(p) and library.credit_for(p) == ""
         text = library.credit_file_text(p)
         assert "needs no credit" in text and "Lake Song" in text and "Free Of Attribution" in text and t.md5 in text
+
+        # The quick place is down, or has another file by now: the second place is used.
+        for first in (OSError("no answer"), b"another file"):
+            t.title, t.filename = "Backed Up", f"misc/Backed Up {type(first).__name__}.mp3"
+            t.backup_url = "https://archive.org/download/freepd/misc/Backed%20Up.mp3"
+            asked = []
+
+            def answer(req, timeout=0):
+                asked.append(req.full_url)
+                if len(asked) == 1:
+                    if isinstance(first, OSError):
+                        raise first
+                    return FakeResponse(first)
+                return FakeResponse(good)
+            urllib.request.urlopen = answer
+            assert library.download(t).read_bytes() == good and asked == t.places, asked
+        # A song known by its SHA-256.
+        s = library.Track(**{**vars(t), "title": "Sha", "filename": "Sha.mp3", "md5": "", "backup_url": "",
+                             "sha256": hashlib.sha256(good).hexdigest()})
+        urllib.request.urlopen = lambda req, timeout=0: FakeResponse(b"something else")
+        try:
+            library.download(s)
+            raise AssertionError("another file was accepted")
+        except library.LibraryError as e:
+            assert "not the file" in str(e)
+        urllib.request.urlopen = lambda req, timeout=0: FakeResponse(good)
+        assert f"SHA-256: {s.sha256}" in library.credit_file_text(library.download(s))
 
         # A song from an artist who gives their music away: kept in the artist's own folder, and the
         # note points to the artist's page that says CC0.

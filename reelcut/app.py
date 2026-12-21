@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QPlainTextEdit,
                                QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSpinBox, QSplitter,
                                QTabWidget,
-                               QStackedWidget, QTimeEdit, QVBoxLayout, QWidget)
+                               QStackedWidget, QVBoxLayout, QWidget)
 
 from . import (ai, camera, library, light, looks, media, music, paths, pipeline, project, proxies, render, shape,
                sound, space, standout, steady, styles, titles, update)
@@ -34,7 +34,8 @@ from . import views as viewmod
 from . import finder, spacebox
 from . import speed
 from .version import VERSION
-from .widgets import ACCENT, ClipBar, ClipList, Player, ShotStrip, Timeline, guard_wheel, mmss, picture_text, short_name
+from .widgets import (ACCENT, ClipBar, ClipList, LengthBox, Player, ShotStrip, Timeline, guard_wheel, mmss, picture_text,
+                      short_name)
 
 log = logging.getLogger("reelcut")
 
@@ -1242,13 +1243,18 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         row.addWidget(self.len_target)
         # Any length to the second: click the minutes or the seconds and type, or use the arrows.
-        self.target_box = QTimeEdit()
+        self.target_box = LengthBox()
+        self.target_box.blockSignals(True)            # (not a choice made by hand)
         self.target_box.setDisplayFormat("m:ss")
         self.target_box.setMinimumTime(QTime(0, 0, 10))
         self.target_box.setMaximumTime(QTime(0, 59, 59))
         self.target_box.setTime(QTime(0, 0).addSecs(int(self.settings.value("target_seconds", 120))))
-        self.target_box.setToolTip("Minutes and seconds: click either and type, or use the arrows")
-        self.target_box.timeChanged.connect(lambda _: self._target_edited())
+        self.target_box.blockSignals(False)
+        self.target_box.setToolTip("Minutes and seconds: click either and type, then press Enter. "
+                                   "Or use the arrows.")
+        self.target_box.ready.connect(self._target_edited)
+        self.target_box.typing.connect(lambda: self.length_info.setText("Press Enter when the length is right."))
+        self.target_box.left.connect(self.refresh)
         row.addWidget(self.target_box)
         row.addStretch(1)
         for i, b in enumerate((self.len_picks, self.len_target, self.len_song)):

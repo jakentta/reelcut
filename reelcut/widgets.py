@@ -12,8 +12,8 @@ from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox,
                                QApplication, QComboBox, QFrame, QGraphicsRectItem, QGraphicsScene, QGraphicsView,
                                QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
-                               QScrollBar, QSlider, QStackedWidget, QStyle, QStyledItemDelegate, QToolButton, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QScrollBar, QSlider, QStackedWidget, QStyle, QStyledItemDelegate, QTimeEdit, QToolButton,
+                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import music
 from . import speed as speedmod
@@ -39,6 +39,61 @@ def short_name(clip) -> str:
 
 
 _pixmaps: dict[Path, QPixmap] = {}
+
+
+class LengthBox(QTimeEdit):
+    """A length in minutes and seconds. Cutting the video to a new length takes a moment, so it is not
+    done at every key: `ready` comes once the length is typed (Enter, or a click somewhere else), and
+    with the arrows once they have stopped."""
+    ready = Signal()
+    typing = Signal()       # a length is being typed
+    left = Signal()         # ... and came out as it was
+
+    def __init__(self):
+        super().__init__()
+        self.setKeyboardTracking(False)
+        self._typed = self._due = False
+        self._used = self.time()                  # the length the video has now
+        self._soon = QTimer(self, singleShot=True, interval=400)
+        self._soon.timeout.connect(self._use)
+        self.timeChanged.connect(self._changed)
+        self.editingFinished.connect(self._use)
+        self.lineEdit().textEdited.connect(self._key)
+
+    @property
+    def settled(self) -> bool:
+        return not self._due
+
+    def setTime(self, t):
+        super().setTime(t)
+        if self.signalsBlocked():                 # set by the program itself, to show what is in use
+            self._used = self.time()
+
+    def _key(self, _text):
+        self._typed = True
+        self._soon.stop()
+        self.typing.emit()
+
+    def _changed(self, _time):
+        self._due = True
+        if not self._typed:           # (while typing, Qt also tells of it when going from minutes to seconds)
+            self._soon.start()
+
+    def stepBy(self, steps):
+        super().stepBy(steps)
+        if self._typed or self._due:
+            self._typed = False
+            self._soon.start()
+
+    def _use(self):
+        self._soon.stop()
+        due, typed = self._due and self.time() != self._used, self._typed
+        self._due = self._typed = False
+        self._used = self.time()
+        if due:
+            self.ready.emit()
+        elif typed:
+            self.left.emit()
 
 
 class WheelGuard(QObject):
@@ -955,6 +1010,7 @@ class Player(QWidget):
         self.resume = False         # comparing ended with the play button: play on
         self.marks: list[float] = []
         self.window_ = (0.0, 0.0)   # the shot's start and end, in "shot" mode
+        self._finished = False      # the shot has played to its end, and waits there
         self.source: Path | None = None
         self._dragging = False
         self._pending = None
@@ -1011,6 +1067,7 @@ class Player(QWidget):
         self.time.setEnabled(not on)
 
     def _load(self, path: Path, at: float, play: bool, rate: float = 1.0):
+        self._finished = False
         self._set_comparing(False)
         self.media.setPlaybackRate(rate)          # a shot at its own speed; the Preview has it built in
         self.stack.setCurrentWidget(self.video)
@@ -1057,6 +1114,9 @@ class Player(QWidget):
         if self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.media.pause()
         elif self.source is not None:
+            if self._finished:               # the shot was played to its end: once more from its start
+                self._finished = False
+                self.media.setPosition(int(self.window_[0] * 1000))
             self.media.play()
 
     def seek(self, t: float):
@@ -1072,6 +1132,7 @@ class Player(QWidget):
             earlier = [m for m in self.marks if m < pos - 0.6]
             self.media.setPosition(int((earlier[-1] if earlier else 0) * 1000))
         else:
+            self._finished = False
             self.media.setPosition(int(self.window_[0] * 1000))
 
     def next_shot(self):
@@ -1085,6 +1146,7 @@ class Player(QWidget):
                 self.media.setPosition(int(later[0] * 1000))
 
     def _slider_moved(self, v):
+        self._finished = False
         self.media.setPosition(v + (int(self.window_[0] * 1000) if self.mode == "shot" else 0))
 
     def _slider_released(self):
@@ -1104,8 +1166,19 @@ class Player(QWidget):
         t = ms / 1000
         if self.mode == "shot":
             a, b = self.window_
-            if t >= b - 0.03 or t < a - 0.5:
-                self.media.setPosition(int(a * 1000))     # play the shot over and over
+            if self._finished or self.media.duration() <= 0:        # (0: the file is still opening)
+                return
+            if t < a - 0.5:
+                self.media.setPosition(int(a * 1000))     # the file has just opened, at its beginning
+                return
+            # Played once: stop on its last picture. (Before the file's own end: there Qt's player
+            # lets go of the picture and shows black.)
+            if t >= min(b - 0.03, self.media.duration() / 1000 - 0.12) and not self._dragging:
+                self._finished = True
+                self.slider.setValue(self.slider.maximum())
+                self.time.setText(f"{mmss(b - a, True)} / {mmss(b - a, True)}")
+                # (Not from inside Qt's own signal, as in _status; and not if another shot came up.)
+                QTimer.singleShot(0, self._stay)
                 return
             if not self._dragging:
                 self.slider.setValue(int((t - a) * 1000))
@@ -1115,6 +1188,11 @@ class Player(QWidget):
                 self.slider.setValue(ms)
             self.time.setText(f"{mmss(t)} / {mmss(self.media.duration() / 1000)}")
             self.position.emit(t)
+
+    def _stay(self):
+        """The shot has played: its last picture stays (unless another shot came up meanwhile)."""
+        if self._finished and self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self.media.pause()
 
     def _state(self, st):
         icon = (QStyle.StandardPixmap.SP_MediaPause if st == QMediaPlayer.PlaybackState.PlayingState

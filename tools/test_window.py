@@ -228,12 +228,14 @@ def main() -> int:
               f"{s.carries_on.clip.name[-10:-6]} {s.carries_on.start:.0f}-{s.carries_on.end:.0f} s" for s in carry))
     picks_total = e.total()
     w.target_box.setTime(QTime(0, 1, 47))
+    wait(lambda: w.target_box.settled, "the new length")
     wait(lambda: True, "")
     check(w.len_target.isChecked() and abs(e.total() - 107) < 0.06,
           f"typing 1:47 chooses that length -> {e.total():.2f} s")
     check(w.len_picks.text().endswith(f"({rapp.mmss(picks_total)})"),
           f"'{w.len_picks.text()}' shows its length before it is chosen")
     w.target_box.setTime(QTime(0, 2, 0))
+    wait(lambda: w.target_box.settled, "the new length")
     wait(lambda: True, "")
     check(abs(e.total() - 120) < 0.06, f"set length 2:00 -> {e.total():.2f} s")
     w._load_song(args.music, switch_to_song=True)
@@ -738,6 +740,7 @@ def main() -> int:
 
     # A short real video: 0:20, tall 1080p HDR, with a title, one shot's window moved by hand
     w.target_box.setTime(QTime(0, 0, 20))
+    wait(lambda: w.target_box.settled, "the new length")
     w.shape_box.setCurrentIndex(w.shape_box.findData("tall"))
     w.size_box.setCurrentIndex(1)
     w.title_edit.setText("Reelcut")
@@ -798,6 +801,7 @@ def main() -> int:
     w.preset_box.setCurrentIndex(w.preset_box.findData("calm"))          # change things, to see them come back
     w.size_box.setCurrentIndex(0)
     w.target_box.setTime(QTime(0, 1, 0))
+    wait(lambda: w.target_box.settled, "the new length")
     w.steady_box.setChecked(False)
     w.hold_box.setChecked(False)
     w.slow_box.setChecked(False)
@@ -836,6 +840,7 @@ def main() -> int:
     w._load_song(free_song)
     wait(lambda: w.song is not None and w.song.path == free_song and not w.is_busy("music"), "the free song")
     w.target_box.setTime(QTime(0, 0, 8))
+    wait(lambda: w.target_box.settled, "the new length")
     w.len_target.setChecked(True)
     w.shape_box.setCurrentIndex(w.shape_box.findData("wide"))
     for box in (w.title_edit, w.subtitle_edit, w.end_edit):
@@ -855,6 +860,7 @@ def main() -> int:
     w.hold_box.setChecked(True)
     w.size_box.setCurrentIndex(0)
     w.target_box.setTime(QTime(0, 2, 0))
+    wait(lambda: w.target_box.settled, "the new length")
     w._load_song(args.music)
     wait(lambda: w.song is not None and w.song.path == args.music, "the usual music back")
     w.len_song.setChecked(True)

@@ -13,6 +13,7 @@
  },
  "files": "https://archive.org/download/freepd/",
  "built": "2026-12-10",
+ "fast_files": "https://huggingface.co/datasets/Youmiel/FreePD-Data/resolve/da6aa61dca495ab3b52c30023874e34600d10194/",
  "pieces": [
   {
    "title": "3 am West End",
@@ -28,7 +29,8 @@
     "Grooving",
     "Driving"
    ],
-   "bpm": 92
+   "bpm": 92,
+   "fast": "music/Electronic_mp3/3 am West End.mp3"
   },
   {
    "title": "Arpent",
@@ -44,7 +46,8 @@
     "Grooving",
     "Driving"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Electronic_mp3/Arpent.mp3"
   },
   {
    "title": "Backbeat",
@@ -61,7 +64,8 @@
     "Grooving",
     "Driving"
    ],
-   "bpm": 130
+   "bpm": 130,
+   "fast": "music/Electronic_mp3/Backbeat.mp3"
   },
   {
    "title": "Beat One",
@@ -76,7 +80,8 @@
     "Grooving",
     "Driving"
    ],
-   "bpm": 81
+   "bpm": 81,
+   "fast": "music/Electronic_mp3/Beat One.mp3"
   },
   {
    "title": "Bit Bit Loop",
@@ -92,7 +97,8 @@
     "Grooving",
     "Driving"
    ],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Electronic_mp3/Bit Bit Loop.mp3"
   },
   {
    "title": "Goodnightmare",
@@ -107,7 +113,8 @@
     "Grooving",
     "Driving"
    ],
-   "bpm": 129
+   "bpm": 129,
+   "fast": "music/Electronic_mp3/Goodnightmare.mp3"
   },
   {
    "title": "Hear What They Say",
@@ -123,7 +130,8 @@
     "Grooving",
     "Driving"
    ],
-   "bpm": 117
+   "bpm": 117,
+   "fast": "music/Electronic_mp3/Hear What They Say.mp3"
   },
   {
    "title": "Meditating Beat",
@@ -139,7 +147,8 @@
     "Grooving",
     "Driving"
    ],
-   "bpm": 92
+   "bpm": 92,
+   "fast": "music/Electronic_mp3/Meditating Beat.mp3"
   },
   {
    "title": "Adventure",
@@ -154,7 +163,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 119
+   "bpm": 119,
+   "fast": "music/Epic_Dramatic_mp3/Adventure.mp3"
   },
   {
    "title": "Ancient Rite",
@@ -170,7 +180,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 70
+   "bpm": 70,
+   "fast": "music/Epic_Dramatic_mp3/Ancient Rite.mp3"
   },
   {
    "title": "Assassin",
@@ -187,7 +198,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Epic_Dramatic_mp3/Assassin.mp3"
   },
   {
    "title": "Battle Ready",
@@ -203,7 +215,8 @@
     "Action",
     "Driving"
    ],
-   "bpm": 88
+   "bpm": 88,
+   "fast": "music/Epic_Dramatic_mp3/Battle Ready.mp3"
   },
   {
    "title": "Behind Enemy Lines",
@@ -219,7 +232,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Epic_Dramatic_mp3/Behind Enemy Lines.mp3"
   },
   {
    "title": "Big Eyes",
@@ -235,7 +249,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 107
+   "bpm": 107,
+   "fast": "music/Epic_Dramatic_mp3/Big Eyes.mp3"
   },
   {
    "title": "Black Knight",
@@ -251,7 +266,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 90
+   "bpm": 90,
+   "fast": "music/Epic_Dramatic_mp3/Black Knight.mp3"
   },
   {
    "title": "Cornfield Chase",
@@ -266,7 +282,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 90
+   "bpm": 90,
+   "fast": "music/Epic_Dramatic_mp3/Cornfield Chase.mp3"
   },
   {
    "title": "Emotional Blockbuster 2",
@@ -281,7 +298,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 97
+   "bpm": 97,
+   "fast": "music/Epic_Dramatic_mp3/Emotional Blockbuster 2.mp3"
   },
   {
    "title": "Epic Blockbuster 2",
@@ -296,7 +314,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 118
+   "bpm": 118,
+   "fast": "music/Epic_Dramatic_mp3/Epic Blockbuster 2.mp3"
   },
   {
    "title": "Epic Boss Battle",
@@ -312,7 +331,8 @@
     "Action",
     "Driving"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Epic_Dramatic_mp3/Epic Boss Battle.mp3"
   },
   {
    "title": "Evil Incoming",
@@ -329,7 +349,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 132
+   "bpm": 132,
+   "fast": "music/Epic_Dramatic_mp3/Evil Incoming.mp3"
   },
   {
    "title": "Go On Without Me",
@@ -345,7 +366,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 103
+   "bpm": 103,
+   "fast": "music/Epic_Dramatic_mp3/Go On Without Me.mp3"
   },
   {
    "title": "Gothamlicious",
@@ -361,7 +383,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 83
+   "bpm": 83,
+   "fast": "music/Epic_Dramatic_mp3/Gothamlicious.mp3"
   },
   {
    "title": "Heroic Adventure",
@@ -377,7 +400,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Epic_Dramatic_mp3/Heroic Adventure.mp3"
   },
   {
    "title": "Hit n Smash",
@@ -394,7 +418,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 129
+   "bpm": 129,
+   "fast": "music/Epic_Dramatic_mp3/Hit n Smash.mp3"
   },
   {
    "title": "Honor Bound",
@@ -410,7 +435,8 @@
     "Dark",
     "Driving"
    ],
-   "bpm": 124
+   "bpm": 124,
+   "fast": "music/Epic_Dramatic_mp3/Honor Bound.mp3"
   },
   {
    "title": "Kings Trailer",
@@ -427,7 +453,8 @@
     "Epic",
     "Dark"
    ],
-   "bpm": 107
+   "bpm": 107,
+   "fast": "music/Epic_Dramatic_mp3/Kings Trailer.mp3"
   },
   {
    "title": "Lonely Mountain",
@@ -444,7 +471,8 @@
     "Somber",
     "Driving"
    ],
-   "bpm": 131
+   "bpm": 131,
+   "fast": "music/Epic_Dramatic_mp3/Lonely Mountain.mp3"
   },
   {
    "title": "New Hero in Town",
@@ -459,7 +487,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 86
+   "bpm": 86,
+   "fast": "music/Epic_Dramatic_mp3/New Hero in Town.mp3"
   },
   {
    "title": "Night Attack",
@@ -476,7 +505,8 @@
     "Dark",
     "Driving"
    ],
-   "bpm": 128
+   "bpm": 128,
+   "fast": "music/Epic_Dramatic_mp3/Night Attack.mp3"
   },
   {
    "title": "Night Vigil",
@@ -493,7 +523,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 137
+   "bpm": 137,
+   "fast": "music/Epic_Dramatic_mp3/Night Vigil.mp3"
   },
   {
    "title": "Overture",
@@ -541,7 +572,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 123
+   "bpm": 123,
+   "fast": "music/Epic_Dramatic_mp3/Release the Hybrids.mp3"
   },
   {
    "title": "Rulers of Our Lands",
@@ -556,7 +588,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 122
+   "bpm": 122,
+   "fast": "music/Epic_Dramatic_mp3/Rulers of Our Lands.mp3"
   },
   {
    "title": "Strength of the Titans",
@@ -571,7 +604,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 86
+   "bpm": 86,
+   "fast": "music/Epic_Dramatic_mp3/Strength of the Titans.mp3"
   },
   {
    "title": "The Range",
@@ -587,7 +621,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Epic_Dramatic_mp3/The Range.mp3"
   },
   {
    "title": "Think About It",
@@ -603,7 +638,8 @@
     "Somber",
     "Driving"
    ],
-   "bpm": 76
+   "bpm": 76,
+   "fast": "music/Epic_Dramatic_mp3/Think About It.mp3"
   },
   {
    "title": "Video Game Blockbuster",
@@ -619,7 +655,8 @@
     "Epic",
     "Driving"
    ],
-   "bpm": 150
+   "bpm": 150,
+   "fast": "music/Epic_Dramatic_mp3/Video Game Blockbuster.mp3"
   },
   {
    "title": "A Good Bass for Gambling",
@@ -633,7 +670,8 @@
    "feels": [
     "Bright"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Miscellaneaous_mp3/A Good Bass for Gambling.mp3"
   },
   {
    "title": "A Waltz For Naseem",
@@ -645,7 +683,8 @@
    "composer": "dogsounds",
    "pictures": "🧜‍♂️❤️🎠",
    "feels": [],
-   "bpm": 77
+   "bpm": 77,
+   "fast": "music/Miscellaneaous_mp3/A Waltz For Naseem.mp3"
   },
   {
    "title": "Abstract Anxiety",
@@ -660,7 +699,8 @@
     "Grooving",
     "Intense"
    ],
-   "bpm": 150
+   "bpm": 150,
+   "fast": "music/Miscellaneaous_mp3/Abstract Anxiety.mp3"
   },
   {
    "title": "Adding the Sun",
@@ -674,7 +714,8 @@
    "feels": [
     "Bright"
    ],
-   "bpm": 90
+   "bpm": 90,
+   "fast": "music/Miscellaneaous_Chill_mp3/Adding the Sun.mp3"
   },
   {
    "title": "Ambush in Rattlesnake Gulch",
@@ -688,7 +729,8 @@
    "feels": [
     "Mysterious"
    ],
-   "bpm": 103
+   "bpm": 103,
+   "fast": "music/Miscellaneaous_mp3/Ambush in Rattlesnake Gulch.mp3"
   },
   {
    "title": "Ancient Winds",
@@ -702,7 +744,8 @@
    "feels": [
     "Calming"
    ],
-   "bpm": 135
+   "bpm": 135,
+   "fast": "music/Miscellaneaous_Chill_mp3/Ancient Winds.mp3"
   },
   {
    "title": "Aquarium",
@@ -716,7 +759,8 @@
    "feels": [
     "Mystical"
    ],
-   "bpm": 133
+   "bpm": 133,
+   "fast": "music/Miscellaneaous_Classical_mp3/Aquarium.mp3"
   },
   {
    "title": "Bass Meant Jazz",
@@ -730,7 +774,8 @@
    "feels": [
     "Bright"
    ],
-   "bpm": 123
+   "bpm": 123,
+   "fast": "music/Miscellaneaous_mp3/Bass Meant Jazz.mp3"
   },
   {
    "title": "Bleu",
@@ -744,7 +789,8 @@
    "feels": [
     "Somber"
    ],
-   "bpm": 129
+   "bpm": 129,
+   "fast": "music/Miscellaneaous_mp3/Bleu.mp3"
   },
   {
    "title": "Blippy Trance",
@@ -758,7 +804,8 @@
    "feels": [
     "Bright"
    ],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Miscellaneaous_Chill_mp3/Blippy Trance.mp3"
   },
   {
    "title": "Brandenburg Concerto III, Allegro I",
@@ -772,7 +819,8 @@
    "feels": [
     "Uplifting"
    ],
-   "bpm": 117
+   "bpm": 117,
+   "fast": "music/Miscellaneaous_Classical_mp3/Brandenburg Concerto III, Allegro I.mp3"
   },
   {
    "title": "Brewing Potions",
@@ -787,7 +835,8 @@
     "Relaxed",
     "Mystical"
    ],
-   "bpm": 99
+   "bpm": 99,
+   "fast": "music/Fantasy_mp3/Brewing Potions.mp3"
   },
   {
    "title": "Burning Trapezoid of Fire",
@@ -801,7 +850,8 @@
    "feels": [
     "Bright"
    ],
-   "bpm": 104
+   "bpm": 104,
+   "fast": "music/Miscellaneaous_mp3/Burning Trapezoid of Fire.mp3"
   },
   {
    "title": "Compy Jazz",
@@ -815,7 +865,8 @@
    "feels": [
     "Bright"
    ],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Miscellaneaous_Jazz_mp3/Compy Jazz.mp3"
   },
   {
    "title": "Dancing at the Inn",
@@ -829,7 +880,8 @@
    "feels": [
     "Epic"
    ],
-   "bpm": 113
+   "bpm": 113,
+   "fast": "music/Fantasy_mp3/Dancing at the Inn.mp3"
   },
   {
    "title": "Downtown Boogie",
@@ -843,7 +895,8 @@
    "feels": [
     "Grooving"
    ],
-   "bpm": 105
+   "bpm": 105,
+   "fast": "music/Miscellaneaous_Chill_mp3/Downtown Boogie.mp3"
   },
   {
    "title": "Drop Point",
@@ -857,7 +910,8 @@
    "feels": [
     "Bouncy"
    ],
-   "bpm": 114
+   "bpm": 114,
+   "fast": "music/Miscellaneaous_mp3/Drop Point.mp3"
   },
   {
    "title": "Ebbs and Flows",
@@ -871,7 +925,8 @@
    "feels": [
     "Calming"
    ],
-   "bpm": 105
+   "bpm": 105,
+   "fast": "music/Miscellaneaous_Chill_mp3/Ebbs and Flows.mp3"
   },
   {
    "title": "Elf Meditation",
@@ -887,7 +942,8 @@
     "Relaxed",
     "Mystical"
    ],
-   "bpm": 86
+   "bpm": 86,
+   "fast": "music/Miscellaneaous_Chill_mp3/Elf Meditation.mp3"
   },
   {
    "title": "Energizing",
@@ -902,7 +958,8 @@
     "Bright",
     "Calming"
    ],
-   "bpm": 90
+   "bpm": 90,
+   "fast": "music/Miscellaneaous_Chill_mp3/Energizing.mp3"
   },
   {
    "title": "Fake It Til You Fake It",
@@ -917,7 +974,8 @@
     "Grooving",
     "Bright"
    ],
-   "bpm": 141
+   "bpm": 141,
+   "fast": "music/Miscellaneaous_Jazz_mp3/Fake It Til You Fake It.mp3"
   },
   {
    "title": "Finally See The Light",
@@ -931,7 +989,8 @@
    "feels": [
     "Grooving"
    ],
-   "bpm": 93
+   "bpm": 93,
+   "fast": "music/Miscellaneaous_mp3/Finally See The Light.mp3"
   },
   {
    "title": "Flutey Jazz",
@@ -946,7 +1005,8 @@
     "Bright",
     "Grooving"
    ],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Miscellaneaous_Jazz_mp3/Flutey Jazz.mp3"
   },
   {
    "title": "Forest Night",
@@ -960,7 +1020,8 @@
    "feels": [
     "Calming"
    ],
-   "bpm": 107
+   "bpm": 107,
+   "fast": "music/Fantasy_mp3/Forest Night.mp3"
   },
   {
    "title": "Funkeriffic",
@@ -975,7 +1036,8 @@
     "Bright",
     "Bouncy"
    ],
-   "bpm": 112
+   "bpm": 112,
+   "fast": "music/Miscellaneaous_Jazz_mp3/Funkeriffic.mp3"
   },
   {
    "title": "Goldcrest",
@@ -989,7 +1051,8 @@
    "feels": [
     "Bright"
    ],
-   "bpm": 138
+   "bpm": 138,
+   "fast": "music/Miscellaneaous_Classical_mp3/Goldcrest.mp3"
   },
   {
    "title": "Gotta Keep On Movin",
@@ -1004,7 +1067,8 @@
     "Bouncy",
     "Mystical"
    ],
-   "bpm": 110
+   "bpm": 110,
+   "fast": "music/Miscellaneaous_mp3/Gotta Keep On Movin.mp3"
   },
   {
    "title": "Groovin",
@@ -1019,7 +1083,8 @@
     "Bouncy",
     "Bright"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Miscellaneaous_Jazz_mp3/Groovin.mp3"
   },
   {
    "title": "Hold on a Sec",
@@ -1033,7 +1098,8 @@
    "feels": [
     "Grooving"
    ],
-   "bpm": 96
+   "bpm": 96,
+   "fast": "music/Miscellaneaous_Jazz_mp3/Hold on a Sec.mp3"
   },
   {
    "title": "I Guess What I'm Trying to Say",
@@ -1047,7 +1113,8 @@
    "feels": [
     "Relaxed"
    ],
-   "bpm": 90
+   "bpm": 90,
+   "fast": "music/Miscellaneaous_Chill_mp3/I Guess What I'm Trying to Say.mp3"
   },
   {
    "title": "Icicles Melting",
@@ -1059,7 +1126,8 @@
    "composer": "Kevin MacLeod",
    "pictures": "☃️🕔😯",
    "feels": [],
-   "bpm": 161
+   "bpm": 161,
+   "fast": "music/Miscellaneaous_Classical_mp3/Icicles Melting.mp3"
   },
   {
    "title": "Improv for Evil",
@@ -1073,7 +1141,8 @@
    "feels": [
     "Dark"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Miscellaneaous_mp3/Improv for Evil.mp3"
   },
   {
    "title": "Improved Ice Cream Truck",
@@ -1088,7 +1157,8 @@
     "Bright",
     "Bouncy"
    ],
-   "bpm": 80
+   "bpm": 80,
+   "fast": "music/Miscellaneaous_mp3/Improved Ice Cream Truck.mp3"
   },
   {
    "title": "Infinite Peace",
@@ -1102,7 +1172,8 @@
    "feels": [
     "Calming"
    ],
-   "bpm": 95
+   "bpm": 95,
+   "fast": "music/Miscellaneaous_Chill_mp3/Infinite Peace.mp3"
   },
   {
    "title": "Infinite Wonder",
@@ -1116,7 +1187,8 @@
    "feels": [
     "Calming"
    ],
-   "bpm": 107
+   "bpm": 107,
+   "fast": "music/Miscellaneaous_Chill_mp3/Infinite Wonder.mp3"
   },
   {
    "title": "Jethro on the Run",
@@ -1131,7 +1203,8 @@
     "Bright",
     "Action"
    ],
-   "bpm": 140
+   "bpm": 140,
+   "fast": "music/Miscellaneaous_Country_mp3/Jethro on the Run.mp3"
   },
   {
    "title": "Kalimba Relaxation Music",
@@ -1145,7 +1218,8 @@
    "feels": [
     "Calming"
    ],
-   "bpm": 80
+   "bpm": 80,
+   "fast": "music/Miscellaneaous_Chill_mp3/Kalimba Relaxation Music.mp3"
   },
   {
    "title": "Mana Two - Part 1",
@@ -1159,7 +1233,8 @@
    "feels": [
     "Calming"
    ],
-   "bpm": 113
+   "bpm": 113,
+   "fast": "music/Miscellaneaous_Chill_mp3/Mana Two - Part 1.mp3"
   },
   {
    "title": "Mana Two - Part 2",
@@ -1174,7 +1249,8 @@
     "Calming",
     "Epic"
    ],
-   "bpm": 89
+   "bpm": 89,
+   "fast": "music/Miscellaneaous_Chill_mp3/Mana Two - Part 2.mp3"
   },
   {
    "title": "Mana Two - Part 3",
@@ -1188,7 +1264,8 @@
    "feels": [
     "Calming"
    ],
-   "bpm": 97
+   "bpm": 97,
+   "fast": "music/Miscellaneaous_Chill_mp3/Mana Two - Part 3.mp3"
   },
   {
    "title": "Martini Sunset",
@@ -1202,7 +1279,8 @@
    "feels": [
     "Grooving"
    ],
-   "bpm": 70
+   "bpm": 70,
+   "fast": "music/Miscellaneaous_Jazz_mp3/Martini Sunset.mp3"
   },
   {
    "title": "Murder On The Bayou",
@@ -1216,7 +1294,8 @@
    "feels": [
     "Mysterious"
    ],
-   "bpm": 74
+   "bpm": 74,
+   "fast": "music/Miscellaneaous_mp3/Murder On The Bayou.mp3"
   },
   {
    "title": "Neptunian Princess",
@@ -1232,7 +1311,8 @@
     "Grooving",
     "Dark"
    ],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Miscellaneaous_Chill_mp3/Neptunian Princess.mp3"
   },
   {
    "title": "Nordic Wist",
@@ -1246,7 +1326,8 @@
    "feels": [
     "Mystical"
    ],
-   "bpm": 121
+   "bpm": 121,
+   "fast": "music/Fantasy_mp3/Nordic Wist.mp3"
   },
   {
    "title": "One Step Closer",
@@ -1261,7 +1342,8 @@
     "Bright",
     "Bouncy"
    ],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Fantasy_mp3/One Step Closer.mp3"
   },
   {
    "title": "Painful Disorientation",
@@ -1276,7 +1358,8 @@
     "Bright",
     "Intense"
    ],
-   "bpm": 86
+   "bpm": 86,
+   "fast": "music/Miscellaneaous_Classical_mp3/Painful Disorientation.mp3"
   },
   {
    "title": "Painting Room",
@@ -1290,7 +1373,8 @@
    "feels": [
     "Somber"
    ],
-   "bpm": 126
+   "bpm": 126,
+   "fast": "music/Fantasy_mp3/Painting Room.mp3"
   },
   {
    "title": "Planeteer Reaction",
@@ -1305,7 +1389,8 @@
     "Uplifting",
     "Mysterious"
    ],
-   "bpm": 173
+   "bpm": 173,
+   "fast": "music/Miscellaneaous_Chill_mp3/Planeteer Reaction.mp3"
   },
   {
    "title": "River Meditation",
@@ -1319,7 +1404,8 @@
    "feels": [
     "Bright"
    ],
-   "bpm": 90
+   "bpm": 90,
+   "fast": "music/Miscellaneaous_mp3/River Meditation.mp3"
   },
   {
    "title": "Royal Coupling",
@@ -1335,7 +1421,8 @@
     "Bright",
     "Uplifting"
    ],
-   "bpm": 121
+   "bpm": 121,
+   "fast": "music/Fantasy_mp3/Royal Coupling.mp3"
   },
   {
    "title": "Soundtrack From the Starcourt Mall",
@@ -1349,7 +1436,8 @@
    "feels": [
     "Uplifting"
    ],
-   "bpm": 103
+   "bpm": 103,
+   "fast": "music/Miscellaneaous_Chill_mp3/Soundtrack From the Starcourt Mall.mp3"
   },
   {
    "title": "Spec Ops",
@@ -1364,7 +1452,8 @@
     "Intense",
     "Dark"
    ],
-   "bpm": 60
+   "bpm": 60,
+   "fast": "music/Miscellaneaous_mp3/Spec Ops.mp3"
   },
   {
    "title": "Sun Up Gunned Down",
@@ -1376,7 +1465,8 @@
    "composer": "Bryan Teoh",
    "pictures": "🏜🤠🐂🌵",
    "feels": [],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Miscellaneaous_mp3/Sun Up Gunned Down.mp3"
   },
   {
    "title": "Sunday Dub",
@@ -1390,7 +1480,8 @@
    "feels": [
     "Grooving"
    ],
-   "bpm": 102
+   "bpm": 102,
+   "fast": "music/Miscellaneaous_mp3/Sunday Dub.mp3"
   },
   {
    "title": "The Britons",
@@ -1405,7 +1496,8 @@
     "Bright",
     "Epic"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Fantasy_mp3/The Britons.mp3"
   },
   {
    "title": "The Celebrated Minuet for Piano",
@@ -1419,7 +1511,8 @@
    "feels": [
     "Bright"
    ],
-   "bpm": 103
+   "bpm": 103,
+   "fast": "music/Miscellaneaous_Classical_mp3/The Celebrated Minuet for Piano.mp3"
   },
   {
    "title": "Trip Up North",
@@ -1431,7 +1524,8 @@
    "composer": "Bryan Teoh",
    "pictures": "🤠🐕🍁🥞",
    "feels": [],
-   "bpm": 95
+   "bpm": 95,
+   "fast": "music/Miscellaneaous_Country_mp3/Trip Up North.mp3"
   },
   {
    "title": "Wind of the Rainforest",
@@ -1446,7 +1540,8 @@
     "Calming",
     "Relaxed"
    ],
-   "bpm": 125
+   "bpm": 125,
+   "fast": "music/Miscellaneaous_Chill_mp3/Wind of the Rainforest.mp3"
   },
   {
    "title": "Wisdom in the Sun",
@@ -1461,7 +1556,8 @@
     "Calming",
     "Bright"
    ],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Miscellaneaous_Chill_mp3/Wisdom in the Sun.mp3"
   },
   {
    "title": "Witch Waltz",
@@ -1476,7 +1572,8 @@
     "Relaxed",
     "Mystical"
    ],
-   "bpm": 96
+   "bpm": 96,
+   "fast": "music/Fantasy_mp3/Witch Waltz.mp3"
   },
   {
    "title": "A Very Brady Special",
@@ -1492,7 +1589,8 @@
     "Calming",
     "Relaxed"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Romantic_Sentimental_mp3/A Very Brady Special.mp3"
   },
   {
    "title": "Amazing Grace",
@@ -1508,7 +1606,8 @@
     "Calming",
     "Relaxed"
    ],
-   "bpm": 91
+   "bpm": 91,
+   "fast": "music/Romantic_Sentimental_mp3/Amazing Grace.mp3"
   },
   {
    "title": "Champ de tournesol",
@@ -1524,7 +1623,8 @@
     "Calming",
     "Relaxed"
    ],
-   "bpm": 79
+   "bpm": 79,
+   "fast": "music/Romantic_Sentimental_mp3/Champ de tournesol.mp3"
   },
   {
    "title": "Isolation Waltz",
@@ -1539,7 +1639,8 @@
     "Calming",
     "Relaxed"
    ],
-   "bpm": 124
+   "bpm": 124,
+   "fast": "music/Romantic_Sentimental_mp3/Isolation Waltz.mp3"
   },
   {
    "title": "La Citadelle",
@@ -1555,7 +1656,8 @@
     "Bright",
     "Calming"
    ],
-   "bpm": 130
+   "bpm": 130,
+   "fast": "music/Romantic_Sentimental_mp3/La Citadelle.mp3"
   },
   {
    "title": "Landra's Dream",
@@ -1571,7 +1673,8 @@
     "Relaxed",
     "Calming"
    ],
-   "bpm": 150
+   "bpm": 150,
+   "fast": "music/Romantic_Sentimental_mp3/Landra's Dream.mp3"
   },
   {
    "title": "Lovely Piano Song",
@@ -1587,7 +1690,8 @@
     "Relaxed",
     "Calming"
    ],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Romantic_Sentimental_mp3/Lovely Piano Song.mp3"
   },
   {
    "title": "Lucky Break",
@@ -1602,7 +1706,8 @@
     "Calming",
     "Relaxed"
    ],
-   "bpm": 65
+   "bpm": 65,
+   "fast": "music/Romantic_Sentimental_mp3/Lucky Break.mp3"
   },
   {
    "title": "Night in Venice",
@@ -1618,7 +1723,8 @@
     "Calming",
     "Relaxed"
    ],
-   "bpm": 115
+   "bpm": 115,
+   "fast": "music/Romantic_Sentimental_mp3/Night in Venice.mp3"
   },
   {
    "title": "Nostalgic Piano",
@@ -1633,7 +1739,8 @@
     "Calming",
     "Relaxed"
    ],
-   "bpm": 59
+   "bpm": 59,
+   "fast": "music/Romantic_Sentimental_mp3/Nostalgic Piano.mp3"
   },
   {
    "title": "Patience Party",
@@ -1649,7 +1756,8 @@
     "Calming",
     "Relaxed"
    ],
-   "bpm": 143
+   "bpm": 143,
+   "fast": "music/Romantic_Sentimental_mp3/Patience Party.mp3"
   },
   {
    "title": "Piano Magic Motive",
@@ -1664,7 +1772,8 @@
     "Calming",
     "Relaxed"
    ],
-   "bpm": 98
+   "bpm": 98,
+   "fast": "music/Romantic_Sentimental_mp3/Piano Magic Motive.mp3"
   },
   {
    "title": "Pond",
@@ -1679,7 +1788,8 @@
     "Relaxed",
     "Calming"
    ],
-   "bpm": 80
+   "bpm": 80,
+   "fast": "music/Romantic_Sentimental_mp3/Pond.mp3"
   },
   {
    "title": "Romantic Inspiration",
@@ -1695,7 +1805,8 @@
     "Calming",
     "Relaxed"
    ],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Romantic_Sentimental_mp3/Romantic Inspiration.mp3"
   },
   {
    "title": "Shining Stars",
@@ -1711,7 +1822,8 @@
     "Calming",
     "Relaxed"
    ],
-   "bpm": 101
+   "bpm": 101,
+   "fast": "music/Romantic_Sentimental_mp3/Shining Stars.mp3"
   },
   {
    "title": "Action Strike",
@@ -1727,7 +1839,8 @@
     "Intense",
     "Mysterious"
    ],
-   "bpm": 119
+   "bpm": 119,
+   "fast": "music/Underscoring_mp3/Action Strike.mp3"
   },
   {
    "title": "Beginning of Conflict",
@@ -1743,7 +1856,8 @@
     "Intense",
     "Mysterious"
    ],
-   "bpm": 81
+   "bpm": 81,
+   "fast": "music/Underscoring_mp3/Beginning of Conflict.mp3"
   },
   {
    "title": "Desert Fox",
@@ -1759,7 +1873,8 @@
     "Mysterious",
     "Intense"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Underscoring_mp3/Desert Fox.mp3"
   },
   {
    "title": "Desert Fox Underscore",
@@ -1775,7 +1890,8 @@
     "Mysterious",
     "Intense"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Underscoring_mp3/Desert Fox Underscore.mp3"
   },
   {
    "title": "Dreams of Vain",
@@ -1791,7 +1907,8 @@
     "Mysterious",
     "Intense"
    ],
-   "bpm": 101
+   "bpm": 101,
+   "fast": "music/Underscoring_mp3/Dreams of Vain.mp3"
   },
   {
    "title": "Driving Concern",
@@ -1807,7 +1924,8 @@
     "Mysterious",
     "Intense"
    ],
-   "bpm": 112
+   "bpm": 112,
+   "fast": "music/Underscoring_mp3/Driving Concern.mp3"
   },
   {
    "title": "Final Step",
@@ -1824,7 +1942,8 @@
     "Dark",
     "Mysterious"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Underscoring_mp3/Final Step.mp3"
   },
   {
    "title": "Funky Energy Loop",
@@ -1841,7 +1960,8 @@
     "Mysterious",
     "Intense"
    ],
-   "bpm": 115
+   "bpm": 115,
+   "fast": "music/Underscoring_mp3/Funky Energy Loop.mp3"
   },
   {
    "title": "Guerilla Tactics",
@@ -1857,7 +1977,8 @@
     "Mysterious",
     "Intense"
    ],
-   "bpm": 121
+   "bpm": 121,
+   "fast": "music/Underscoring_mp3/Guerilla Tactics.mp3"
   },
   {
    "title": "Ice and Snow",
@@ -1873,7 +1994,8 @@
     "Mysterious",
     "Intense"
    ],
-   "bpm": 145
+   "bpm": 145,
+   "fast": "music/Underscoring_mp3/Ice and Snow.mp3"
   },
   {
    "title": "Magic in the Garden",
@@ -1889,7 +2011,8 @@
     "Mysterious",
     "Intense"
    ],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Underscoring_mp3/Magic in the Garden.mp3"
   },
   {
    "title": "Patron Saint of Heists",
@@ -1904,7 +2027,8 @@
     "Mysterious",
     "Intense"
    ],
-   "bpm": 113
+   "bpm": 113,
+   "fast": "music/Underscoring_mp3/Patron Saint of Heists.mp3"
   },
   {
    "title": "Slice of Life",
@@ -1920,7 +2044,8 @@
     "Mysterious",
     "Intense"
    ],
-   "bpm": 144
+   "bpm": 144,
+   "fast": "music/Underscoring_mp3/Slice of Life.mp3"
   },
   {
    "title": "Stunted Adventure",
@@ -1935,7 +2060,8 @@
     "Mysterious",
     "Intense"
    ],
-   "bpm": 136
+   "bpm": 136,
+   "fast": "music/Underscoring_mp3/Stunted Adventure.mp3"
   },
   {
    "title": "The Drama",
@@ -1951,7 +2077,8 @@
     "Dark",
     "Mysterious"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Underscoring_mp3/The Drama.mp3"
   },
   {
    "title": "Travelers Notebook",
@@ -1966,7 +2093,8 @@
     "Mysterious",
     "Intense"
    ],
-   "bpm": 123
+   "bpm": 123,
+   "fast": "music/Underscoring_mp3/Travelers Notebook.mp3"
   },
   {
    "title": "Advertime",
@@ -1982,7 +2110,8 @@
     "Bouncy",
     "Uplifting"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Uplifting_mp3/Advertime.mp3"
   },
   {
    "title": "And Just Like That",
@@ -1998,7 +2127,8 @@
     "Bouncy",
     "Uplifting"
    ],
-   "bpm": 124
+   "bpm": 124,
+   "fast": "music/Uplifting_mp3/And Just Like That.mp3"
   },
   {
    "title": "Bar Brawl",
@@ -2015,7 +2145,8 @@
     "Bright",
     "Bouncy"
    ],
-   "bpm": 94
+   "bpm": 94,
+   "fast": "music/Uplifting_mp3/Bar Brawl.mp3"
   },
   {
    "title": "City Sunshine",
@@ -2031,7 +2162,8 @@
     "Bouncy",
     "Uplifting"
    ],
-   "bpm": 85
+   "bpm": 85,
+   "fast": "music/Uplifting_mp3/City Sunshine.mp3"
   },
   {
    "title": "From Page to Practice",
@@ -2047,7 +2179,8 @@
     "Bouncy",
     "Uplifting"
    ],
-   "bpm": 161
+   "bpm": 161,
+   "fast": "music/Uplifting_mp3/From Page to Practice.mp3"
   },
   {
    "title": "Happy Whistling Ukulele",
@@ -2063,7 +2196,8 @@
     "Bouncy",
     "Uplifting"
    ],
-   "bpm": 130
+   "bpm": 130,
+   "fast": "music/Uplifting_mp3/Happy Whistling Ukulele.mp3"
   },
   {
    "title": "Inspiration",
@@ -2079,7 +2213,8 @@
     "Bouncy",
     "Uplifting"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Uplifting_mp3/Inspiration.mp3"
   },
   {
    "title": "Inventing Flight",
@@ -2095,7 +2230,8 @@
     "Bright",
     "Bouncy"
    ],
-   "bpm": 144
+   "bpm": 144,
+   "fast": "music/Uplifting_mp3/Inventing Flight.mp3"
   },
   {
    "title": "Limit 70",
@@ -2112,7 +2248,8 @@
     "Grooving",
     "Bouncy"
    ],
-   "bpm": 103
+   "bpm": 103,
+   "fast": "music/Uplifting_mp3/Limit 70.mp3"
   },
   {
    "title": "Motions",
@@ -2128,7 +2265,8 @@
     "Bouncy",
     "Uplifting"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/Uplifting_mp3/Motions.mp3"
   },
   {
    "title": "Pickled Pink",
@@ -2145,7 +2283,8 @@
     "Bouncy",
     "Uplifting"
    ],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Uplifting_mp3/Pickled Pink.mp3"
   },
   {
    "title": "Screen Saver",
@@ -2161,7 +2300,8 @@
     "Bouncy",
     "Uplifting"
    ],
-   "bpm": 119
+   "bpm": 119,
+   "fast": "music/Uplifting_mp3/Screen Saver.mp3"
   },
   {
    "title": "Stereotype News",
@@ -2177,7 +2317,8 @@
     "Bouncy",
     "Uplifting"
    ],
-   "bpm": 129
+   "bpm": 129,
+   "fast": "music/Uplifting_mp3/Stereotype News.mp3"
   },
   {
    "title": "Still Pickin",
@@ -2193,7 +2334,8 @@
     "Bouncy",
     "Uplifting"
    ],
-   "bpm": 100
+   "bpm": 100,
+   "fast": "music/Uplifting_mp3/Still Pickin.mp3"
   },
   {
    "title": "Ukulele Song",
@@ -2209,7 +2351,8 @@
     "Bouncy",
     "Uplifting"
    ],
-   "bpm": 90
+   "bpm": 90,
+   "fast": "music/Uplifting_mp3/Ukulele Song.mp3"
   },
   {
    "title": "Aquatic City Vanished",
@@ -2224,7 +2367,8 @@
     "Grooving",
     "Mystical"
    ],
-   "bpm": 89
+   "bpm": 89,
+   "fast": "music/World_mp3/Aquatic City Vanished.mp3"
   },
   {
    "title": "Bavarian Seascape",
@@ -2239,7 +2383,8 @@
     "Grooving",
     "Mystical"
    ],
-   "bpm": 110
+   "bpm": 110,
+   "fast": "music/World_mp3/Bavarian Seascape.mp3"
   },
   {
    "title": "Bollywood Groove",
@@ -2255,7 +2400,8 @@
     "Grooving",
     "Mystical"
    ],
-   "bpm": 80
+   "bpm": 80,
+   "fast": "music/World_mp3/Bollywood Groove.mp3"
   },
   {
    "title": "Breaking Bollywood",
@@ -2271,7 +2417,8 @@
     "Mysterious",
     "Grooving"
    ],
-   "bpm": 70
+   "bpm": 70,
+   "fast": "music/World_mp3/Breaking Bollywood.mp3"
   },
   {
    "title": "Connecting Rainbows",
@@ -2287,7 +2434,8 @@
     "Grooving",
     "Mystical"
    ],
-   "bpm": 88
+   "bpm": 88,
+   "fast": "music/World_mp3/Connecting Rainbows.mp3"
   },
   {
    "title": "Coy Koi",
@@ -2303,7 +2451,8 @@
     "Grooving",
     "Mystical"
    ],
-   "bpm": 161
+   "bpm": 161,
+   "fast": "music/World_mp3/Coy Koi.mp3"
   },
   {
    "title": "Cumbish",
@@ -2320,7 +2469,8 @@
     "Relaxed",
     "Grooving"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/World_mp3/Cumbish.mp3"
   },
   {
    "title": "Del Rio Bravo",
@@ -2337,7 +2487,8 @@
     "Relaxed",
     "Grooving"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/World_mp3/Del Rio Bravo.mp3"
   },
   {
    "title": "Desert Conflict",
@@ -2353,7 +2504,8 @@
     "Grooving",
     "Mystical"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/World_mp3/Desert Conflict.mp3"
   },
   {
    "title": "Experimental Test Subject",
@@ -2370,7 +2522,8 @@
     "Grooving",
     "Mystical"
    ],
-   "bpm": 145
+   "bpm": 145,
+   "fast": "music/World_mp3/Experimental Test Subject.mp3"
   },
   {
    "title": "Eye of Forgiveness",
@@ -2386,7 +2539,8 @@
     "Grooving",
     "Mystical"
    ],
-   "bpm": 120
+   "bpm": 120,
+   "fast": "music/World_mp3/Eye of Forgiveness.mp3"
   },
   {
    "title": "Midnight in the Green House",
@@ -2402,7 +2556,8 @@
     "Mysterious",
     "Grooving"
    ],
-   "bpm": 108
+   "bpm": 108,
+   "fast": "music/World_mp3/Midnight in the Green House.mp3"
   },
   {
    "title": "Shenzhen Nightlife",
@@ -2419,7 +2574,8 @@
     "Grooving",
     "Mystical"
    ],
-   "bpm": 129
+   "bpm": 129,
+   "fast": "music/World_mp3/Shenzhen Nightlife.mp3"
   },
   {
    "title": "Village Tarantella",
@@ -2436,7 +2592,8 @@
     "Grooving",
     "Mystical"
    ],
-   "bpm": 144
+   "bpm": 144,
+   "fast": "music/World_mp3/Village Tarantella.mp3"
   },
   {
    "title": "Windy Old Weather",
@@ -2453,7 +2610,8 @@
     "Grooving",
     "Mystical"
    ],
-   "bpm": 96
+   "bpm": 96,
+   "fast": "music/World_mp3/Windy Old Weather.mp3"
   }
  ]
 }
