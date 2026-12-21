@@ -181,20 +181,20 @@ def test_speeds_are_kept_and_older_edits_had_none():
         data = project.snapshot(e, clips, "", None, (3840, 2160), "hevc", "hdr", video, shots)
         f = project.save(data, project.edit_file(video))
         saved = project.load(f)
-        assert (saved.slow_motion, saved.speed_up, saved.beat_speed) == (True, True, False)
+        assert (saved.slow_motion, saved.speed_up, saved.beat_speed, saved.slow_high_rate) == (True, True, False, True)
         assert sorted(v.get("speed", 1) for v in saved.video_shots) == sorted(s.speed for s in e.active())
         base = make(6)
         again, kept = project.restore(base, [s.clip for s in base.shots], saved, found_all(saved))
-        assert (again.slow_motion, again.speed_up, again.beat_speed) == (True, True, False)
+        assert (again.slow_motion, again.speed_up, again.beat_speed, again.slow_high_rate) == (True, True, False, True)
         again.motions = {s.clip.key: e.motions[s.clip.key] for s in again.shots if s.clip.key in e.motions}
         edit.fit(again)
         assert state(again) == before and [s.speed for s in again.shots] == speeds
         assert [s.speed_set for s in again.shots] == [s.speed_set for s in e.shots]
-        for key in ("slow_motion", "speed_up", "beat_speed"):
+        for key in ("slow_motion", "speed_up", "beat_speed", "slow_high_rate"):
             del data[key]                        # saved before speed existed
         project.save(data, f)
         old = project.load(f)
-        assert (old.slow_motion, old.speed_up, old.beat_speed) == (False, False, False)
+        assert (old.slow_motion, old.speed_up, old.beat_speed, old.slow_high_rate) == (False, False, False, False)
 
 
 def test_changed_moments_are_kept_as_in_the_video():

@@ -71,7 +71,7 @@ def main() -> int:
     w.beat_box.setChecked(True)
     w.steady_box.setChecked(True)
     w.hold_box.setChecked(True)
-    for box in (w.slow_box, w.fast_box, w.beat_speed_box):
+    for box in (w.slow_box, w.fast_box, w.beat_speed_box, w.rate_box):
         box.setChecked(True)
     w.order_box.setCurrentIndex(w.order_box.findData("time"))
     for key in ("size_tall", "size_square"):          # the sizes remembered for the other shapes

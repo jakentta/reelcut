@@ -37,6 +37,7 @@ TOP_PACE = 0.12
 SURE = 0.9            # speeding up only where the movement was followed in this share of the frames
 STEPS = (2.0, 3.0)    # Reelcut's own speeds for speeding up: whole ones, every 2nd or 3rd frame
 BY_HAND = (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0)   # the speeds the user can choose for a shot
+HIGH_RATE = 90.0      # clips filmed at 100 or 120 fps: an option plays every shot from them at half speed
 BEAT_FIT = 0.10       # on the beat: at most this much faster
 SOUND_FOLLOWS = 0.10  # a shot's own sound is kept up to this much faster or slower (sound.py)
 PACE_SPAN = 1.0       # seconds over which the camera's path is taken
@@ -75,6 +76,12 @@ def pace_of(m, start: float, end: float) -> tuple[float, float, float]:
 def smooth_enough(clip, speed: float) -> bool:
     """Whether the clip has enough frames for this speed to look smooth."""
     return (clip.fps or 30.0) * speed >= SMOOTH_RATE - 0.5
+
+
+def high_rate(clip) -> bool:
+    """Filmed at 100 or 120 frames a second (often for slow motion): at half speed a 50 or 60 fps video
+    still shows 50-60 of its own frames a second, (nearly) every one the camera took."""
+    return (clip.fps or 0.0) >= HIGH_RATE
 
 
 def choose(clip, m, start: float, end: float, slow_motion: bool, speed_up: bool) -> tuple[float, str]:

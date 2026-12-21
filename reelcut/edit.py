@@ -93,7 +93,8 @@ class EditShot:
     speed: float = 1.0              # how fast it plays (2 = twice as fast): its length in the video is
                                     # its part of the clip divided by this (speed.py)
     speed_set: float | None = None  # the speed set by hand; None = Reelcut decides
-    speed_why: str = ""             # why it has its speed: "fast" (slow motion), "slow" (sped up), "beat"
+    speed_why: str = ""             # why it has its speed: "fast" (slow motion), "rate" (filmed at 100 or
+                                    # 120 fps, all slowed), "slow" (sped up), "beat"
                                     # (a little faster, to keep its footage on the beat), "hand", "" (as filmed)
     speed_short: bool = False       # the speed set by hand was more than the clip had footage for
 
@@ -157,6 +158,7 @@ class Edit:
     stretch: float = field(default=1.0, compare=False, repr=False)
                                     # shots may run this x the style's longest (set by fit, see STRETCH)
     slow_motion: bool = True        # slow down shots where the picture moves fast (speed.py)
+    slow_high_rate: bool = True     # every shot from a clip filmed at 100 or 120 fps plays at half speed
     speed_up: bool = False          # speed up slow, steady passes (an option: off unless chosen)
     beat_speed: bool = True         # a little faster, rather than trim a shot to put its cut on a beat
     motions: dict | None = field(default=None, compare=False, repr=False)
@@ -787,7 +789,9 @@ def _set_speed(s: EditShot, v: float, act: list[EditShot], views: viewmod.Views)
 
 def _speeds(edit: Edit) -> None:
     """Each shot's speed, for the length the edit gave it (see speed.py): set by hand, or Reelcut's
-    slow motion and speeding up when they are on. Slow motion goes first, as it frees footage."""
+    slow motion and speeding up when they are on. Slow motion goes first, as it frees footage.
+    Clips filmed at 100 or 120 fps are all slowed when that is chosen, whatever the picture does and
+    even when their own sound is heard (at half speed it isn't: whoever films at 120 wants the slow motion)."""
     act = edit.active()
     views = edit.views or viewmod.Views()
     motions = edit.motions or {}
@@ -797,6 +801,9 @@ def _speeds(edit: Edit) -> None:
             continue
         if s.speed_set is not None:
             plans.append((s, s.speed_set, "hand"))
+            continue
+        if edit.slow_high_rate and speedmod.high_rate(s.clip):
+            plans.append((s, speedmod.SLOW, "rate"))
             continue
         quiet = edit.keep_sound and s.clip.audio          # its sound is heard: no big speed changes
         v, why = speedmod.choose(s.clip, motions.get(s.clip.key), s.start, s.end,
@@ -813,9 +820,9 @@ def _speeds(edit: Edit) -> None:
                     _set_speed(s, most, act, views)
                 s.speed_short = True
             s.speed_why = "hand"
-        elif why == "fast":
+        elif why in ("fast", "rate"):
             if _set_speed(s, v, act, views):
-                s.speed_why = "fast"
+                s.speed_why = why
         else:
             m = motions.get(s.clip.key)
             for step in [x for x in speedmod.STEPS if x <= v][::-1]:

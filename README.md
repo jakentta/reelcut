@@ -82,8 +82,11 @@ are left exactly as filmed.
 Shots where the picture moves fast (a quick turn, a fast fly-by) play in slow motion, at half
 speed: only clips filmed at 50 frames a second or more, so that it stays smooth. Slow, steady
 passes can play 2 or 3 times as fast instead, so they don't drag; that one is off unless you tick
-it, and the note under it names the shots it would speed up. Either way a shot keeps its length
-in the video: it shows less of its clip, or more. You can set any shot's speed yourself, from a
+it, and the note under it names the shots it would speed up. Clips filmed at 100 or 120 frames
+a second (a GoPro's slow-motion setting) all play at half speed, whatever the picture does: in a
+50 or 60 fps video that shows (nearly) every frame the camera took. That option shows only when
+there are such clips, and you can untick it. Either way a shot keeps its length in the video: it
+shows less of its clip, or more. You can set any shot's speed yourself, from a
 quarter speed to 4 times as fast. With cuts on the beat, a shot that a cut would trim a little
 plays up to 10 % faster instead, too little to notice, and keeps all of its moment.
 

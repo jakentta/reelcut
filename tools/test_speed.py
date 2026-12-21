@@ -137,6 +137,35 @@ def test_set_by_hand():
     assert all(s.speed == 1 for s in e2.active())
 
 
+def test_clips_filmed_at_100_or_120_fps_all_play_at_half_speed():
+    def edit_with_fast_clips(on: bool) -> edit.Edit:
+        e = make(4)
+        for s in e.shots:
+            s.clip.fps = {"DJI_0000.MP4": 119.88, "DJI_0002.MP4": 100.0}.get(s.clip.path.name, 59.94)
+            s.clip.audio = True
+        e.motions = {s.clip.key: motion(90, across=0.02) for s in e.shots}      # slow passes, not fast ones
+        e.slow_high_rate, e.speed_up, e.keep_sound = on, True, True            # its own sound is heard too
+        return e
+
+    plain, e = edit_with_fast_clips(False), edit_with_fast_clips(True)
+    edit.fit(plain)
+    edit.fit(e)
+    assert all(s.speed == 1 for s in plain.active())          # (sound heard: no other speed changes)
+    a = e.active()
+    fast = [s for s in a if s.clip.fps >= 90]
+    assert len(fast) == 2 and all(s.speed == 0.5 and s.speed_why == "rate" for s in fast)
+    assert all(abs(s.source_length - s.length / 2) < 1e-6 for s in fast)
+    assert all(s.pick_start - 1e-6 <= s.start and s.end <= s.pick_end + 1e-6 for s in fast)   # the AI's moment
+    assert all(s.speed == 1 for s in a if s.clip.fps < 90)
+    assert np.allclose([s.length for s in a], [s.length for s in plain.active()], atol=1e-6)  # lengths kept
+    assert speed.high_rate(fast[0].clip) and not speed.high_rate(clip(5))
+    # Set by hand, a shot keeps the user's speed.
+    fast[0].speed_set = 1.0
+    edit.fit(e)
+    assert fast[0].speed == 1 and fast[0].speed_why == "hand" and fast[1].speed == 0.5
+    _check_room(e)
+
+
 def test_a_little_faster_keeps_the_footage_on_the_beat():
     def fitted(on: bool) -> edit.Edit:
         e = make(8, styles_beat)
