@@ -31,13 +31,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import paths
-from .media import CONVERTED, cache_key
+from .media import cache_key, file_key
 
 UNUSED_DAYS = 60
 MARK = "last-used"
 BIG = ("stills",)                                   # folders of a clip that can be made again
-BIG_FILES = re.compile(r"preview-v\d+\.mp4$")       # ... and files
-VERSIONED = re.compile(r"^(preview|light|motion|camera|standout)-v(\d+)\.(mp4|json|npz)$")
+BIG_FILES = re.compile(r"preview(-tall)?-v\d+\.mp4$")   # ... and files
+VERSIONED = re.compile(r"^(preview|preview-tall|light|motion|camera|standout)-v(\d+)\.(mp4|json|npz)$")
 NOT_CLIPS = {"luts", "music", "music-library", "preview", "sound"}
 
 
@@ -49,8 +49,8 @@ def key_of(path: Path) -> str:
 
 def is_kept(key: str, keep) -> bool:
     """Whether a clip's folder belongs to a clip in `keep` (keys from key_of), also when it holds the
-    converted version of flat footage."""
-    return key in keep or key.rsplit(CONVERTED, 1)[0] in keep
+    converted version of flat footage or a clip that is turned the right way up."""
+    return key in keep or file_key(key) in keep
 
 
 def mark_used(key: str) -> None:
@@ -78,7 +78,7 @@ def _size(p: Path) -> int:
 
 def _current_versions() -> dict[str, int]:
     from . import camera, light, proxies, standout, steady
-    return {"preview": proxies.VERSION, "light": light.VERSION, "motion": steady.VERSION, "camera": camera.VERSION,
+    return {"preview": proxies.VERSION, "preview-tall": proxies.VERSION, "light": light.VERSION, "motion": steady.VERSION, "camera": camera.VERSION,
             "standout": standout.VERSION}
 
 

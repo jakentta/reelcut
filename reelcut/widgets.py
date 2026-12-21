@@ -141,8 +141,11 @@ def thumb(path: Path, w: int, h: int) -> QPixmap:
 
 # --- the clips to look at -------------------------------------------------------------------------
 def picture_text(clip) -> str:
-    w, h = clip.width, clip.height
-    size = "4K" if (w, h) == (3840, 2160) else "2.7K" if w == 2688 else f"{h}p" if w * 9 == h * 16 else f"{w}×{h}"
+    w, h = max(clip.width, clip.height), min(clip.width, clip.height)
+    size = "4K" if (w, h) == (3840, 2160) else "2.7K" if w == 2688 else f"{h}p" if w * 9 == h * 16 else \
+        f"{clip.width}×{clip.height}"
+    if clip.height > clip.width:
+        size += " upright"
     hdr = {"hlg": "  ·  HDR (HLG)", "pq": "  ·  HDR (PQ)"}.get(clip.colour, "")
     if clip.log:
         hdr = f"  ·  {clip.log}" + (", converted" if clip.conversion else "")

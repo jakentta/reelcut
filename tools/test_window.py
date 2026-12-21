@@ -58,7 +58,7 @@ def main() -> int:
     qapp = QApplication(sys.argv)
     rapp.dark(qapp)
     problems: list[str] = []
-    rapp.MainWindow.problem = lambda self, msg: problems.append(msg)
+    rapp.MainWindow.problem = lambda self, msg, *a: problems.append(msg)
     QMessageBox.exec = lambda self: 0                       # the "video is ready" box
     for name in ("information", "warning", "critical", "question"):   # any other box fails the test at once
         setattr(QMessageBox, name, staticmethod(lambda *a, **k: problems.append(f"a box: {a[2] if len(a) > 2 else a}")))

@@ -53,7 +53,8 @@ WHAT IS IN THIS FOLDER
 
 
 IF SOMETHING DOESN'T WORK
-The logs are in %USERPROFILE%\.reelcut\logs (reelcut.log, ollama.log, render.log).
+The logs are in %USERPROFILE%\.reelcut\logs (reelcut.log, ollama.log, render.log). When a
+video can't be made, its own log is kept there too (failed-video and the time).
 To check every part of this copy of Reelcut, open a command prompt in this folder and run:
     Reelcut.exe --self-check "%USERPROFILE%\Desktop\Reelcut check.txt"
 It writes a short report to that file: each line says "ok" or what went wrong.

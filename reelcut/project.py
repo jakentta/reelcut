@@ -7,6 +7,9 @@ trimmed, brightness), plus a record of exactly what went into the video.
 Reopening reads the clips again (the AI's answers are remembered, so it takes seconds) and puts
 every shot back as it was. If the AI's moments have changed since (new interests, a newer
 Reelcut), a shot that no longer matches one of them is kept exactly as it was in the video.
+
+The edit that is open in the window is saved the same way, by itself, a few seconds after every
+change (open_edit_file), so closing Reelcut, an update or a crash loses nothing.
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from . import edit as edits
+from . import paths
 from . import speed as speedmod
 from .looks import Grade
 from .media import Clip
@@ -28,6 +32,7 @@ from .titles import Titles
 SUFFIX = ".reelcut"
 VERSION = 1
 KEPT_NOTE = "As in the saved video"
+LEFT_NOTE = "As you left it"             # the same, for an edit that no video was made of yet
 
 
 class NotAnEdit(Exception):
@@ -71,6 +76,28 @@ class Saved:
 
 def edit_file(video: Path) -> Path:
     return video.with_suffix(SUFFIX)
+
+
+def open_edit_file() -> Path:
+    """Where the edit that is open in the window is saved by itself (see app._keep_edit)."""
+    return paths.data_dir() / f"open-edit{SUFFIX}"
+
+
+def about(path: Path) -> dict | None:
+    """What a saved edit is, in short, for the first page: how many `clips` and `shots`, its `length`
+    in seconds and when it was `saved`. None when there is none, or it can't be opened."""
+    try:
+        saved = load(path)
+        d = json.loads(saved.path.read_text(encoding="utf-8"))
+        used = [s for s in saved.shots if s.get("user") or (s.get("user") is None and s.get("auto"))]
+        length = sum((float(s["end"]) - float(s["start"])) / _speed(s.get("speed") or 1.0) for s in used)
+        length -= sum(float(j[1]) for j in d.get("joins", []))
+        when = datetime.fromisoformat(d["saved"])
+    except (NotAnEdit, OSError, ValueError, KeyError, TypeError, IndexError, AttributeError):
+        return None
+    if not used or not saved.clips:
+        return None
+    return {"clips": len(saved.clips), "shots": len(used), "length": length, "saved": when, "video": saved.video}
 
 
 def find_edit(path: Path) -> Path | None:
@@ -253,6 +280,7 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
     used: set[int] = set()
     shots: list[edits.EditShot] = []
     kept = 0
+    kept_note = KEPT_NOTE if saved.video else LEFT_NOTE
     for d in saved.shots:
         clip = clip_of.get(d.get("clip"))
         if clip is None:
@@ -283,7 +311,7 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
             else:
                 continue                  # a shot that wasn't used and the AI no longer offers
             if in_video:
-                s.user, s.locked, s.note = True, True, KEPT_NOTE
+                s.user, s.locked, s.note = True, True, kept_note
                 s.start, s.end = start, end
                 kept += 1
             elif d.get("user") is False:

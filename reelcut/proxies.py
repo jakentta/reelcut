@@ -25,7 +25,8 @@ VERSION = 2           # 2: HLG converted by colour.py (highlights kept, not cut 
 
 
 def proxy_path(clip: Clip) -> Path:
-    return paths.cache_dir() / clip.key / f"preview-v{VERSION}.mp4"
+    tall = "-tall" if clip.height > clip.width else ""       # (made 304 x 540 before, too small for a wide video)
+    return paths.cache_dir() / clip.key / f"preview{tall}-v{VERSION}.mp4"
 
 
 def ready(clip: Clip) -> bool:
@@ -33,9 +34,11 @@ def ready(clip: Clip) -> bool:
 
 
 def _size(clip: Clip) -> tuple[int, int]:
-    if clip.width * HEIGHT >= clip.height * WIDTH:          # wider than 16:9 (or exactly)
-        return WIDTH, max(2, round(WIDTH * clip.height / clip.width / 2) * 2)
-    return max(2, round(HEIGHT * clip.width / clip.height / 2) * 2), HEIGHT
+    """At most 960 x 540, or 540 x 960 for footage filmed upright."""
+    w, h = (WIDTH, HEIGHT) if clip.width >= clip.height else (HEIGHT, WIDTH)
+    if clip.width * h >= clip.height * w:                   # wider than that shape (or exactly)
+        return w, max(2, round(w * clip.height / clip.width / 2) * 2)
+    return max(2, round(h * clip.width / clip.height / 2) * 2), h
 
 
 def _command(clip: Clip, out: Path, gpu: bool) -> list[str]:
@@ -43,7 +46,8 @@ def _command(clip: Clip, out: Path, gpu: bool) -> list[str]:
     sw = "p010le" if clip.bit_depth > 8 else "nv12"
     chain = [f"fps={FPS}"]
     if gpu:
-        chain += [f"scale_cuda={w}:{h}", "hwdownload", f"format={sw}"]
+        across, down = clip.as_stored(w, h)
+        chain += [f"scale_cuda={across}:{down}", "hwdownload", f"format={sw}", *clip.upright]
     else:
         chain.append(f"scale={w}:{h}:flags=bicubic")
     if colour_filter(clip):

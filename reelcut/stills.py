@@ -62,7 +62,8 @@ def _command(clip: Clip, out_dir: Path, gpu: bool, every_frame: bool) -> list[st
     if every_frame:
         chain.append(f"fps={1 / STEP:g}")
     if gpu:
-        chain += [f"scale_cuda={w}:{h}", "hwdownload", f"format={sw}"]
+        across, down = clip.as_stored(w, h)
+        chain += [f"scale_cuda={across}:{down}", "hwdownload", f"format={sw}", *clip.upright]
     else:
         chain.append(f"scale={w}:{h}:flags=bicubic")
     if colour:

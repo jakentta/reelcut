@@ -20,6 +20,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 _DJI_NAME = re.compile(r"DJI_(\d{14})_")
 
 
+TURNED = "-turned"       # in the cache key of a clip filmed on its side or upside down
 CONVERTED = "-lut"       # in the cache key of flat footage that is converted
 
 
@@ -31,7 +32,7 @@ class Cancelled(Exception):
 class Clip:
     path: Path
     duration: float
-    width: int
+    width: int               # the right way up (see `turned`)
     height: int
     fps: float
     codec: str
@@ -48,6 +49,7 @@ class Clip:
     log: str = ""            # filmed in a flat colour meant to be converted: "D-Log M" (see camera.log_profile)
     conversion: str = ""     # ... the .cube file that turns it into normal colour, in Reelcut's looks folder
     conversion_name: str = ""   # ... and what the user's file was called
+    turned: int = 0          # degrees clockwise (90, 180, 270) that put the picture in the file the right way up
 
     @property
     def name(self) -> str:
@@ -78,9 +80,22 @@ class Clip:
     @property
     def key(self) -> str:
         """Identifies this exact file for the caches: path, size and modification time. Flat footage
-        that is converted looks different, so its stills, preview copy and answers are its own."""
+        that is converted looks different, so its stills, preview copy and answers are its own. So
+        are a turned clip's: up to version 0.11.2 they were made lying on their side."""
         key = cache_key(self.path, self.size, self.mtime_ns)
+        if self.turned:
+            key += f"{TURNED}{self.turned}"
         return f"{key}{CONVERTED}{self.conversion[:6]}" if self.conversion else key
+
+    @property
+    def upright(self) -> list[str]:
+        """The ffmpeg steps that put the picture the right way up. Needed only for pictures that were
+        worked on in the graphics card's own memory (stills, preview copies): others ffmpeg turns itself."""
+        return {90: ["transpose=clock"], 180: ["hflip", "vflip"], 270: ["transpose=cclock"]}.get(self.turned, [])
+
+    def as_stored(self, w: int, h: int) -> tuple[int, int]:
+        """The size `w` x `h` of the picture as it lies in the file, before `upright`."""
+        return (h, w) if self.turned in (90, 270) else (w, h)
 
     def describe(self) -> str:
         colour = {"hlg": "HLG", "pq": "HDR (PQ)", "normal": "normal colour"}[self.colour]
@@ -102,6 +117,26 @@ def _cache_key(path: str, size: int, mtime_ns: int) -> str:
     the full name of the file took most of the time a new cut took."""
     raw = f"{str(Path(path).resolve()).lower()}|{size}|{mtime_ns}"
     return f"{Path(path).stem}-{hashlib.sha1(raw.encode()).hexdigest()[:12]}"
+
+
+_KEY = re.compile(rf"(.*-[0-9a-f]{{12}})(?:{TURNED}\d+)?(?:{CONVERTED}.*)?")
+
+
+def file_key(key: str) -> str:
+    """The cache key of the file itself, from the key of a clip that is turned or converted."""
+    m = _KEY.fullmatch(key)
+    return m.group(1) if m else key
+
+
+def _turned(stream: dict) -> int:
+    """How far the picture has to be turned, clockwise, to be the right way up. A camera held on its
+    side or upside down records as always and only marks the file; players turn it by that mark."""
+    for d in stream.get("side_data_list") or []:
+        if "rotation" in d:
+            angle = -float(d["rotation"]) % 360
+            quarters = round(angle / 90)
+            return quarters % 4 * 90 if abs(angle - quarters * 90) <= 2 else 0
+    return 0
 
 
 def _bit_depth(pix_fmt: str, bits_raw: str | None) -> int:
@@ -132,7 +167,8 @@ def _recorded(path: Path, tags: dict, mtime: float) -> datetime:
 def probe(path: Path) -> Clip:
     cmd = [str(paths.ffmpeg_tool("ffprobe")), "-v", "error",
            "-show_entries", "stream=codec_type,codec_name,width,height,r_frame_rate,avg_frame_rate,pix_fmt,"
-           "bits_per_raw_sample,color_transfer,color_primaries,color_space:format=duration:format_tags",
+           "bits_per_raw_sample,color_transfer,color_primaries,color_space:stream_side_data=rotation:"
+           "format=duration:format_tags",
            "-of", "json", str(path)]
     out = subprocess.run(cmd, capture_output=True, text=True, creationflags=NO_WINDOW)
     if out.returncode != 0:
@@ -152,11 +188,14 @@ def probe(path: Path) -> Clip:
         fps = 0.0
     st = path.stat()
     pix_fmt = s.get("pix_fmt", "")
+    turned = _turned(s)
+    size = int(s.get("width") or 0), int(s.get("height") or 0)
+    width, height = size[::-1] if turned in (90, 270) else size
     clip = Clip(
         path=path,
         duration=float(fmt.get("duration") or 0.0),
-        width=int(s.get("width") or 0),
-        height=int(s.get("height") or 0),
+        width=width,
+        height=height,
         fps=fps,
         codec=s.get("codec_name", "?"),
         pix_fmt=pix_fmt,
@@ -169,6 +208,7 @@ def probe(path: Path) -> Clip:
         size=st.st_size,
         mtime_ns=st.st_mtime_ns,
         audio=any(x.get("codec_type") == "audio" for x in streams),
+        turned=turned,
     )
     if clip.bit_depth > 8 and clip.colour == "normal":      # flat footage says "normal colour" in the file's labels
         from . import camera

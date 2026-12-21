@@ -51,7 +51,7 @@ def pace(m) -> np.ndarray:
         fps = m.fps
         h = max(1, int(round(PACE_SPAN * fps / 2)))
         x = np.asarray(m.x, dtype=float)
-        y = np.asarray(m.y, dtype=float) * (9 / 16)                 # in widths too
+        y = np.asarray(m.y, dtype=float) * (m.unit[1] / m.unit[0])  # in widths too
         spread = np.zeros_like(x)
         if m.left is not None and m.right is not None:
             spread = np.cumsum(np.nan_to_num(np.asarray(m.right)[:, 0] - np.asarray(m.left)[:, 0]))

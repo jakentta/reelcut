@@ -218,6 +218,41 @@ def test_changed_moments_are_kept_as_in_the_video():
     assert [(s.clip.key, s.start, s.end) for s in again.active()] == used and abs(again.total() - 40) < 0.01
 
 
+def test_the_open_edit_saved_by_itself():
+    """The edit open in the window, saved without a video: what the first page says about it."""
+    e = make(6)
+    e.length_mode, e.target = "target", 40
+    edit.fit(e)
+    e.active()[0].user = False
+    edit.fit(e)
+    clips = list({s.clip.key: s.clip for s in e.shots}.values())
+    with tempfile.TemporaryDirectory() as d:
+        f = Path(d) / "open-edit.reelcut"
+        assert project.about(f) is None                                    # none yet
+        project.save(project.snapshot(e, clips, "lone trees", None, (3840, 2160), "hevc", "hdr", Path(""), []), f)
+        got = project.about(f)
+        assert (got["clips"], got["shots"], got["video"]) == (len(clips), len(e.active()), ""), got
+        assert abs(got["length"] - e.total()) < 0.02, (got["length"], e.total())
+        saved = project.load(f)
+        base = make(6)
+        again, kept = project.restore(base, [s.clip for s in base.shots], saved, found_all(saved))
+        assert kept == 0 and state(again) == state(e)
+        # The AI's moments have changed since: kept, with words that fit an edit no video was made of.
+        moved = make(6)
+        for s in moved.shots:
+            s.pick_start, s.pick_end = s.pick_start + 1.5, s.pick_end + 1.5
+        again, kept = project.restore(moved, [s.clip for s in moved.shots], saved, found_all(saved))
+        assert kept == len(e.active()) and all(s.note == project.LEFT_NOTE for s in again.active())
+        # Slow motion shows less of the clip in the same time; the length is the video's.
+        e.active()[0].speed_set = 0.5
+        edit.fit(e)
+        project.save(project.snapshot(e, clips, "x", None, (3840, 2160), "hevc", "hdr", Path(""), []), f)
+        assert abs(project.about(f)["length"] - e.total()) < 0.02
+        for broken in ("", "{", "[]", '{"reelcut_edit": 99}', '{"reelcut_edit": 1, "shots": 3}'):
+            f.write_text(broken, encoding="utf-8")
+            assert project.about(f) is None, broken
+
+
 def test_missing_clip_and_moved_folder():
     with tempfile.TemporaryDirectory() as d:
         new = Path(d) / "moved"

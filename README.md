@@ -106,8 +106,13 @@ Clips filmed in DJI's flat D-Log M colour are recognised: Reelcut asks once for 
 conversion file for your camera ([dji.com/lut](https://www.dji.com/lut)) and turns them into
 normal colour before anything else is done with them.
 
+Clips filmed with the camera turned on its side, or upside down, are shown and used the right way
+up. In a wide video, a shot filmed upright is cut to a wide window, which you can drag.
+
 Every video Reelcut makes has its edit saved next to it, so you can reopen it later (drop the
-video into the window), change anything, and make it again.
+video into the window), change anything, and make it again. The edit you are working on is saved by
+itself as well, a few seconds after every change: when you start Reelcut again, **Carry on with it**
+on the first page puts it back as you left it.
 
 Coming next: saving a cut list that Adobe Premiere Pro opens as a ready-made timeline.
 
@@ -409,6 +414,18 @@ first, in 16-bit colour, so the AI, the brightness correction, the Preview and t
 normal colour. This was tested with made-up flat footage, not yet with clips from a drone. For flat
 footage of other makers, choose its `.cube` file as the look instead.
 
+**Clips on their side.** A camera held upright or upside down records the picture as always and
+only marks the file, and players turn it by that mark. Reelcut reads the mark too: the stills the AI
+looks at, the preview copies and the finished video are all the right way up. (Up to version 0.11.2
+it didn't: such a shot lay on its side in the Preview, and a 4K video with one could not be made.)
+
+**When a video can't be made.** FFmpeg, which makes it, stops everything at the first error, so its
+last words say nothing about the cause. Reelcut looks for that first error and tells it in plain
+words where it can (a clip that isn't there, a damaged file, a full disk, too little memory on the
+graphics card). The log of each failed video is kept in `%USERPROFILE%\.reelcut\logs`, the last five.
+In 4K, up to about 17 shots at a time are read on an 8 GB graphics card; with more, the processor reads
+the rest, and the video takes hardly longer.
+
 **Reopening a video.** Next to "Reelcut 2026-12-10 14-05.mp4" Reelcut saves
 "Reelcut 2026-12-10 14-05.reelcut", a small text file with the clips, every setting, and each
 shot's start, end, tick, brightness and colour, plus a record of exactly what went into the video. Drop
@@ -417,6 +434,8 @@ comes back as it was, in a few seconds when the AI has seen the clips before. If
 folder was moved, Reelcut looks for them next to the `Output` folder. If the AI's moments have
 changed since (other interests, a newer Reelcut), the shots that were in the video are kept
 exactly as they were. Making the video again saves a new file; nothing is overwritten.
+The edit that is open is saved the same way every few seconds, to `open-edit.reelcut` in Reelcut's own
+folder, so a crash, an update or closing Reelcut loses nothing.
 
 **Music and sound.** "Find free music…" asks the AI (shown three stills and what every shot
 shows) which feel the music should have, from Bright, Uplifting, Calming, Epic and ten more, and
@@ -504,7 +523,9 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
 `tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`, `tools\test_space.py`,
 `tools\test_hold.py`, `tools\test_shape.py`, `tools\test_colour.py`, `tools\test_looks.py`,
-`tools\test_speed.py`, `tools\test_player.py` (the player and the length box, in a window nobody sees),
+`tools\test_speed.py`, `tools\test_turned.py` (clips filmed on their side, with small made-up clips),
+`tools\test_player.py` (the player and the length box, in a window nobody sees),
+`tools\test_open_edit.py` (the open edit is never lost, with a stand-in for the AI),
 `tools\test_update.py` (automatic updates, against a web server on this PC
 with a throw-away key, including the hidden install and roll-back scripts),
 `tools\test_update_button.py` (the window's "Check for updates" and "Update now", the same way).

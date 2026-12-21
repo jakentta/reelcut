@@ -52,6 +52,7 @@ class Motion:
     sure: np.ndarray             # the movement into this frame was followed reliably
     left: np.ndarray | None = None   # (frames, 2): the left half's move into each frame (x, y); NaN = unknown
     right: np.ndarray | None = None  # the same for the right half
+    unit: tuple[float, float] = UNIT     # the frame's size in 4K pixels: (2160, 3840) for an upright picture
     _cache: dict = field(default_factory=dict, repr=False, compare=False)
 
     @property
@@ -68,8 +69,8 @@ class Motion:
             fps = self.fps
             jx = self.x - _smooth(self.x, SMOOTH * fps)
             jy = self.y - _smooth(self.y, SMOOTH * fps)
-            step = np.hypot(np.diff(self.x, prepend=self.x[:1]) * UNIT[0],
-                            np.diff(self.y, prepend=self.y[:1]) * UNIT[1]) * fps / (30000 / 1001)
+            step = np.hypot(np.diff(self.x, prepend=self.x[:1]) * self.unit[0],
+                            np.diff(self.y, prepend=self.y[:1]) * self.unit[1]) * fps / (30000 / 1001)
             speed = _smooth(step, 0.2 * fps)
             weight = np.clip((FAST - speed) / (0.4 * FAST), 0.0, 1.0)
             weight[~self.sure] = 0.0
@@ -142,12 +143,12 @@ def for_shot(m: Motion, start: float, end: float) -> Steady:
     both = calm & h[2] if h is not None else None
     if both is not None and both.sum() / m.fps >= LEAST_CALM:
         # What both halves agree on is shake; where they differ is the tracking's own error.
-        same = ((h[0][both] + h[1][both]) / 2) * UNIT
-        differ = ((h[0][both] - h[1][both]) / 2) * UNIT
+        same = ((h[0][both] + h[1][both]) / 2) * m.unit
+        differ = ((h[0][both] - h[1][both]) / 2) * m.unit
         real = np.maximum(0.0, (same ** 2).mean(0) - (differ ** 2).mean(0))
         shake = float(np.sqrt(real.sum()))
     else:
-        shake = float(np.sqrt(np.mean((jx[calm] * UNIT[0]) ** 2 + (jy[calm] * UNIT[1]) ** 2)))
+        shake = float(np.sqrt(np.mean((jx[calm] * m.unit[0]) ** 2 + (jy[calm] * m.unit[1]) ** 2)))
     if shake < SHAKES:
         return Steady(shake, calm_s)
     cx, cy = jx[inside] * w[inside], jy[inside] * w[inside]
@@ -159,6 +160,12 @@ def for_shot(m: Motion, start: float, end: float) -> Steady:
 
 
 # --- following the picture ------------------------------------------------------------------------
+def unit(clip: Clip) -> tuple[float, float]:
+    """The clip's frame in 4K pixels: upright footage is 2160 across and 3840 down."""
+    upright = getattr(clip, "height", 0) > getattr(clip, "width", 0)
+    return UNIT[::-1] if upright else UNIT
+
+
 def _file(clip: Clip) -> Path:
     return paths.cache_dir() / clip.key / f"motion-v{VERSION}.npz"
 
@@ -169,7 +176,7 @@ def cached(clip: Clip) -> Motion | None:
         return None
     try:
         d = np.load(f)
-        return Motion(d["times"], d["x"], d["y"], d["sure"].astype(bool), d["left"], d["right"])
+        return Motion(d["times"], d["x"], d["y"], d["sure"].astype(bool), d["left"], d["right"], unit(clip))
     except (OSError, ValueError, KeyError):
         return None
 
@@ -183,12 +190,14 @@ def measure(clip: Clip, progress=None, cancel=None) -> Motion | None:
     import cv2
 
     src = proxies.make(clip, cancel=cancel)
+    frame = unit(clip)
+    across, down = (TRACK_W, TRACK_H) if frame == UNIT else (TRACK_H, TRACK_W)
     # Frames are read with Reelcut's own ffmpeg (OpenCV's reader garbled some frames in tests).
     cmd = [str(paths.ffmpeg_tool("ffmpeg")), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(src),
-           "-map", "0:v:0", "-vf", f"fps={proxies.FPS},scale={TRACK_W}:{TRACK_H}:flags=area,format=gray",
+           "-map", "0:v:0", "-vf", f"fps={proxies.FPS},scale={across}:{down}:flags=area,format=gray",
            "-f", "rawvideo", "-"]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
-    size = TRACK_W * TRACK_H
+    size = across * down
     rate = 30000 / 1001
     total = max(1, int(getattr(clip, "duration", 0) * rate))
     times, dxs, dys, sure, left, right = [], [], [], [], [], []
@@ -201,7 +210,7 @@ def measure(clip: Clip, progress=None, cancel=None) -> Motion | None:
         fit, agree = cv2.estimateAffinePartial2D(p0, p1, method=cv2.RANSAC, ransacReprojThreshold=1.5)
         if fit is None or agree is None or int(agree.sum()) < least:
             return None
-        return float(fit[0, 2]) / TRACK_W, float(fit[1, 2]) / TRACK_H
+        return float(fit[0, 2]) / across, float(fit[1, 2]) / down
     try:
         while True:
             if cancel and cancel():
@@ -210,7 +219,7 @@ def measure(clip: Clip, progress=None, cancel=None) -> Motion | None:
             if len(raw) < size:
                 break
             t = len(times) / rate
-            g = np.frombuffer(raw, np.uint8).reshape(TRACK_H, TRACK_W)
+            g = np.frombuffer(raw, np.uint8).reshape(down, across)
             whole, halves = None, (nan, nan)
             if prev is not None:
                 pts = cv2.goodFeaturesToTrack(prev, 300, 0.01, 12, blockSize=7)
@@ -220,7 +229,7 @@ def measure(clip: Clip, progress=None, cancel=None) -> Motion | None:
                     p0, p1 = pts[found], nxt[found]
                     if len(p0) >= FEW_POINTS:
                         whole = move(p0, p1, FEW_POINTS)
-                        on_left = p0[:, 0, 0] < TRACK_W / 2
+                        on_left = p0[:, 0, 0] < across / 2
                         halves = tuple(move(p0[side], p1[side], FEW_POINTS // 2) or nan for side in (on_left, ~on_left))
             times.append(t)
             dxs.append(whole[0] if whole else 0.0)
@@ -242,7 +251,8 @@ def measure(clip: Clip, progress=None, cancel=None) -> Motion | None:
         i = np.arange(len(dx_a))
         dx_a[~sure_a] = np.interp(i[~sure_a], i[sure_a], dx_a[sure_a])
         dy_a[~sure_a] = np.interp(i[~sure_a], i[sure_a], dy_a[sure_a])
-    m = Motion(np.array(times), np.cumsum(dx_a), np.cumsum(dy_a), sure_a, np.array(left, float), np.array(right, float))
+    m = Motion(np.array(times), np.cumsum(dx_a), np.cumsum(dy_a), sure_a, np.array(left, float), np.array(right, float),
+               frame)
     f = _file(clip)
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".part.npz")

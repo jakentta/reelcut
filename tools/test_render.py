@@ -4,6 +4,7 @@
 """
 import re
 import sys
+import tempfile
 from datetime import datetime
 from fractions import Fraction
 from pathlib import Path
@@ -183,6 +184,84 @@ def test_exposure_curve_only_where_needed():
     # The Preview's copies are in normal colour already: their own matching curve.
     prev = graph(render.build_command(shots[:1], Path("p.mp4"), render.preview_options())[0])
     assert "lutrgb=r=" in prev and "lut1d" not in prev
+
+def test_the_reason_a_video_failed_is_the_first_error():
+    # What ffmpeg said when a clip lay on its side in a 4K video. Reelcut used to show the last three
+    # lines, which say nothing about it; every line after the first two only follows from it.
+    follows = """[fc#0 @ 0000013d7b54bc80] Error reinitializing filters!
+[fc#0 @ 0000013d7b54bc80] Task finished with error code: -22 (Invalid argument)
+[fc#0 @ 0000013d7b54bc80] Terminating thread with return code -22 (Invalid argument)
+[vost#0:0/hevc_nvenc @ 0000013d7b5ae0c0] [enc:hevc_nvenc @ 0000013d7b550040] Could not open encoder before EOF
+[vost#0:0/hevc_nvenc @ 0000013d7b5ae0c0] Task finished with error code: -22 (Invalid argument)
+[vost#0:0/hevc_nvenc @ 0000013d7b5ae0c0] Terminating thread with return code -22 (Invalid argument)
+[out#0/mp4 @ 0000013d7b5a5ac0] Nothing was written into output file, because at least one of its streams received no packets.
+"""
+    said = """[hevc @ 000002740fdf9f00] Could not find ref with POC 3
+[hevc @ 000002740fdf9f00] Error constructing the frame RPS.
+[Parsed_concat_21 @ 0000013d11396500] Input link in0:v0 parameters (size 2160x3840, SAR 1:1) do not match
+[Parsed_concat_21 @ 0000013d11396500] Failed to configure output pad on Parsed_concat_21
+""" + follows
+    why = render.why_failed(said, 4294967274)
+    assert "“Input link in0:v0 parameters (size 2160x3840, SAR 1:1) do not match”" in why, why
+    # Only the lines that follow: the first of those is better than nothing. Nothing at all: the code.
+    assert "Error reinitializing filters!" in render.why_failed(follows, 4294967274)
+    assert "without saying why (code -22)" in render.why_failed("", 4294967274)
+    assert "crashed (code C0000005)" in render.why_failed("\n", 0xC0000005)
+
+
+def test_known_reasons_are_told_in_plain_words():
+    gone = """[in#1 @ 0000021e1386c980] Error opening input: No such file or directory
+Error opening input file H:\\Clips\\GX01 a.b.MP4.
+Error opening input files: No such file or directory
+"""
+    assert render.why_failed(gone, 1) == "GX01 a.b.MP4 can't be found. Is the disk it is on connected?"
+    cut = """[in#1 @ 00000169f33fb100] moov atom not found
+[in#1 @ 00000169f3423080] Error opening input: Invalid data found when processing input
+Error opening input file C:/clips/cut.mp4.
+"""
+    assert render.why_failed(cut, 1).startswith("cut.mp4 can't be read")
+    # The card's memory can run out in the encoder or in a clip's decoder: the same advice for both.
+    for x in ("[hevc_nvenc @ 0000013d7b550040] OpenEncodeSessionEx failed: out of memory (10): (no details)",
+              "[hevc @ 0000013d7b550040] decoder->cvdl->cuvidCreateDecoder(&decoder->decoder, params) failed -> "
+              "CUDA_ERROR_OUT_OF_MEMORY: out of memory"):
+        assert "graphics card ran out of memory" in render.why_failed(x + "\n[vost#0:0 @ 00] Terminating thread", 1), x
+        # But a clip that no longer fits on the card is read by the processor: not why a video fails.
+        if "cuvid" in x:
+            why = render.why_failed(x + "\n[Parsed_concat_21 @ 00] The sizes do not match", 1)
+            assert "The sizes do not match" in why, why
+    assert "disk is full" in render.why_failed("[out#0/mp4 @ 00] Error writing trailer: No space left on device", 1)
+    assert "driver is too old" in render.why_failed(
+        "[hevc_nvenc @ 00] Driver does not support the required nvenc API version. Required: 13.0 Found: 12.1", 1)
+
+
+def test_a_failed_videos_log_is_kept():
+    logs = render.paths.logs_dir
+    with tempfile.TemporaryDirectory(prefix="reelcut-failed-") as d:
+        render.paths.logs_dir = lambda: Path(d)
+        try:
+            missing = clip(str(Path(d) / "not there.mp4"))
+            for n in range(render.KEEP_FAILED + 2):
+                preview = n == 0
+                out = Path(d) / f"out{n}.mp4"
+                # (the Preview is made from a small copy, which isn't there either)
+                opts = render.preview_options() if preview else render.RenderOptions()
+                try:
+                    render.render([render.Shot(missing, 0, 5)], out, opts)
+                    raise AssertionError("a video from a clip that is not there")
+                except render.Failed as ex:
+                    assert "can't be found" in str(ex), ex
+                    assert ex.log.exists() and ex.log.name.startswith("failed-preview" if preview else "failed-video"), ex.log
+                    assert "Error opening input file" in ex.log.read_text(encoding="utf-8")
+                    assert not out.exists()
+                kept = Path(d) / f"failed-video 2000-01-01 00-00-0{n}.log"      # (as if made at another moment)
+                ex_log = sorted(Path(d).glob("failed-*.log"), key=lambda f: f.stat().st_mtime)[-1]
+                ex_log.replace(kept)
+            assert len(list(Path(d).glob("failed-*.log"))) == render.KEEP_FAILED
+            # A Preview made meanwhile doesn't write over the video's log.
+            assert (Path(d) / "render.log").exists() and (Path(d) / "preview.log").exists()
+        finally:
+            render.paths.logs_dir = logs
+
 
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]

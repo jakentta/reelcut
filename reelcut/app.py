@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 from dataclasses import replace
+from datetime import date, datetime
 from pathlib import Path
 
 import numpy as np
@@ -59,6 +60,7 @@ class Job(QThread):
     def __init__(self, fn, parent=None):
         super().__init__(parent)
         self.fn = fn
+        self.log: Path | None = None        # the file that tells the most about how it failed, if not Reelcut's own
         self._stop = threading.Event()
 
     def cancel(self):
@@ -74,6 +76,7 @@ class Job(QThread):
             self.failed.emit("")
         except Exception as e:   # shown to the user, details in the log
             log.exception("work failed")
+            self.log = getattr(e, "log", None)
             self.failed.emit(str(e) or e.__class__.__name__)
         else:
             self.done.emit(result)
@@ -83,6 +86,13 @@ def _numbers(ns: list[int]) -> str:
     """3 → "3"; [3, 7, 12] → "3, 7 and 12"."""
     ns = [str(n) for n in ns]
     return ns[0] if len(ns) == 1 else ", ".join(ns[:-1]) + " and " + ns[-1]
+
+
+def _day(when: datetime) -> str:
+    """"today at 14:05", "yesterday at 21:44" or "20 December at 9:03"."""
+    days = (date.today() - when.date()).days
+    day = {0: "today", 1: "yesterday"}.get(days) or f"{when.day} {when:%B}" + (f" {when.year}" if days > 300 else "")
+    return f"{day} at {when.hour}:{when:%M}"
 
 
 def heading(text: str) -> QLabel:
@@ -123,8 +133,10 @@ class MainWindow(QMainWindow):
         self._picture: tuple | None = None           # the still shown before/after: (its file, the image)
         self.preview_ready: tuple[Path, list[float]] | None = None    # the newest Preview and its shots' starts
         self._restore: tuple | None = None            # a saved edit waiting for its clips' analysis
-        self.reopened: str = ""                      # the video whose edit is open, if reopened
+        self.reopened: str = ""                      # what the page says about a reopened edit ("" = a new one)
         self.reopen_note: str = ""
+        self.from_video: str = ""                    # the video whose edit is open, if it is one's
+        self._kept: dict | None = None               # the open edit as it was last saved by itself
         self.preview_dir = paths.cache_dir() / "preview"
         self.preview_dir.mkdir(parents=True, exist_ok=True)
         for old in self.preview_dir.glob("*.mp4"):
@@ -146,6 +158,9 @@ class MainWindow(QMainWindow):
         self.compare_timer.timeout.connect(lambda: self._compare())
         self.settle_timer = QTimer(self, singleShot=True, interval=300)     # a slider has come to rest
         self.settle_timer.timeout.connect(self.refresh)
+        self.keep_timer = QTimer(self, interval=3000)                       # the open edit is saved by itself
+        self.keep_timer.timeout.connect(self._keep_edit)
+        self.keep_timer.start()
         QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._space)
         self.resize(1500, 950)
 
@@ -196,9 +211,9 @@ class MainWindow(QMainWindow):
         elif msg:
             self.problem(msg)
 
-    def problem(self, msg: str):
+    def problem(self, msg: str, details: Path | None = None):
         QMessageBox.warning(self, "Reelcut", f"{msg}\n\nMore details are in the log file:\n"
-                                             f"{paths.logs_dir() / 'reelcut.log'}")
+                                             f"{details or paths.logs_dir() / 'reelcut.log'}")
 
     def is_busy(self, name: str) -> bool:
         j = self.jobs.get(name)
@@ -221,6 +236,19 @@ class MainWindow(QMainWindow):
         sub.setStyleSheet("font-size:15px; color:#c8c8c8;")
         lay.addWidget(sub)
         lay.addSpacing(14)
+        self.last_row = QFrame()                   # the edit that was open last, to carry on with
+        self.last_row.setObjectName("details")
+        row = QHBoxLayout(self.last_row)
+        row.setContentsMargins(12, 8, 8, 8)
+        self.last_label = QLabel("")
+        row.addWidget(self.last_label, 1)
+        self.last_btn = QPushButton("Carry on with it")
+        self.last_btn.setToolTip("Puts the edit back as you left it: the same clips, shots, order, trims and settings.\n"
+                                 "Reelcut saves the open edit by itself, a few seconds after every change.")
+        self.last_btn.clicked.connect(self._carry_on)
+        row.addWidget(self.last_btn)
+        self.last_row.hide()
+        lay.addWidget(self.last_row)
         lay.addWidget(heading("Clips"))
         self.clip_list = ClipList()
         self.clip_list.setMinimumHeight(300)
@@ -315,6 +343,7 @@ class MainWindow(QMainWindow):
             QTimer.singleShot(0, lambda: self._add_paths([x for x in saved if x.exists()], quiet=True))
         QTimer.singleShot(3000, lambda: self._tidy(saved))
         self._show_clips()
+        self._show_last()
         return page
 
     # ------------------------------------------------------------------ space
@@ -453,7 +482,8 @@ class MainWindow(QMainWindow):
         except project.NotAnEdit as ex:
             QMessageBox.information(self, "Reelcut", str(ex))
             return
-        self.settings.setValue("last_dir", str(saved.path.parent))
+        if saved.path != project.open_edit_file():
+            self.settings.setValue("last_dir", str(saved.path.parent))
         self._adding += 1
         self._show_clips()
 
@@ -505,6 +535,7 @@ class MainWindow(QMainWindow):
         self.clips = {str(c.path): c for c in clips.values()}
         self._save_clips()
         self.skipped_notes = []
+        self._show_clips()                     # (its buttons were off while the clips were read)
         if saved.interests:
             self.interests.setPlainText(saved.interests)
         self._set_style(saved.style)
@@ -580,7 +611,9 @@ class MainWindow(QMainWindow):
         self._restore = None
         base = edits.from_analysis(a, style=saved.style)
         self.edit, kept = project.restore(base, a.clips, saved, found, project.analysis_context(a))
-        self.reopened = saved.video or saved.path.name
+        mine = saved.path == project.open_edit_file()        # the open edit, saved by itself
+        self.from_video = saved.video
+        self.reopened = "Your last edit" if mine else f"Reopened {saved.video or saved.path.name}"
         self._sync_edit()
         L = self.edit.wanted_length()
         missing = (L - self.edit.total()) if L else 0
@@ -592,9 +625,61 @@ class MainWindow(QMainWindow):
         if notes:
             text.append("not found, so left out: " + ", ".join(notes[:4]) + (" …" if len(notes) > 4 else ""))
         if kept:
-            text.append(f"{kept} shot{'s' if kept != 1 else ''} kept just as in the video "
+            text.append(f"{kept} shot{'s' if kept != 1 else ''} kept just as {'you left them' if mine else 'in the video'} "
                         f"(the AI's moments have changed since)")
         self.reopen_note = "; ".join(text)
+        # What is saved of it already stays as it is until something is changed: with a clip not found
+        # (its disk is off, say), saving at once would drop that clip's shots for good.
+        self._kept = self._edit_now()
+
+    # ------------------------------------------------------------------ the open edit, kept safe
+    def _snapshot(self, video: Path, shots: list, credit: str = "") -> dict:
+        """The open edit, as it is saved next to `video` (made of `shots`), or by itself."""
+        return project.snapshot(self.edit, self.analysis.clips, self.analysis.settings.interests,
+                                self.song.path if self.song else None, self._video_size(), self.codec_box.currentData(),
+                                self.settings.value("colour", "hdr"), video, shots, clip_sound=self._sound_mode(),
+                                music_credit=credit, beat_offset=self.beat_offset_box.value(),
+                                bar_shift=self.bar_shift, titles=self._titles())
+
+    def _edit_now(self) -> dict | None:
+        """The open edit, to compare with what was saved last."""
+        if self.edit is None or self.analysis is None or not self.edit.shots:
+            return None
+        data = self._snapshot(Path(self.from_video), [])
+        data.pop("saved")
+        return data
+
+    def _keep_edit(self):
+        """Saves the open edit by itself when something in it changed (every 3 seconds, and on closing),
+        so that closing Reelcut, an update or a crash loses nothing. The first page offers it again."""
+        try:
+            now = self._edit_now()
+            if now is None or now == self._kept:
+                return
+            self._kept = now                   # (a save that fails is tried again after the next change)
+            project.save({**now, "saved": datetime.now().isoformat(timespec="seconds")}, project.open_edit_file())
+        except Exception:                      # never in the way of the work
+            log.exception("could not save the open edit")
+
+    def _show_last(self):
+        """The row about the last edit on the first page, if there is one."""
+        got = project.about(project.open_edit_file())
+        self.last_row.setVisible(got is not None)
+        if got is None:
+            return
+        n, m = got["shots"], got["clips"]
+        open_now = self.edit is not None
+        text = (f"<b>{'The edit you were in' if open_now else 'Your last edit'}</b>: {n} shot{'s' if n != 1 else ''} from "
+                f"{m} clip{'s' if m != 1 else ''}, {mmss(got['length'])} long")
+        self.last_label.setText(text if open_now else f"{text}  ·  {_day(got['saved'])}")
+        self.last_btn.setText("Back to it" if open_now else "Carry on with it")
+
+    def _carry_on(self):
+        """Back to the edit that is still open, or to the one that was open when Reelcut last closed."""
+        if self.edit is not None and self.analysis is not None:
+            self.pages.setCurrentIndex(2)
+        else:
+            self.open_edit(project.open_edit_file())
 
     def _remove_clips(self, paths: list[str]):
         for p in paths:
@@ -620,6 +705,7 @@ class MainWindow(QMainWindow):
         clips = sorted(self.clips.values(), key=lambda c: (c.recorded, c.name))
         self.clip_list.set_clips(clips, self.seen)
         self.go_btn.setEnabled(not self._adding)        # wait until every clip has been read
+        self.last_btn.setEnabled(not self._adding)
         if self._adding:
             text = "Reading the clips…"
         elif not clips:
@@ -627,7 +713,7 @@ class MainWindow(QMainWindow):
         else:
             total = sum(c.duration for c in clips)
             new = [c for c in clips if not self.seen.get(str(c.path))]
-            text = f"<b>{len(clips)} clips</b>, {total / 60:.0f} minutes of footage."
+            text = f"<b>{len(clips)} clip{'s' if len(clips) != 1 else ''}</b>, {pipeline.minutes(total)} of footage."
             if len(new) < len(clips):
                 text += f" The AI has seen {len(clips) - len(new)} of them before and won't look at those again."
             if new:
@@ -936,10 +1022,12 @@ class MainWindow(QMainWindow):
             j = self.jobs.get(name)
             if j:
                 j.cancel()
+        self._show_last()
         self.pages.setCurrentIndex(0 if self.analysis is None else 2)
 
     def _analysis_failed(self, msg):
         self._restore = None
+        self._show_last()
         self.pages.setCurrentIndex(0)
         if msg:
             self.problem(msg)
@@ -950,14 +1038,14 @@ class MainWindow(QMainWindow):
         if self._restore is not None:
             self._restore_edit(a)
         else:
-            self.reopened = self.reopen_note = ""
+            self.reopened = self.reopen_note = self.from_video = ""
             self._new_edit()
         self.player.release()
         self.pages.setCurrentIndex(2)
         text = (f"<b>{len(a.clips)} clips</b>  ·  {sum(c.duration for c in a.clips) / 60:.0f} minutes of footage"
                 f"  ·  the video is saved in {a.folder / 'Output'}")
         if self.reopened:
-            text = f"<b>Reopened {self.reopened}</b>  ·  " + text
+            text = f"<b>{self.reopened}</b>  ·  " + text
             if self.reopen_note:
                 text += f"<br><span style='color:#e0a35f'>{self.reopen_note[0].upper() + self.reopen_note[1:]}.</span>"
         self.folder_label.setText(text)
@@ -1988,10 +2076,10 @@ class MainWindow(QMainWindow):
             self.size_note.show()
         elif big and kept and max(cw for cw, _ in kept) < w * 0.9:
             most = max(cw for cw, _ in kept)
-            self.size_note.setText(f"A {kind.strip()} window from these clips is {most} pixels wide, so "
+            phones = ", and is what phones show" if kind else ""
+            self.size_note.setText(f"A {kind.strip() or 'wide'} window from these clips is {most} pixels wide, so "
                                    f"{w} × {h} enlarges it. {shape.size(self._video_shape(), False)[0]} × "
-                                   f"{shape.size(self._video_shape(), False)[1]} is just as sharp, and is what "
-                                   f"phones show.")
+                                   f"{shape.size(self._video_shape(), False)[1]} is just as sharp{phones}.")
             self.size_note.show()
         else:
             self.size_note.hide()
@@ -2716,7 +2804,7 @@ class MainWindow(QMainWindow):
     def _untrim(self):
         if self.selected:
             self.selected.locked = False
-            if self.selected.note == project.KEPT_NOTE:      # a reopened shot: now Reelcut's to trim
+            if self.selected.note in (project.KEPT_NOTE, project.LEFT_NOTE):   # a reopened shot: now Reelcut's to trim
                 self.selected.note = ""
             self.refit()
 
@@ -3032,8 +3120,8 @@ class MainWindow(QMainWindow):
             if self.jobs.get("preview") is None or not self.jobs["preview"].isRunning():
                 self.preview_btn.setText("Preview")
             if msg:
-                self.problem(msg)
-        self.run_job("preview", work, progress, done, failed)
+                self.problem(f"The Preview could not be made.\n\n{msg}", job.log)
+        job = self.run_job("preview", work, progress, done, failed)
 
     def make_video(self):
         e = self.edit
@@ -3052,12 +3140,7 @@ class MainWindow(QMainWindow):
         name = kind + ("4K" if self.size_box.currentData() else "1080p") + (" HDR" if hdr else "")
         credit = library.credit_for(self.song.path) if self.song and opts.music else ""
         about_music = library.credit_file_text(self.song.path) if self.song and opts.music else ""
-        saved = project.snapshot(e, self.analysis.clips, self.analysis.settings.interests,
-                                 self.song.path if self.song else None, (w, h), self.codec_box.currentData(),
-                                 self.settings.value("colour", "hdr"), out, shots,
-                                 clip_sound=self._sound_mode(), music_credit=credit,
-                                 beat_offset=self.beat_offset_box.value(), bar_shift=self.bar_shift,
-                                 titles=self._titles())
+        saved = self._snapshot(out, shots, credit)
         self._busy(f"Making the {name} video from the original clips…")
         t0 = time.time()
 
@@ -3129,10 +3212,11 @@ class MainWindow(QMainWindow):
         def failed(msg):
             self._busy(None)
             if msg:
-                self.problem(msg)
+                self.problem(f"The video could not be made. Your edit is still open, and nothing in it is lost.\n\n{msg}",
+                             job.log)
             else:
                 self.statusBar().showMessage("Stopped. Nothing was saved.", 8000)
-        self.run_job("render", work, progress, done, failed)
+        job = self.run_job("render", work, progress, done, failed)
 
     # ------------------------------------------------------------------ misc
     def _space(self):
@@ -3141,6 +3225,8 @@ class MainWindow(QMainWindow):
 
     def _back(self):
         self.player.release()
+        self._keep_edit()
+        self._show_last()
         self.pages.setCurrentIndex(0)
 
     def closeEvent(self, ev):
@@ -3150,6 +3236,8 @@ class MainWindow(QMainWindow):
                 self._reopen = False
                 ev.ignore()
                 return
+        self.keep_timer.stop()
+        self._keep_edit()                      # what was changed in the last seconds
         for j in list(self._running):
             j.cancel()
         self._closing.set()

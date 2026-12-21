@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import shutil
 import subprocess
 from collections import Counter
 from dataclasses import dataclass, field
@@ -436,6 +437,70 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
     return cmd, length
 
 
+class Failed(RuntimeError):
+    """The video could not be made: why, in plain words. `log` is the file with all that ffmpeg said."""
+
+    def __init__(self, why: str, log: Path | None = None):
+        super().__init__(why)
+        self.log = log
+
+
+KEEP_FAILED = 5          # the logs of the last few failed videos and Previews are kept
+
+# One error makes everything after it in the chain stop too, so ffmpeg's last lines never tell what went
+# wrong: these only follow from it. A decoder's own lines are about a damaged picture here and there, or
+# about a clip that no longer fits on the graphics card beside the others (from about 17 shots in 4K on
+# an 8 GB card): the processor reads that one instead. The video is made all the same.
+_FOLLOWS = re.compile(r"Task finished with error|Terminating thread|Could not open encoder before EOF|"
+                      r"Nothing was written into output|Error reinitializing filters|Conversion failed")
+_FROM = re.compile(r"^(\[[^]]* @ [0-9a-f]+\] ?)+")          # "[Parsed_concat_21 @ 0000013d11396500] ..."
+_DECODER = re.compile(r"^\[(h264|hevc|av1|vp9|mpeg4|mjpeg|prores|aac|opus|pcm_\w+)(_cuvid)? @")
+_MEANS = (
+    (r"out of memory|OUT_OF_MEMORY|Cannot allocate memory",
+     "The graphics card ran out of memory. Close other programs that use it (games, video programs, many "
+     "browser tabs) and try again. If that isn't enough, make the video in 1080p or with fewer shots."),
+    (r"No space left on device|not enough space on the disk", "The disk is full. Free up some space on it and try again."),
+    (r"required nvenc API version|minimum required Nvidia driver",
+     "The graphics card's driver is too old for this. Get the newest one from nvidia.com/drivers and try again."),
+)
+
+
+def why_failed(said: str, code: int) -> str:
+    """The reason a video failed, in plain words, from what ffmpeg `said` and its exit code."""
+    lines = [x.strip() for x in said.splitlines() if x.strip()]
+    first = next((x for x in lines if not _FOLLOWS.search(x) and not _DECODER.match(x)), None)
+    for pattern, meaning in _MEANS:
+        if any(re.search(pattern, x) for x in ([first] if first else lines)):
+            return meaning
+    for x in lines:
+        m = re.match(r"Error opening input file (.+?)\.?$", x)
+        if m:
+            name = re.split(r"[\\/]", m[1])[-1]
+            if any("No such file" in y for y in lines):
+                return f"{name} can't be found. Is the disk it is on connected?"
+            return (f"{name} can't be read: the file is damaged, or its disk has a problem. Untick the shots from it "
+                    f"and try again.")
+    first = first or next((x for x in lines if _FOLLOWS.search(x)), None)
+    if first:
+        return f"ffmpeg, the program that makes it, said: “{_FROM.sub('', first)}”"
+    code &= 0xFFFFFFFF
+    if 0xC0000000 <= code < 0xD0000000:
+        return f"ffmpeg, the program that makes it, crashed (code {code:X}). Try once more."
+    return f"ffmpeg, the program that makes it, stopped without saying why (code {code if code < 2**31 else code - 2**32})."
+
+
+def _keep_log(log: Path, preview: bool) -> Path:
+    """Keeps a failed video's log as a file of its own: the next video would write over it."""
+    kept = log.with_name(f"failed-{'preview' if preview else 'video'} {datetime.now():%Y-%m-%d %H-%M-%S}.log")
+    try:
+        shutil.copyfile(log, kept)
+        for old in sorted(log.parent.glob("failed-*.log"), key=lambda f: f.stat().st_mtime)[:-KEEP_FAILED]:
+            old.unlink()
+    except OSError:
+        return log
+    return kept
+
+
 _TIME = re.compile(r"out_time_us=(\d+)")
 
 
@@ -449,7 +514,7 @@ def render(shots: list[Shot], out: Path, opts: RenderOptions, progress=None, can
     graph = luts_dir() / f"graph-{hashlib.sha1(str(out).encode()).hexdigest()[:10]}.txt"
     graph.write_text(cmd[i + 1], encoding="utf-8")
     cmd[i:i + 2] = ["-/filter_complex", graph.name]
-    log = paths.logs_dir() / "render.log"
+    log = paths.logs_dir() / ("preview.log" if opts.preview else "render.log")
     with open(log, "w", encoding="utf-8") as errors:
         errors.write(subprocess.list2cmdline(cmd) + "\n\n")
         errors.flush()
@@ -470,6 +535,6 @@ def render(shots: list[Shot], out: Path, opts: RenderOptions, progress=None, can
     graph.unlink(missing_ok=True)
     if proc.returncode != 0:
         out.unlink(missing_ok=True)
-        tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-3:]
-        raise RuntimeError("Making the video failed: " + " / ".join(tail))
+        said = log.read_text(encoding="utf-8", errors="replace").split("\n", 1)[-1]     # (after the command itself)
+        raise Failed(why_failed(said, proc.returncode), _keep_log(log, opts.preview))
     return out
