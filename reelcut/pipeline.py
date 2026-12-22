@@ -16,8 +16,9 @@ from pathlib import Path
 
 from . import ai, looks, media, paths, picker, stills, styles, technical
 
-DEFAULT_INTERESTS = ("lone trees in the canola, the town from above, roads cutting through yellow fields, "
-                     "the reveal over the treeline")
+# What the first page starts with, for any footage: the user's own words take its place.
+DEFAULT_INTERESTS = ("beautiful wide views, a lone tree or building that stands out, water, sunsets, animals, "
+                     "people having fun, fast action")
 
 
 @dataclass
@@ -150,13 +151,14 @@ def output_folder(clips: list[media.Clip]) -> Path:
 
 
 def done_before(clip: media.Clip, interests: str, every: float = 1.0, group: int = 3) -> bool:
-    """True when the AI has already looked at this clip for these interests (it won't again). Its
+    """True when the AI has already looked at all of this clip for these interests (it won't again). Its
     stills may have been cleared to free up space (see space.py): they are made again in seconds."""
     model = _remembered_model(gpu_name())
     if not model:
         return False
-    sc = ai.Scorer(ai.OllamaServer(), model, interests, every, group)
-    return sc._cache_file(clip).exists()
+    answers = ai.Scorer(ai.OllamaServer(), model, interests, every, group).load(clip)
+    # (Stopped half-way, it has answers for the first part of the clip only: they go by time, 3 s apart.)
+    return bool(answers) and max(map(float, answers)) > clip.duration - 2 * every * group
 
 
 def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = None, say=print, progress=None,

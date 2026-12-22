@@ -2,8 +2,8 @@
 
 Makes a **highlight video** from a folder of drone and action-camera clips. An AI that runs on
 your own PC looks at the footage, understands what is in it, and keeps only the interesting
-parts: the moments you describe in your own words, such as "lone trees in the canola" or "the
-reveal over the treeline". Take-offs, landings, spins, hovering and empty stretches are left out.
+parts: the moments you describe in your own words, such as "a lone tree in a field" or "boats on
+the lake". Take-offs, landings, spins, hovering and empty stretches are left out.
 
 Everything happens on your own computer. Nothing is uploaded, there are no accounts, and once
 the AI model has been downloaded it works without the internet.
@@ -42,11 +42,13 @@ list for Adobe Premiere Pro.
 1. You drop the clips you want into the window, or a whole folder of them (DJI drones, GoPro,
    DJI Osmo Action and similar). Only those clips are looked at, and a clip the AI has seen
    before is never looked at again.
-2. You describe, in plain words, what you find interesting.
+2. You describe, in plain words, what you find interesting. (It starts with general words that suit
+   most footage; your own give better picks.)
 3. Reelcut takes a still every second or so, and the AI scores each one against your
    description. Sharpness, exposure and camera movement are checked too.
-4. It picks the best moment from each clip, leaves out repeats, and fits them to your music:
-   every cut lands on a beat, and the best shot lands on the song's big moment.
+4. It picks the best moment from each clip, two from a longer one and up to one a minute from a
+   clip of several minutes, leaves out repeats, and fits them to your music: every cut lands on a
+   beat, and the best shot lands on the song's big moment.
 5. You check the picks, watch a quick low-resolution preview of the whole video, and only then
    make the final 4K video. Your original clips are never changed or moved.
 

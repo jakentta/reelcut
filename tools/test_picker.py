@@ -2,13 +2,16 @@
 
     python tools/test_picker.py
 """
+import json
+import os
 import sys
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from reelcut import ai, picker, styles  # noqa: E402
+from reelcut import ai, picker, pipeline, styles  # noqa: E402
 from reelcut.media import Clip  # noqa: E402
 from reelcut.stills import Stills  # noqa: E402
 from reelcut.technical import TechVerdict  # noqa: E402
@@ -58,13 +61,73 @@ def test_best_stretch_and_takeoff():
     res = picker.score_clip(clip, st, [], tech, groups)
     assert all(s <= 1.0 for t, s in zip(res.times, res.scores) if t < 8.5)
     lo, hi = styles.PRESETS["balanced"].lengths
-    best = picker._best_window(__import__("numpy").array(res.times), __import__("numpy").array(res.scores),
-                               clip.duration, lo, hi, [])
-    _, raw, start, end = best
+    raw, start, end = picker.Stretches(res, lo, hi).best()
     high = [g for g in groups if g.verdict.interest == 8]
     assert high[0].start - 0.3 <= start and end <= high[-1].end + 0.3, (start, end)
     assert lo <= end - start <= hi
     assert raw > 7.5
+
+
+def test_long_clips_give_more_moments():
+    """One moment, two from 40 s on, and from two minutes on one more for every minute; never two alike."""
+    import cv2
+    import numpy as np
+    counts = {39: 1, 40: 2, 75: 2, 119: 2, 120: 3, 200: 4, 406: 7}
+    assert {d: picker.most_moments(d) for d in counts} == counts
+    rng = np.random.default_rng(4)
+    with tempfile.TemporaryDirectory() as d:
+        def res_of(duration: float, scenes: int, scores=lambda t: 7.0):
+            """A clip that shows `scenes` different things, one after the other."""
+            clip = fake_clip(duration, "GX011675.MP4", "GoPro")
+            st = fake_stills(duration)
+            looks = []
+            for n in range(scenes):
+                f = Path(d) / f"{duration:g}-{n}.jpg"
+                cv2.imwrite(str(f), cv2.resize(rng.integers(0, 255, (9, 16, 3), np.uint8), (320, 180)))
+                looks.append(f)
+            st.files = [looks[min(scenes - 1, int(t / duration * scenes))] for t in st.times]
+            res = picker.ClipResult(clip, list(st.times), [scores(t) for t in st.times], [],
+                                    [TechVerdict(1.0, []) for _ in st.times])
+            picker.pick_moments(res, st)
+            return res, st
+
+        res, st = res_of(406, 12)
+        at = [(m.start, m.end) for m in res.moments]
+        assert len(at) == 7 and all(b[0] - a[1] >= 30 for a, b in zip(at, at[1:])), at
+        # The rest of its good stretches wait for a longer video: many more than three.
+        more = picker.more_moments(res, st, (4.0, 8.0), at)
+        assert len(more) >= 6, len(more)
+        every = sorted(at + [(m.start, m.end) for m in more])
+        assert all(b[0] - a[1] >= 10 - 1e-6 for a, b in zip(every, every[1:])), every
+        # Two things only: two moments, however long it is. Only one good place: one moment.
+        assert len(res_of(406, 2)[0].moments) == 2
+        assert len(res_of(406, 12, lambda t: 9.0 if 100 < t < 110 else 7.0)[0].moments) == 1
+        # The only good part is 40 seconds long: its moments may be closer together, as in a shorter clip.
+        few = [(m.start, m.end) for m in res_of(150, 15, lambda t: 7.0 if 60 < t < 100 else 3.0)[0].moments]
+        assert len(few) >= 2 and all(59.5 < a and b < 100.5 for a, b in few), few
+        assert all(b[0] - a[1] >= 8 - 1e-6 for a, b in zip(few, few[1:])), few
+        # Shorter clips are as they were.
+        assert len(res_of(75, 5)[0].moments) == 2 and len(res_of(75, 1)[0].moments) == 1
+        assert len(res_of(39, 5)[0].moments) == 1
+        res, st = res_of(75, 5)
+        assert len(picker.more_moments(res, st, (4.0, 8.0), [(m.start, m.end) for m in res.moments])) <= 3
+
+
+def test_seen_before_means_all_of_it():
+    with tempfile.TemporaryDirectory() as d:
+        os.environ["REELCUT_HOME"] = d
+        clip = fake_clip(30.0)
+        pipeline._remembered_model = lambda gpu: "qwen3-vl:4b-instruct"
+        f = ai.Scorer(ai.OllamaServer(), "qwen3-vl:4b-instruct", "boats")._cache_file(clip)
+        f.parent.mkdir(parents=True)
+        assert not pipeline.done_before(clip, "boats")
+        keys = [f"{g.indices[0] * 0.5005:.3f}" for g in picker.plan_groups(clip, fake_stills(30.0), 1.0, 3)]
+        f.write_text(json.dumps({k: {} for k in keys[:4]}))              # stopped after 12 of 30 seconds
+        assert not pipeline.done_before(clip, "boats")
+        f.write_text(json.dumps({k: {} for k in keys}))
+        assert pipeline.done_before(clip, "boats") and not pipeline.done_before(clip, "other words")
+        f.write_bytes(bytes(500))                                        # damaged by a power cut: looked at again
+        assert not pipeline.done_before(clip, "boats")
 
 
 def test_nothing_good_is_left_out():

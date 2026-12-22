@@ -51,6 +51,7 @@ def main() -> int:
     ap.add_argument("folder", type=Path)
     ap.add_argument("--music", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--interests", help="the words the clips were looked at for before (else the AI looks at them now)")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -67,12 +68,15 @@ def main() -> int:
     w = rapp.MainWindow()
     w.resize(1600, 1000)
     w.show()
+    if args.interests:
+        w.interests.setPlainText(args.interests)
     # Start from the usual choices, whatever an earlier run that stopped half-way left remembered.
     w.beat_box.setChecked(True)
     w.steady_box.setChecked(True)
     w.hold_box.setChecked(True)
     for box in (w.slow_box, w.fast_box, w.beat_speed_box, w.rate_box):
         box.setChecked(True)
+    w.rate_talk_box.setChecked(False)
     w.order_box.setCurrentIndex(w.order_box.findData("time"))
     for key in ("size_tall", "size_square"):          # the sizes remembered for the other shapes
         w.settings.remove(key)

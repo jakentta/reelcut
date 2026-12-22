@@ -344,8 +344,7 @@ class Scorer:
         return paths.cache_dir() / clip.key / f"ai-{self.pid}.json"
 
     def load(self, clip: Clip) -> dict[str, dict]:
-        f = self._cache_file(clip)
-        return json.loads(f.read_text()) if f.exists() else {}
+        return _load(self._cache_file(clip))
 
     def _image(self, path: Path) -> bytes:
         if self.width >= 768:
@@ -397,7 +396,7 @@ class Scorer:
         base = paths.cache_dir()
         pair = "|".join(sorted(str(p.resolve().relative_to(base.resolve())) for p in (a, b)))
         f = base / f"same-{hashlib.sha1((self.model + question).encode()).hexdigest()[:12]}.json"
-        cache = json.loads(f.read_text()) if f.exists() else {}
+        cache = _load(f)
         if pair not in cache:
             self.server.start()
             r = self.server.chat(self.model, [a.read_bytes(), b.read_bytes()], question,
@@ -408,6 +407,15 @@ class Scorer:
                 cache[pair] = False
             _save(f, cache)
         return cache[pair]
+
+
+def _load(path: Path) -> dict:
+    """The answers saved in a file; none when there is no file, or a power cut damaged it (the AI is asked again)."""
+    try:
+        data = json.loads(path.read_text())
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 def _save(path: Path, data) -> None:

@@ -13,12 +13,13 @@ from .ai import Verdict
 from .media import Clip
 from .stills import Stills
 from .technical import StillCheck, TechVerdict
-from .views import SOON
+from .views import APART, SOON
 
 MIN_SCORE = 4.5        # a clip whose best moment scores below this is left out
-SECOND_MOMENT = 6.0    # a second moment from the same clip must score at least this...
+SECOND_MOMENT = 6.0    # a further moment from the same clip must score at least this...
 SECOND_SHARE = 0.9     # ...and at least this share of the clip's best
-SECOND_MIN_CLIP = 40.0 # only clips at least this long can give two moments
+SECOND_MIN_CLIP = 40.0 # only clips at least this long can give two moments (and from two minutes on, one more
+                       # for every further minute: a camera left running for long films more than two things)
 MAX_REPEATS = 2        # keep at most this many moments showing the same thing
 
 # How much each problem the AI reports lowers the score (take-off, propellers and blocked views
@@ -110,31 +111,49 @@ def score_clip(clip: Clip, stills: Stills, checks: list[StillCheck], tech: list[
     return ClipResult(clip, list(stills.times), scores, groups, tech)
 
 
-def _window_score(vals: np.ndarray) -> float:
-    # Mostly the average, but one bad moment inside drags the whole stretch down.
-    return 0.7 * float(vals.mean()) + 0.3 * float(vals.min())
+class Stretches:
+    """Every stretch of a clip that could be a shot: lo to hi seconds long, in half seconds, starting at a
+    still. Worked out once, so that looking for one more takes no time, even in a clip of half an hour."""
 
+    def __init__(self, res: ClipResult, lo: float, hi: float):
+        times, scores = np.array(res.times), np.array(res.scores)
+        starts, self.duration = np.maximum(0.0, times - 0.25), res.clip.duration
+        found = [np.zeros((0, 6))]
+        for k, length in enumerate(np.arange(lo, hi + 0.01, 0.5)):
+            ends = starts + length
+            a, b = np.searchsorted(times, starts), np.searchsorted(times, ends)      # its stills: a up to b
+            b[ends > self.duration + 0.01] = 0
+            for n in np.unique(b - a):
+                if n < 2:
+                    continue
+                i = np.flatnonzero(b - a == n)
+                inside = scores[a[i][:, None] + np.arange(n)]
+                # Mostly the average, but one bad moment inside drags the whole stretch down.
+                score = 0.7 * inside.mean(axis=1) + 0.3 * inside.min(axis=1)
+                prefer = score * (1 + 0.025 * (length - lo))       # a little preference for longer shots
+                found.append(np.stack([prefer, score, starts[i], ends[i], i, np.full(len(i), k)], axis=1))
+        every = np.concatenate(found)
+        # The best first; of equally good ones the earliest, and then the shortest.
+        self.every = every[np.lexsort((every[:, 5], every[:, 4], -every[:, 0]))]
+        self.keep_from([], 0)
 
-def _best_window(times: np.ndarray, scores: np.ndarray, duration: float, lo: float, hi: float,
-                 blocked: list[tuple[float, float]]):
-    best = None
-    lengths = np.arange(lo, hi + 0.01, 0.5)
-    for i, ts in enumerate(times):
-        start = max(0.0, ts - 0.25)
-        for L in lengths:
-            end = start + L
-            if end > duration + 0.01:
-                break
-            if any(start < b1 and end > b0 for b0, b1 in blocked):
-                continue
-            inside = (times >= start) & (times < end)
-            if inside.sum() < 2:
-                continue
-            raw = _window_score(scores[inside])
-            adj = raw * (1 + 0.025 * (L - lo))   # a little preference for longer shots
-            if best is None or adj > best[0]:
-                best = (adj, raw, start, min(end, duration))
-    return best
+    def keep_from(self, taken, apart: float) -> None:
+        """From now on only what lies at least `apart` seconds from each (score, start, end) in `taken`."""
+        self.free = np.ones(len(self.every), bool)
+        for _, a, b in taken:
+            self.block(a - apart, b + apart)
+
+    def block(self, start: float, end: float) -> None:
+        """From now on nothing that overlaps start..end."""
+        self.free &= ~((self.every[:, 2] < end) & (self.every[:, 3] > start))
+
+    def best(self):
+        """(score, start, end) of the best one left, or None."""
+        left = np.flatnonzero(self.free)
+        if not len(left):
+            return None
+        _, score, start, end, *_ = self.every[left[0]]
+        return float(score), start, min(end, self.duration)
 
 
 def _describe(res: ClipResult, start: float, end: float) -> Verdict | None:
@@ -146,32 +165,50 @@ def _describe(res: ClipResult, start: float, end: float) -> Verdict | None:
     return max(overlap, key=lambda o: (round(o[0], 1), o[1].verdict.interest))[1].verdict
 
 
+def most_moments(duration: float) -> int:
+    """How many moments a clip this long can give: 1 under 40 s, 2 under two minutes, then 1 more a minute."""
+    return 1 if duration < SECOND_MIN_CLIP else max(2, int(duration // 60) + 1)
+
+
 def pick_moments(res: ClipResult, stills: Stills, lengths: tuple[float, float] = (4.0, 8.0)) -> None:
-    """Picks a clip's best moment (two in a long clip), each between the shortest and longest
-    shot length in seconds."""
+    """Picks a clip's best moment (more in a long clip, see most_moments), each between the shortest and
+    longest shot length in seconds."""
     lo, hi = lengths
     clip = res.clip
-    times, scores = np.array(res.times), np.array(res.scores)
     if clip.duration < lo:
         res.skipped = f"shorter than the shortest shot ({lo:g} s)"
         return
-    found = []
-    first = _best_window(times, scores, clip.duration, lo, hi, [])
-    if first is None or first[1] < MIN_SCORE:
-        best = first[1] if first else 0
+    stretches = Stretches(res, lo, hi)
+    first = stretches.best()
+    if first is None or first[0] < MIN_SCORE:
+        best = first[0] if first else 0
         res.skipped = f"nothing good enough (best stretch scored {best:.1f} of 10)"
         return
-    found.append(first)
-    if clip.duration >= SECOND_MIN_CLIP:
-        # A second moment must be well apart from the first and show something different.
-        second = _best_window(times, scores, clip.duration, lo, hi, [(first[2] - 8, first[3] + 8)])
-        if second and second[1] >= max(SECOND_MOMENT, SECOND_SHARE * first[1]):
-            def still_at(w):
-                inside = [i for i, t in enumerate(res.times) if w[2] <= t < w[3]]
-                return stills.files[max(inside, key=lambda i: res.scores[i])]
-            if picture_similarity(_signature(still_at(first)), _signature(still_at(second))) < 0.8:
-                found.append(second)
-    for _, raw, start, end in sorted(found, key=lambda f: f[2]):
+    most, found, looks = most_moments(clip.duration), [first], {}
+
+    def look(w):
+        inside = [i for i, t in enumerate(res.times) if w[1] <= t < w[2]]
+        f = stills.files[max(inside, key=lambda i: res.scores[i])]
+        if f not in looks:
+            looks[f] = _signature(f)
+        return looks[f]
+    # A further moment must be well apart from the others and show something different. In a clip of two
+    # minutes or more the search goes on when one looks like another, and it looks first for moments so far
+    # apart that any two of them can follow each other in the video (views.py).
+    for apart in (APART, 8.0) if most > 2 else (8.0,):
+        stretches.keep_from(found, apart)
+        while len(found) < most:
+            w = stretches.best()
+            if w is None or w[0] < max(SECOND_MOMENT, SECOND_SHARE * first[0]):
+                break
+            if all(picture_similarity(look(f), look(w)) < 0.8 for f in found):
+                found.append(w)
+                stretches.block(w[1] - apart, w[2] + apart)
+            elif most > 2:
+                stretches.block(w[1], w[2])
+            else:
+                break
+    for raw, start, end in sorted(found, key=lambda f: f[1]):
         res.moments.append(make_moment(res, stills, start, end, raw))
 
 
@@ -191,23 +228,25 @@ EXTRA_MIN_SCORE = 4.0
 
 
 def more_moments(res: ClipResult, stills: Stills, lengths: tuple[float, float],
-                 taken: list[tuple[float, float]], max_n: int = 3) -> list[Moment]:
-    """Further good stretches of a clip, apart from the ones already taken. Used only when a
-    longer video needs more footage than the main picks give."""
+                 taken: list[tuple[float, float]]) -> list[Moment]:
+    """Further good stretches of a clip, apart from the ones already taken: up to 3, in clips of two
+    minutes or more one for every half a minute. Used only when a longer video needs more footage than
+    the main picks give."""
     lo, hi = lengths
     if res.skipped or res.clip.duration < lo:
         return []
-    times, scores = np.array(res.times), np.array(res.scores)
+    stretches = Stretches(res, lo, hi)
     # Spaced so that any two could follow each other: closer than views.SOON, the camera has
     # always just carried on (and edit.py would only ever use one of them).
-    blocked = [(a - SOON, b + SOON) for a, b in taken]
+    for a, b in taken:
+        stretches.block(a - SOON, b + SOON)
     out = []
-    for _ in range(max_n):
-        w = _best_window(times, scores, res.clip.duration, lo, hi, blocked)
-        if w is None or w[1] < EXTRA_MIN_SCORE:
+    for _ in range(max(3, int(res.clip.duration // 30))):
+        w = stretches.best()
+        if w is None or w[0] < EXTRA_MIN_SCORE:
             break
-        out.append(make_moment(res, stills, w[2], w[3], w[1]))
-        blocked.append((w[2] - SOON, w[3] + SOON))
+        out.append(make_moment(res, stills, w[1], w[2], w[0]))
+        stretches.block(w[1] - SOON, w[2] + SOON)
     return out
 
 
