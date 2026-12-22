@@ -176,7 +176,37 @@ w.close()
 q.processEvents()
 case("...and it installs on closing", applied == [NEWER] and not reopened, f"installed {applied}")
 
-# 8. A copy run from its folder (not installed): no button.
+# 8. Windows shuts down while Reelcut is open: the update waits (it would only be cut off half-way).
+applied.clear()
+w = window(auto=True)
+w._windows_ends()
+w.close()
+q.processEvents()
+case("closing because Windows shuts down doesn't start an update", applied == [], f"installed {applied}")
+
+# 9. No room on the drive for a copy of this version: it says so, instead of closing for nothing.
+real, update.missing_room = update.missing_room, lambda: 1_240_000_000
+w = window(auto=True)
+short = f"Reelcut {NEWER} needs 1.2 GB more free space on drive {WORK.drive} to install"
+case("no room for the update: it says how much is missing", text(w) == short and not w.update_now_btn.isVisible(), text(w))
+update.missing_room = lambda: 0
+w._show_pending()
+update.missing_room = lambda: 1_240_000_000               # (it filled up after "Update now" was shown)
+w.update_now_btn.click()
+q.processEvents()
+case("...and Update now leaves Reelcut open", w.isVisible() and applied == [] and text(w) == short, text(w))
+update.missing_room = real
+w._windows_ends()
+w.close()
+
+# 10. The last update went wrong: the window says what happened, once.
+update.news = f"Reelcut {NEWER} could not be installed, so this is still {version.VERSION}; it is skipped"
+w = window(auto=False)
+case("an update that went wrong is mentioned", text(w) == update.news, text(w))
+update.news = ""
+w.close()
+
+# 11. A copy run from its folder (not installed): no button.
 os.environ.pop("REELCUT_UPDATE_URL")
 w = window(auto=True)
 case("a copy that doesn't update itself has no button", not w.check_btn.isVisible() and not w.auto_update_box.isVisible())

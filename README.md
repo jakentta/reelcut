@@ -20,8 +20,10 @@ certificate. Click **More info**, then **Run anyway**.
 
 From version 0.11 on, Reelcut updates itself: it looks for a new version on this page twice
 a day, downloads it in the background, and installs it when you close Reelcut. Every update is
-signed, and Reelcut installs only one whose signature matches its own key. If a new version fails
-to start twice, the version before is put back. Untick "Update automatically" on the first page to
+signed, and Reelcut installs only one whose signature matches its own key. The working version is
+copied first, and comes back if the new one can't start. If the PC is switched off during an update,
+it is tried again later; should Reelcut not open at all after that, install it once more from this
+page (your edits and settings are kept). Untick "Update automatically" on the first page to
 update by hand instead. **Check for updates**, next to it, looks for a new version straight away
 and downloads it; **Update now** at the bottom of the window then closes Reelcut, installs it and
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install 0.11 from this
@@ -435,7 +437,8 @@ folder was moved, Reelcut looks for them next to the `Output` folder. If the AI'
 changed since (other interests, a newer Reelcut), the shots that were in the video are kept
 exactly as they were. Making the video again saves a new file; nothing is overwritten.
 The edit that is open is saved the same way every few seconds, to `open-edit.reelcut` in Reelcut's own
-folder, so a crash, an update or closing Reelcut loses nothing.
+folder, so a crash, an update or closing Reelcut loses nothing. Only one Reelcut is open at a time:
+starting it again brings the open window to the front.
 
 **Music and sound.** "Find free music…" asks the AI (shown three stills and what every shot
 shows) which feel the music should have, from Bright, Uplifting, Calming, Epic and ten more, and
@@ -526,6 +529,7 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_speed.py`, `tools\test_turned.py` (clips filmed on their side, with small made-up clips),
 `tools\test_player.py` (the player and the length box, in a window nobody sees),
 `tools\test_open_edit.py` (the open edit is never lost, with a stand-in for the AI),
+`tools\test_start.py` (one window at a time, and a version that can't be loaded),
 `tools\test_update.py` (automatic updates, against a web server on this PC
 with a throw-away key, including the hidden install and roll-back scripts),
 `tools\test_update_button.py` (the window's "Check for updates" and "Update now", the same way).
@@ -560,9 +564,12 @@ Each release carries the installer, `manifest.json` (its version, size and SHA-2
 reads the manifest of the newest release, checks the signature against the public key in
 `reelcut\version.py` and the downloaded installer against the fingerprint (once when it is
 downloaded and again just before it runs), and installs it silently when Reelcut closes, after
-copying the program folder to a backup in `%USERPROFILE%\.reelcut\updates`. A version that
-fails to start twice is replaced by that backup and skipped from then on. Only a copy installed
-by the setup program updates itself.
+copying the program folder to a backup in `%USERPROFILE%\.reelcut\updates` (without room for that,
+the update waits). Then it asks the new version whether it can start (`Reelcut.exe --can-start` loads
+everything and opens nothing). If it can't, or the installer failed, the backup is put back at once;
+the same happens when it fails to start twice later on (`reelcut\start.py`, which needs nothing but
+Python itself). Such a version is skipped from then on. Only a copy installed by the setup program
+updates itself.
 
 The secret half of the key is made once with `tools\release_key.py` and kept outside the
 project, in `%USERPROFILE%\.reelcut-release\` (keep a copy somewhere safe: without it, installed

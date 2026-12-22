@@ -34,6 +34,7 @@ from . import edit as edits
 from . import views as viewmod
 from . import finder, spacebox
 from . import speed
+from .start import setup_logging                 # noqa: F401 - (the window test starts here)
 from .version import VERSION
 from .widgets import (ACCENT, ClipBar, ClipList, LengthBox, Player, ShotStrip, Timeline, guard_wheel, mmss, picture_text,
                       short_name)
@@ -105,6 +106,7 @@ class MainWindow(QMainWindow):
     update_news = Signal(str)       # from the update check, which runs away from the window
     update_ready = Signal(str)      # (the version) a new version is downloaded and checked
     update_checked = Signal(object, str)   # (new version or None, what to say): the button's check ended
+    asked_for = Signal()            # another Reelcut was started: this window shows itself instead
 
     def __init__(self):
         super().__init__()
@@ -183,10 +185,35 @@ class MainWindow(QMainWindow):
         self._checking = False                 # the button's check is running
         self._update_asked = False             # the user checked or pressed "Update now": install even if not automatic
         self._reopen = False                   # open Reelcut again once the update is in
+        self._one = None                       # what keeps a second Reelcut from opening (win.OnlyOne)
+        self.asked_for.connect(self._come_forward)
+        self._ends_at = float("-inf")          # when Windows last said that it is shutting down
+        QApplication.instance().commitDataRequest.connect(self._windows_ends)
         if update.wanted():
             self._show_pending()
+            if update.news:                    # what became of the last update, if it went wrong
+                self._update_news(update.news)
             if self.auto_update_box.isChecked():
                 self._start_updates()
+
+    # ------------------------------------------------------------------ one window
+    def only_one(self, one):
+        """From now on, starting Reelcut again brings this window to the front instead."""
+        self._one = one
+        one.listen(self.asked_for.emit)
+
+    def _windows_ends(self, *_):
+        """Windows is about to shut down: the open edit is saved at once, there may be little time left.
+        (closeEvent comes next, unless another program stops the shutting down.)"""
+        self._ends_at = time.monotonic()
+        self._keep_edit()
+
+    def _come_forward(self):
+        self.setWindowState((self.windowState() & ~Qt.WindowState.WindowMinimized) | Qt.WindowState.WindowActive)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+        self._one.answer()
 
     # ------------------------------------------------------------------ jobs
     def run_job(self, name: str, fn, progress=None, done=None, failed=None) -> Job:
@@ -3236,6 +3263,8 @@ class MainWindow(QMainWindow):
                 self._reopen = False
                 ev.ignore()
                 return
+        if self._one is not None:
+            self._one.closing()                # started again meanwhile, Reelcut waits for this one to end
         self.keep_timer.stop()
         self._keep_edit()                      # what was changed in the last seconds
         for j in list(self._running):
@@ -3251,7 +3280,9 @@ class MainWindow(QMainWindow):
             try:
                 update.note_ok()               # (this version started and closed properly)
                 ready = update.pending()
-                if ready and (self.auto_update_box.isChecked() or self._update_asked):
+                # (Not while Windows is shutting down: that would only cut the installing off half-way.)
+                if ready and (self.auto_update_box.isChecked() or self._update_asked) \
+                        and time.monotonic() - self._ends_at > 60:
                     if update.apply(ready) and self._reopen:   # installs once Reelcut has closed
                         update.open_afterwards()               # ...and then opens it again
             except Exception:
@@ -3266,6 +3297,11 @@ class MainWindow(QMainWindow):
 
     def _show_ready(self, ver: str):
         """A new version is downloaded and checked: says so, with "Update now"."""
+        short = update.missing_room()
+        if short:
+            self._update_news(f"Reelcut {ver} needs {short / 1e9:.1f} GB more free space on drive "
+                              f"{paths.data_dir().drive} to install")
+            return
         if self.auto_update_box.isChecked() or self._update_asked:
             self._update_news(f"Reelcut {ver} is ready: it installs when you close Reelcut")
         else:
@@ -3337,6 +3373,9 @@ class MainWindow(QMainWindow):
 
     def _update_now(self):
         """Closes Reelcut; the update is installed and Reelcut opens again (closeEvent, update.apply)."""
+        if update.missing_room():
+            self._show_pending()               # (it says how much is missing)
+            return
         self._update_asked = True
         self._reopen = True
         self.close()
@@ -3436,63 +3475,25 @@ def dark(app: QApplication):
     """)
 
 
-def setup_logging():
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s",
-                        handlers=[logging.FileHandler(paths.logs_dir() / "reelcut.log", encoding="utf-8")])
-
-    def hook(kind, value, tb):
-        log.error("unexpected problem", exc_info=(kind, value, tb))
-        sys.__excepthook__(kind, value, tb)
-    sys.excepthook = hook
-
-
-def main() -> int:
-    if len(sys.argv) > 1 and sys.argv[1] == "--self-check":
-        from . import selfcheck                # Reelcut.exe --self-check REPORT [CLIP]: see selfcheck.py
-        return selfcheck.main(sys.argv[2:])
-    setup_logging()
-    if sys.platform == "win32":
-        # Its own taskbar button and icon, also when started from Python rather than Reelcut.exe.
-        import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("Reelcut")
+def main(one=None) -> int:
+    """The window. start.py comes first, and gives `one` (see win.OnlyOne)."""
     app = QApplication(sys.argv)
     app.setApplicationName("Reelcut")
     app.setApplicationVersion(VERSION)
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("reelcut.ico"))))
     dark(app)
-    if _updates_first():
-        return 0
     win = MainWindow()
+    if one is not None:
+        win.only_one(one)
     win.show()
     QTimer.singleShot(5000, _started_properly)
     return app.exec()
-
-
-def _updates_first() -> bool:
-    """Before the window: True when Reelcut should close again straight away, because an update is
-    being installed (it opens by itself afterwards) or because this version failed to start twice
-    and the version before is being put back. Only in a copy installed by the setup program."""
-    if not update.wanted():
-        return False
-    try:
-        being = update.installing()
-        if being:
-            update.open_afterwards()
-            QMessageBox.information(None, "Reelcut", f"Reelcut is being updated to version {being}.\n\n"
-                                                     "It opens by itself when that is done, in a minute or two.")
-            return True
-        if update.maybe_roll_back():
-            return True
-        update.after_start()
-        update.note_start()
-    except Exception:
-        log.exception("update step failed; carrying on")
-    return False
 
 
 def _started_properly():
     if update.wanted():
         try:
             update.note_ok()
+            threading.Thread(target=update.drop_backup, name="old version", daemon=True).start()
         except Exception:
             log.exception("could not note the start")

@@ -20,7 +20,7 @@ import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import paths
+from . import paths, win
 from .media import NO_WINDOW, Clip
 
 MODELS = ["qwen3-vl:8b-instruct", "qwen3-vl:4b-instruct"]
@@ -132,6 +132,19 @@ class AIError(RuntimeError):
     pass
 
 
+MAX_LOG = 5_000_000        # bytes: a full log is moved aside (one older one is kept), or it would grow for ever
+
+
+def _log_file() -> Path:
+    f = paths.logs_dir() / "ollama.log"
+    try:
+        if f.stat().st_size > MAX_LOG:
+            os.replace(f, f.with_name("ollama-before.log"))
+    except OSError:                        # none yet, or another program reads it
+        pass
+    return f
+
+
 class OllamaServer:
     """Reelcut's own copy of Ollama."""
 
@@ -168,9 +181,10 @@ class OllamaServer:
             "OLLAMA_NO_CLOUD": "1",            # never use Ollama's online models
             "OLLAMA_KEEP_ALIVE": "30m",
         })
-        log = open(paths.logs_dir() / "ollama.log", "ab")
+        log = open(_log_file(), "ab")
         self.proc = subprocess.Popen([str(paths.ollama_exe()), "serve"], env=env, stdout=log,
                                      stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+        win.ends_with_us(self.proc)        # also when Reelcut crashes
         atexit.register(self.stop)
         for _ in range(120):
             if self.running():

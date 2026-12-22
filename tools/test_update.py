@@ -204,87 +204,207 @@ backup.mkdir()
 (backup / "backup-version.txt").write_text(was, encoding="utf-8")
 update.note_start()
 update.note_ok()
+update.drop_backup()
 case("...and the old version's backup once it has started", False, backup.exists)
 version.VERSION = was
 
 
-# 12-14. The hidden scripts themselves (Windows only), with a pretend program folder and a pretend
-# installer: Reelcut's part runs in a separate Python, which then quits, as Reelcut does.
-def wait_for(path, seconds=90):
-    end = time.time() + seconds
-    while time.time() < end:
-        if path.exists():
-            time.sleep(0.5)
-            return True
-        time.sleep(0.25)
-    return False
+# 12 on. The hidden scripts themselves (Windows only), with a pretend program and pretend installers.
+# Reelcut's part runs in a separate Python, which then quits, as Reelcut does.
+PROGRAM, STARTED, HERE = WORK / "program", WORK / "started.txt", Path(__file__).resolve().parent.parent
+MARK, RESULT, BACKUP = (update.updates_dir() / x for x in ("installing.txt", "result.txt", "backup"))
+CODE = """using System; using System.IO; using System.Linq;
+class Pretend { static int Main(string[] a) {
+  string d = AppDomain.CurrentDomain.BaseDirectory, code = Path.Combine(d, "code.txt");
+  File.AppendAllText(@"%s", File.ReadAllText(Path.Combine(d, "which.txt")).Trim() + " " + string.Join(" ", a) + "\\n");
+  int n = a.Contains("--can-start") && File.Exists(code) ? int.Parse(File.ReadAllText(code)) : 0;
+  if (n < 0 || a.Contains("--stay")) System.Threading.Thread.Sleep(60000);
+  return n; } }""" % STARTED
 
 
 def gone(path, seconds=90):
     end = time.time() + seconds
     while time.time() < end and path.exists():
-        time.sleep(0.25)
+        time.sleep(0.05)
     return not path.exists()
 
 
 def as_reelcut(code):
     """Runs update.<code> as a Reelcut installed in PROGRAM would, then quits."""
     subprocess.run([sys.executable, "-c", f"""
-import sys; sys.path.insert(0, {str(Path(__file__).resolve().parent.parent)!r})
+import sys; sys.path.insert(0, {str(HERE)!r})
 from pathlib import Path
 from reelcut import update
 update.install_dir = lambda: Path({str(PROGRAM)!r})
-print(update.{code})
+update.CAN_START = 2
+{code}
 """], check=True, capture_output=True)
 
 
-if sys.platform == "win32":
-    PROGRAM = WORK / "program"
+def program(which="the version before"):
+    """The pretend Reelcut: it notes that it was started, and returns what code.txt says to --can-start."""
+    shutil.rmtree(PROGRAM, ignore_errors=True)
     PROGRAM.mkdir()
-    (PROGRAM / "Reelcut.exe").write_text("the version before", encoding="utf-8")
+    shutil.copy(WORK / "pretend.exe", PROGRAM / "Reelcut.exe")
     (PROGRAM / "unins000.exe").write_text("", encoding="utf-8")
-    clear()
-    update.check_and_download()
-    r = update.pending()
-    # The pretend installer notes what it was asked to do in the program folder.
-    fake = Path(r["path"]).with_suffix(".cmd")
-    fake.write_text(f'@echo %* > "{PROGRAM / "installed.txt"}"\r\n@echo the new version> "{PROGRAM / "Reelcut.exe"}"\r\n',
-                    encoding="utf-8")
-    s = update.load_state()
-    s["ready"]["sha256"] = release.sha256(fake)
-    s["ready"]["file"] = fake.name
+    (PROGRAM / "which.txt").write_text(which, encoding="utf-8")
+    STARTED.unlink(missing_ok=True)
+
+
+def ready(does):
+    """A downloaded update whose installer runs these commands in the program folder."""
+    fake = update.updates_dir() / "fake.cmd"
+    fake.write_text(f'@cd /d "{PROGRAM}"\r\n' + "\r\n".join(f"@{x}" for x in does) + "\r\n", encoding="utf-8")
     st = fake.stat()
-    s["ready"].update(size=st.st_size, mtime=st.st_mtime_ns)
+    s = update.load_state()
+    s["ready"] = {"version": NEWER, "file": fake.name, "sha256": release.sha256(fake), "size": st.st_size,
+                  "mtime": st.st_mtime_ns}
     update.save_state(s)
+    return fake
+
+
+INSTALL = ["echo %* > installed.txt", "echo the new version> which.txt"]
+
+
+def install(reopen=False, change=None):
+    """Closes the pretend Reelcut with the ready update, and waits until the script is done."""
     r = update.pending()
-    as_reelcut(f"apply({json.dumps(r)})")
-    case("once Reelcut has closed, the installer runs silently",
-         lambda g: "/VERYSILENT" in g,
-         lambda: wait_for(PROGRAM / "installed.txt") and (PROGRAM / "installed.txt").read_text())
-    backup = update.updates_dir() / "backup"
+    if change:
+        change()
+    as_reelcut(f"assert update.apply({json.dumps(r)})" + ("; update.open_afterwards()" if reopen else ""))
+    assert gone(MARK)
+    time.sleep(0.5 if reopen else 0)
+    return RESULT.read_text(encoding="utf-8-sig").strip()
+
+
+def which():
+    return (PROGRAM / "which.txt").read_text(encoding="utf-8").strip()
+
+
+def started():
+    return STARTED.read_text(encoding="utf-8").splitlines() if STARTED.exists() else []
+
+
+if sys.platform == "win32":
+    csc = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    (WORK / "pretend.cs").write_text(CODE, encoding="utf-8")
+    subprocess.run([str(csc), "/nologo", "/target:winexe", f"/out:{WORK / 'pretend.exe'}", str(WORK / "pretend.cs")],
+                   check=True, capture_output=True)
+    update.install_dir = lambda: PROGRAM
+
+    # 12. all goes well
+    clear()
+    program()
+    ready(INSTALL + ["exit 0"])
+    case("once Reelcut has closed, the update is installed", f"{NEWER} ok", lambda: install(reopen=True))
+    case("...silently", True, lambda: "/VERYSILENT" in (PROGRAM / "installed.txt").read_text())
     case("...after the version before was backed up", "the version before",
-         lambda: (backup / "Reelcut.exe").read_text(encoding="utf-8"))
+         lambda: (BACKUP / "which.txt").read_text(encoding="utf-8"))
     case("...noting its version", version.VERSION,
-         lambda: (backup / "backup-version.txt").read_text(encoding="utf-8-sig").strip())
-    case("...and the mark that an update is being installed goes", True,
-         lambda: gone(update.updates_dir() / "installing.txt"))
+         lambda: (BACKUP / "backup-version.txt").read_text(encoding="utf-8-sig").strip())
+    case("...and the new version is asked if it can start, then opened", ["the new version --can-start", "the new version "],
+         started)
 
-    # 13. the installer changed after it was checked: the script doesn't run it
-    (PROGRAM / "installed.txt").unlink()
-    fake.write_text(fake.read_text(encoding="utf-8") + "@rem changed\r\n", encoding="utf-8")
-    as_reelcut(f"apply({json.dumps(r)})")
-    case("an installer changed after it was checked is not run", False,
-         lambda: gone(update.updates_dir() / "installing.txt") and (PROGRAM / "installed.txt").exists())
+    # 13. the installer changed after it was checked: it isn't run, and is downloaded anew
+    program()
+    fake = ready(INSTALL + ["exit 0"])
+    case("an installer changed after it was checked is not run", (f"{NEWER} changed", "the version before"),
+         lambda: (install(change=lambda: fake.write_text("@echo changed> which.txt", encoding="utf-8")), which()))
+    update.after_start()
+    case("...but thrown away, to be downloaded once more", (False, None, True),
+         lambda: (fake.exists(), update.pending(), "downloaded once more" in update.news))
 
-    # 14. the new version failed to start twice: the backup is put back
-    (update.updates_dir() / "health.json").write_text(json.dumps({"version": version.VERSION, "failed_starts": 2}))
-    (backup / "backup-version.txt").write_text("0.1.0", encoding="utf-8")
-    (backup / "Reelcut.exe").write_text("the version before", encoding="utf-8")   # (13 backed up again)
-    as_reelcut("maybe_roll_back()")
-    case("a version that fails to start twice goes back to the one before", True,
-         lambda: wait_for(PROGRAM / "never", 10) or
-         (PROGRAM / "Reelcut.exe").read_text(encoding="utf-8").strip() == "the version before")
-    case("...and is skipped from then on", True, lambda: version.VERSION in update.load_state().get("bad", []))
+    # 14. the installer fails half-way: the version before comes back, and it is tried once more
+    clear()
+    program()
+    fake = ready(["del Reelcut.exe", "echo half> which.txt", "exit 5"])
+    case("an installer that fails half-way: the version before is put back", (f"{NEWER} setup 5", "the version before", True),
+         lambda: (install(), which(), (PROGRAM / "Reelcut.exe").exists()))
+    update.after_start()
+    case("...and it is tried once more", (True, True), lambda: (update.pending() is not None, "once more" in update.news))
+    install()
+    update.after_start()
+    case("...but not a third time", (None, True, False),
+         lambda: (update.pending(), "skipped" in update.news, fake.exists()))
+    update.after_start()
+    case("...and that is said once", "", lambda: update.news)
+
+    # 15. a new version that can't start on this PC (something it needs is missing), or isn't there at all
+    for name, does, result in (("can't start", ["echo 1 > code.txt"], "start 1"), ("isn't there", ["del Reelcut.exe"], "start not started")):
+        clear()
+        program()
+        fake = ready(INSTALL + does + ["exit 0"])
+        case(f"a new version that {name}: the version before is put back at once", (f"{NEWER} {result}", "the version before"),
+             lambda: (install(reopen=True), which()))
+        case("...and opened", True, lambda: started()[-1] == "the version before ")
+        update.after_start()
+        case("...and the new one is skipped from then on", (None, True, False),
+             lambda: (update.pending(), NEWER in update.load_state()["bad"], fake.exists()))
+
+    # 15b. one that hangs (behind an error message nobody sees, say): put back too, and tried once more
+    clear()
+    program()
+    fake = ready(INSTALL + ["echo -1 > code.txt", "exit 0"])
+    case("a new version that hangs: the version before is put back", (f"{NEWER} start no answer", "the version before"),
+         lambda: (install(), which()))
+    update.after_start()
+    case("...and it is tried once more", (True, True), lambda: (update.pending() is not None, "once more" in update.news))
+    install()
+    update.after_start()
+    case("...but not a third time", (None, True), lambda: (update.pending(), "skipped" in update.news))
+
+    # 15c. no room for a copy of the working version: nothing is installed, and the update waits
+    clear()
+    program()
+    fake = ready(INSTALL + ["exit 0"])
+    with open(PROGRAM / "large.bin", "wb") as f:
+        f.truncate(50_000_000)
+    real, usage = shutil.disk_usage, shutil.disk_usage(WORK)
+    shutil.disk_usage = lambda path: usage._replace(free=250_000_000)
+    case("without room for a copy of this version, it isn't installed", (800, False, False),
+         lambda: (round(update.missing_room() / 1e6), update.apply(update.pending()), MARK.exists()))
+    shutil.disk_usage = real
+    case("...but waits for room", (0, True), lambda: (update.missing_room(), update.pending() is not None))
+
+    # 16. the PC is shut down in the middle: Reelcut opens at once, and the update is tried again later
+    clear()
+    program()
+    ready(["ping -n 60 127.0.0.1 > nul", "exit 0"])
+    as_reelcut(f"update.apply({json.dumps(update.pending())})")
+    case("while an update is being installed, Reelcut knows", NEWER, update.installing)
+    pid = MARK.read_text(encoding="utf-8").split()[1]
+    subprocess.run(["taskkill", "/F", "/T", "/PID", pid], capture_output=True)
+    case("cut off half-way, it no longer keeps Reelcut from opening", (None, False),
+         lambda: (update.installing(), MARK.exists()))
+    update.after_start()
+    case("...and is simply installed the next time", (True, "", {}),
+         lambda: (update.pending() is not None, update.news, update.load_state().get("attempts", {})))
+    MARK.write_text(f"{NEWER}\n{pid}\nNone", encoding="utf-8")
+    case("...nor when its script never ran", None, update.installing)
+    MARK.write_text(NEWER, encoding="utf-8")                                 # (as version 0.11.2 wrote it)
+    case("a mark of an earlier version counts while it is new", NEWER, update.installing)
+    MARK.write_text(version.VERSION, encoding="utf-8")
+    case("...but not once that version runs", None, update.installing)
+
+    # 17. the new version loads but fails to start twice: the backup is put back
+    program("a version that fails")
+    shutil.rmtree(BACKUP, ignore_errors=True)
+    shutil.copytree(PROGRAM, BACKUP)
+    (BACKUP / "which.txt").write_text("the version before", encoding="utf-8")
+    (BACKUP / "backup-version.txt").write_text("0.1.0", encoding="utf-8")
+    update.note_start()
+    case("one failed start: nothing is put back yet", None, update.should_go_back)
+    update.note_start()
+    case("two failed starts in a row: the version before is put back", "0.1.0", update.should_go_back)
+    late = subprocess.Popen([str(PROGRAM / "Reelcut.exe"), "--stay"])         # started meanwhile: it holds its files
+    (BACKUP / "Reelcut.exe").write_bytes((WORK / "pretend.exe").read_bytes() + b"the one before")
+    as_reelcut("assert update.go_back(update.should_go_back())")
+    case("...and opened", (True, "the version before", "the version before "),
+         lambda: (gone(MARK), which(), (time.sleep(0.7), started()[-1])[1]))
+    case("...with all its files, also when one was in use", (True, True),
+         lambda: ((PROGRAM / "Reelcut.exe").read_bytes().endswith(b"the one before"), late.poll() is not None))
+    case("...and the failing one is skipped from then on", True, lambda: version.VERSION in update.load_state()["bad"])
+    case("...once: there is nothing to go back from", None, update.should_go_back)
 
 srv.shutdown()
 shutil.rmtree(WORK, ignore_errors=True)

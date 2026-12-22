@@ -40,8 +40,9 @@ for a new version of Reelcut (see below). Nothing about your clips is sent anywh
 UPDATES
 Reelcut looks for a new version on its GitHub page twice a day, downloads it in the background
 and installs it when you close Reelcut. It installs only an update signed with Reelcut's own key.
-If a new version fails to start twice, the version before is put back. To update by hand
-instead, untick "Update automatically" on the first page.
+If a new version can't start, the version before is put back. If Reelcut doesn't open at all
+because the PC was switched off during an update, install it again: your edits and settings are
+kept. To update by hand instead, untick "Update automatically" on the first page.
 
 
 WHAT IS IN THIS FOLDER
