@@ -44,6 +44,7 @@ def close(self, ev):
     note("closes")
     time.sleep(float(os.environ.get("SLOW", "0")))
     closing(self, ev)
+    time.sleep(float(os.environ.get("SLOW_END", "0")))
 app.MainWindow.__init__, app.MainWindow._come_forward, app.MainWindow.closeEvent = init, come, close
 code = start.main()
 note(f"ends with {{code}}")
@@ -78,7 +79,7 @@ def end(p: subprocess.Popen):
 def test_one_window_at_a_time():
     home = WORK / "one"
     home.mkdir()
-    one = open_one("one", home, SLOW="1.5")
+    one = open_one("one", home)
     until(lambda: "one is open" in notes(home), "the first window")
     two = open_one("two", home)
     assert two.wait(40) == 0
@@ -87,14 +88,8 @@ def test_one_window_at_a_time():
     more = [open_one(f"more{n}", home) for n in range(3)]
     assert [p.wait(40) for p in more] == [0, 0, 0] and one.poll() is None
     assert not any("open" in x for x in notes(home) if x.startswith("more")), notes(home)
-    # Started while the first is closing: it waits for that, and opens.
-    (home / "close").touch()
-    until(lambda: "one closes" in notes(home), "the first one closing")
-    three = open_one("three", home)
-    until(lambda: "three is open" in notes(home), "the next window")
-    assert notes(home).index("one ends with 0") < notes(home).index("three is open"), notes(home)
     # Killed (or crashed): the next one opens straight away.
-    end(three)
+    end(one)
     four = open_one("four", home)
     until(lambda: "four is open" in notes(home), "a window after a crash")
     # One with another data folder is another Reelcut (this is how the tests run beside the user's own).
@@ -105,6 +100,34 @@ def test_one_window_at_a_time():
     assert four.poll() is None
     (home / "close").touch(), (other / "close").touch()
     assert four.wait(40) == 0 and five.wait(40) == 0
+
+
+def test_started_while_the_other_is_closing():
+    """It waits for that, and opens. Also when it asks for the window a moment before the other begins to close, and the
+    other reads that only afterwards: a window that has closed must not come back, nor say that it is shown."""
+    homes = [WORK / "asked-before", WORK / "asked-after"]
+    ones = []
+    for home, slow in zip(homes, ({"SLOW": "5"}, {"SLOW_END": "5"})):
+        home.mkdir()
+        ones.append(open_one("one", home, **slow))
+    for home in homes:
+        until(lambda: "one is open" in notes(home), "the first window")
+        (home / "close").touch()
+    for home in homes:
+        until(lambda: "one closes" in notes(home), "the first one closing")
+    twos = [open_one("two", home) for home in homes]
+    try:
+        for home, one, two in zip(homes, ones, twos):
+            until(lambda: "two is open" in notes(home), f"the next window ({home.name})")
+            told = [x for x in notes(home) if x != "one comes forward, minimized True -> True"]     # (asked, but it stayed put)
+            assert told == ["one is open", "one closes", "one ends with 0", "two is open"], (home.name, notes(home))
+            assert one.wait(20) == 0
+            (home / "close").touch()
+            assert two.wait(40) == 0
+    finally:
+        for p in ones + twos:
+            if p.poll() is None:
+                end(p)
 
 
 def test_one_that_does_not_answer():

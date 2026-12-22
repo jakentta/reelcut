@@ -220,6 +220,8 @@ class MainWindow(QMainWindow):
         self._keep_edit()
 
     def _come_forward(self):
+        if self._closing.is_set():
+            return                             # (asked just before this one closed: no answer, so the new one waits and opens)
         self.setWindowState((self.windowState() & ~Qt.WindowState.WindowMinimized) | Qt.WindowState.WindowActive)
         self.show()
         self.raise_()
