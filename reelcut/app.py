@@ -2453,15 +2453,16 @@ class MainWindow(QMainWindow):
             ns = groups["rate"]
             parts.append(f"{which(ns)} {'were' if len(ns) > 1 else 'was'} filmed at {rates(ns)}, so "
                          f"{'they play' if len(ns) > 1 else 'it plays'} at half speed.")
-        talking = [i + 1 for i, s in enumerate(act) if speed.high_rate(s.clip) and s.speed == 1
+        # (Not slowed, though perhaps a few percent faster to end on a beat.)
+        talking = [i + 1 for i, s in enumerate(act) if speed.high_rate(s.clip) and s.speed >= 1
                    and not s.locked and s.speed_set is None and edits.speaks(e, s) is not False]
         if e.slow_high_rate and (ns := talking):
-            it, plays = ("them", "they play") if len(ns) > 1 else ("it", "it plays")
+            it, isnt = ("them", "they aren't") if len(ns) > 1 else ("it", "it isn't")
             if self._listening:
                 parts.append("Listening for speech in the clips…")
             else:
                 parts.append(f"{which(ns)} {'were' if len(ns) > 1 else 'was'} filmed at {rates(ns)}, but someone speaks in "
-                             f"{it}, so {plays} at normal speed. Tick “also where someone speaks” to slow {it} too.")
+                             f"{it}, so {isnt} slowed down. Tick “also where someone speaks” to slow {it} too.")
         elif not e.slow_high_rate and (ns := [i + 1 for i, s in enumerate(act) if speed.high_rate(s.clip)
                                               and not s.locked and s.speed_set is None]):
             parts.append(f"{which(ns)} {'were' if len(ns) > 1 else 'was'} filmed at {rates(ns)}: tick “Half speed "

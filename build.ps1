@@ -65,7 +65,14 @@ foreach ($f in $shipped) {
 if ($found) { throw "Personal details found in shipped files: $($found -join '; ')" }
 Write-Host "Privacy check passed"
 
-# 4. Does the built program work? (Its own AI engine, FFmpeg, the music lists, the player...)
+# 4. Does the built program work? First the question every update asks the version it has just
+# installed (reelcut/update.py): a version that says no is taken back on every PC it reaches. Then
+# all its parts: its own AI engine, FFmpeg, the music lists, the player...
+$p = Start-Process -FilePath "$dist\Reelcut.exe" -ArgumentList '--can-start' -PassThru
+$null = $p.Handle                    # (without this PowerShell forgets the exit code)
+if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "The built program can't start: no answer in 3 minutes" }
+if ($p.ExitCode -ne 0) { throw "The built program can't start (see logs\reelcut.log in the .reelcut folder)" }
+Write-Host "The built program can start"
 if ($Check) {
     $report = Join-Path $PSScriptRoot 'build\self-check.txt'
     $p = Start-Process -FilePath "$dist\Reelcut.exe" -ArgumentList '--self-check', "`"$report`"", "`"$Check`"" -Wait -PassThru

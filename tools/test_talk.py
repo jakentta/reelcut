@@ -67,10 +67,17 @@ def main():
     (start, end), = w.speeches[next(c.key for c in w.clips.values() if c.path.name == "clip1.mp4")]
     assert abs(start - 2) < 0.1 and abs(end - 6) < 0.1, (start, end)
     note = w.speed_note.text()
-    assert "Shot 1 was filmed at 120 fps, but someone speaks in it, so it plays at normal speed." in note, note
+    assert "Shot 1 was filmed at 120 fps, but someone speaks in it, so it isn't slowed down." in note, note
     assert "Shot 2 was filmed at 120 fps, so it plays at half speed." in note, note
     assert not w.rate_box.isHidden() and not w.rate_talk_box.isHidden() and not w.rate_talk_box.isChecked()
     print("ok   then the shot without speech plays at half speed, and the one with speech doesn't")
+
+    # A few percent faster to end on a beat is not slowed either: it is still named.
+    first = next(s for s in w.edit.active() if s.clip.path.name == "clip1.mp4")
+    first.speed, first.speed_why = 1.06, "beat"
+    w._speed_note()
+    assert "Shot 1 was filmed at 120 fps, but someone speaks in it" in w.speed_note.text(), w.speed_note.text()
+    w.refit()
 
     # 3. The user wants it slowed all the same; and with no clip sound there is nothing to choose.
     w.rate_talk_box.setChecked(True)

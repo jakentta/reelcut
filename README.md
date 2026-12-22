@@ -539,7 +539,9 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_update.py` (automatic updates, against a web server on this PC
 with a throw-away key, including the hidden install and roll-back scripts),
 `tools\test_update_button.py` (the window's "Check for updates" and "Update now", the same way).
-The window test drives the window unseen on a real folder and saves pictures of it:
+The window test drives the window unseen on a real folder and saves pictures of it (add
+`--interests "..."` with the words the AI has looked at those clips for before, or it looks at them
+again first, which takes a while):
 
 ```powershell
 .venv\Scripts\python.exe tools\test_window.py "D:\Videos\Flight" --music "D:\Music\song.mp3" --out pictures
@@ -550,9 +552,9 @@ The window test drives the window unseen on a real folder and saves pictures of 
 `build.ps1` makes the program folder `dist\Reelcut\` (Reelcut.exe, built with PyInstaller, with
 Ollama and FFmpeg from `runtime\` and the licence notices) and the installer
 `dist\Reelcut-Setup-<version>.exe` (with [Inno Setup 6](https://jrsoftware.org/isinfo.php)). The
-version is in `reelcut\version.py`. With `-Check` and a clip it also runs the built program's
-self-check (its own AI engine, FFmpeg, the music lists, the speech finder, the player and a short
-test video):
+version is in `reelcut\version.py`. No installer is made of a program that can't start. With
+`-Check` and a clip it also runs the built program's self-check (its own AI engine, FFmpeg, the
+music lists, the speech finder, the player and a short test video):
 
 ```powershell
 .\build.ps1 -Check "D:\Videos\Flight\clip.mp4"

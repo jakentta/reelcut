@@ -86,9 +86,19 @@ def clear():
     shutil.rmtree(update.updates_dir(), ignore_errors=True)
 
 
+def gone(f: Path) -> None:
+    """Deletes a file. (On a busy PC the web server above may still be closing it.)"""
+    for _ in range(100):
+        try:
+            return f.unlink()
+        except PermissionError:
+            time.sleep(0.05)
+    f.unlink()
+
+
 def publish(ver=NEWER):
     for f in FEED.iterdir():
-        f.unlink()
+        gone(f)
     release.make_release(ver, SETUP, FEED, "test")
 
 

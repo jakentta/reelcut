@@ -99,9 +99,12 @@ def test_long_clips_give_more_moments():
         assert len(more) >= 6, len(more)
         every = sorted(at + [(m.start, m.end) for m in more])
         assert all(b[0] - a[1] >= 10 - 1e-6 for a, b in zip(every, every[1:])), every
-        # Two things only: two moments, however long it is. Only one good place: one moment.
+        # Two things only: two moments, however long it is. One great place and the rest good: all of them count
+        # (in a shorter clip only what is nearly as good as the best). The rest dull: only the great one.
         assert len(res_of(406, 2)[0].moments) == 2
-        assert len(res_of(406, 12, lambda t: 9.0 if 100 < t < 110 else 7.0)[0].moments) == 1
+        great = lambda rest: lambda t: 9.0 if 40 < t < 50 else rest
+        assert len(res_of(406, 12, great(6.0))[0].moments) == 7 and len(res_of(119, 12, great(6.5))[0].moments) == 1
+        assert len(res_of(406, 12, great(5.5))[0].moments) == 1
         # The only good part is 40 seconds long: its moments may be closer together, as in a shorter clip.
         few = [(m.start, m.end) for m in res_of(150, 15, lambda t: 7.0 if 60 < t < 100 else 3.0)[0].moments]
         assert len(few) >= 2 and all(59.5 < a and b < 100.5 for a, b in few), few

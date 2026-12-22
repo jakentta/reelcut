@@ -17,7 +17,7 @@ from .views import APART, SOON
 
 MIN_SCORE = 4.5        # a clip whose best moment scores below this is left out
 SECOND_MOMENT = 6.0    # a further moment from the same clip must score at least this...
-SECOND_SHARE = 0.9     # ...and at least this share of the clip's best
+SECOND_SHARE = 0.9     # ...and, in a clip under two minutes, at least this share of the clip's best
 SECOND_MIN_CLIP = 40.0 # only clips at least this long can give two moments (and from two minutes on, one more
                        # for every further minute: a camera left running for long films more than two things)
 MAX_REPEATS = 2        # keep at most this many moments showing the same thing
@@ -192,14 +192,17 @@ def pick_moments(res: ClipResult, stills: Stills, lengths: tuple[float, float] =
         if f not in looks:
             looks[f] = _signature(f)
         return looks[f]
-    # A further moment must be well apart from the others and show something different. In a clip of two
-    # minutes or more the search goes on when one looks like another, and it looks first for moments so far
+    # A further moment must be well apart from the others and show something different. A clip of two minutes
+    # or more is like several clips: there a moment only has to be good in itself, not nearly as good as the
+    # clip's best one; when one looks like another the search goes on; and it looks first for moments so far
     # apart that any two of them can follow each other in the video (views.py).
+    # (A hair less than 6: a stretch of nothing but sixes adds up to 5.999999999999999.)
+    enough = SECOND_MOMENT - 1e-9 if most > 2 else max(SECOND_MOMENT, SECOND_SHARE * first[0])
     for apart in (APART, 8.0) if most > 2 else (8.0,):
         stretches.keep_from(found, apart)
         while len(found) < most:
             w = stretches.best()
-            if w is None or w[0] < max(SECOND_MOMENT, SECOND_SHARE * first[0]):
+            if w is None or w[0] < enough:
                 break
             if all(picture_similarity(look(f), look(w)) < 0.8 for f in found):
                 found.append(w)
