@@ -2430,8 +2430,10 @@ class MainWindow(QMainWindow):
         motions = self.motions
         high = [s for s in e.shots if speed.high_rate(s.clip)]
         self.rate_box.setVisible(bool(high))
+        speech = {edits.speaks(e, s) for s in high}      # (None: not listened to yet, or it can't be: a damaged clip)
         self.rate_talk_box.setVisible(e.slow_high_rate and e.clip_sound != "off" and
-                                      (any(edits.speaks(e, s) for s in high) or bool(high) and e.slow_speech))
+                                      (True in speech or None in speech and not self._listening or
+                                       bool(high) and e.slow_speech))
 
         def rates(ns):
             return " or ".join(f"{r:.0f}" for r in sorted({round(act[k - 1].clip.fps) for k in ns})) + " fps"
@@ -2456,13 +2458,18 @@ class MainWindow(QMainWindow):
         # (Not slowed, though perhaps a few percent faster to end on a beat.)
         talking = [i + 1 for i, s in enumerate(act) if speed.high_rate(s.clip) and s.speed >= 1
                    and not s.locked and s.speed_set is None and edits.speaks(e, s) is not False]
-        if e.slow_high_rate and (ns := talking):
-            it, isnt = ("them", "they aren't") if len(ns) > 1 else ("it", "it isn't")
+        if e.slow_high_rate and talking:
             if self._listening:
                 parts.append("Listening for speech in the clips…")
             else:
-                parts.append(f"{which(ns)} {'were' if len(ns) > 1 else 'was'} filmed at {rates(ns)}, but someone speaks in "
-                             f"{it}, so {isnt} slowed down. Tick “also where someone speaks” to slow {it} too.")
+                heard = [n for n in talking if edits.speaks(e, act[n - 1])]
+                unheard = [n for n in talking if n not in heard]
+                for ns, why in ((heard, "someone speaks in"), (unheard, "Reelcut could not listen to")):
+                    if ns:
+                        it, isnt = ("them", "they aren't") if len(ns) > 1 else ("it", "it isn't")
+                        parts.append(f"{which(ns)} {'were' if len(ns) > 1 else 'was'} filmed at {rates(ns)}, but {why} {it}, "
+                                     f"so {isnt} slowed down.")
+                parts.append(f"Tick “also where someone speaks” to slow {'them' if len(talking) > 1 else 'it'} too.")
         elif not e.slow_high_rate and (ns := [i + 1 for i, s in enumerate(act) if speed.high_rate(s.clip)
                                               and not s.locked and s.speed_set is None]):
             parts.append(f"{which(ns)} {'were' if len(ns) > 1 else 'was'} filmed at {rates(ns)}: tick “Half speed "

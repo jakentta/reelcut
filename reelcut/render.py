@@ -45,6 +45,7 @@ import numpy as np
 from . import light, looks, paths, proxies, shape, steady, titles
 from .colour import hlg_filter
 from .media import NO_WINDOW, Cancelled, Clip
+from .music import MUSIC_EXTENSIONS
 from .styles import Join
 
 
@@ -477,7 +478,9 @@ def why_failed(said: str, code: int) -> str:
         if m:
             name = re.split(r"[\\/]", m[1])[-1]
             if any("No such file" in y for y in lines):
-                return f"{name} can't be found. Is the disk it is on connected?"
+                gone = ("song was moved or deleted, choose another one" if Path(name).suffix.lower() in MUSIC_EXTENSIONS
+                        else "clip was moved or deleted, untick the shots from it")
+                return f"{name} can't be found. Is the disk it is on connected? If the {gone} and try again."
             return (f"{name} can't be read: the file is damaged, or its disk has a problem. Untick the shots from it "
                     f"and try again.")
     first = first or next((x for x in lines if _FOLLOWS.search(x)), None)

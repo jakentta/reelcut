@@ -214,7 +214,9 @@ def test_known_reasons_are_told_in_plain_words():
 Error opening input file H:\\Clips\\GX01 a.b.MP4.
 Error opening input files: No such file or directory
 """
-    assert render.why_failed(gone, 1) == "GX01 a.b.MP4 can't be found. Is the disk it is on connected?"
+    assert render.why_failed(gone, 1) == ("GX01 a.b.MP4 can't be found. Is the disk it is on connected? If the clip was "
+                                          "moved or deleted, untick the shots from it and try again.")
+    assert "choose another one" in render.why_failed(gone.replace("GX01 a.b.MP4", "My song.MP3"), 1)
     cut = """[in#1 @ 00000169f33fb100] moov atom not found
 [in#1 @ 00000169f3423080] Error opening input: Invalid data found when processing input
 Error opening input file C:/clips/cut.mp4.

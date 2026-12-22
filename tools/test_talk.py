@@ -72,6 +72,18 @@ def main():
     assert not w.rate_box.isHidden() and not w.rate_talk_box.isHidden() and not w.rate_talk_box.isChecked()
     print("ok   then the shot without speech plays at half speed, and the one with speech doesn't")
 
+    # A clip that can't be listened to (a damaged one) keeps its speed too, but nobody says that someone speaks in it.
+    key = next(c.key for c in w.clips.values() if c.path.name == "clip1.mp4")
+    known = w.speeches.pop(key)
+    w.refit()
+    note = w.speed_note.text()
+    assert speeds(w) == {"clip1.mp4": 1.0, "clip2.mp4": 0.5}, speeds(w)
+    assert "Shot 1 was filmed at 120 fps, but Reelcut could not listen to it, so it isn't slowed down. Tick" in note, note
+    assert "someone speaks in it" not in note and not w.rate_talk_box.isHidden(), note
+    w.speeches[key] = known
+    w.refit()
+    print("ok   a clip that can't be listened to is said to be so")
+
     # A few percent faster to end on a beat is not slowed either: it is still named.
     first = next(s for s in w.edit.active() if s.clip.path.name == "clip1.mp4")
     first.speed, first.speed_why = 1.06, "beat"

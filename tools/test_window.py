@@ -626,11 +626,13 @@ def main() -> int:
     # 200 s of 2-4 s shots from these 15 HDR clips needs more different views than they have: some
     # shots run longer rather than skip ahead along one flight (views.py), and the window says so.
     # (The music decides the exact lengths: where this song runs a little fast, three beats are
-    # 1.997 s and nine 6.04 s, so the limits hold to a few hundredths of a second.)
+    # 1.997 s and nine 6.04 s, so the limits hold to a few hundredths of a second. And when the song
+    # can't be divided otherwise, a shot or two run one beat past the limit.)
     act = e.active()
     longer = [sh for sh in act if sh.length > 4.0 + 1e-6]
     jumps = [k for k in range(1, len(act)) if e.views.same(act[k - 1].clip, act[k - 1].end, act[k].clip, act[k].start)]
-    check(all(2.0 - 0.05 <= sh.length <= 4.0 * e.stretch + 0.05 for sh in act)
+    limit = 4.0 * e.stretch + 0.05
+    check(all(2.0 - 0.05 <= sh.length <= limit + e.beat for sh in act) and sum(sh.length > limit for sh in act) <= 2
           and abs(e.total() - song) < 0.06 and on_grid(e, e.beats) and not jumps
           and (not longer or "longer than 4 s" in w.length_info.text()),
           f"upbeat style: {len(act)} shots of 2-4 s ({len(longer)} up to "
