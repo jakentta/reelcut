@@ -172,18 +172,35 @@ def test_exposure_curve_only_where_needed():
     name = parts[0].split("lut1d=file=")[1].split(",")[0]
     assert (render.luts_dir() / name).exists()
     # A colour look comes last, in the same go, and one shot's own warmth gives it its own table.
-    looked = render.RenderOptions(grade=looks.Grade("vivid"))
+    looked = render.RenderOptions(grade=looks.Grade.of("vivid"))
     parts = [p for p in graph(render.build_command([render.Shot(clip("a.mp4"), 1, 6, stops=0.4), render.Shot(
         clip("b.mp4", transfer="bt709", depth=8), 1, 6, warmth=0.5)], Path("o.mp4"), looked)[0]).split(";")]
     assert parts[0].index("lut3d=file=hlg-to-normal") < parts[0].index("lut3d=file=look-normal-")
     assert parts[0].count("format=gbrp16le") == 1 and parts[0].index("look-normal-") < parts[0].index("setparams")
     tables = [p.split("lut3d=file=look-normal-")[1].split(":")[0] for p in parts[:2]]
     assert tables[0] != tables[1] and all((render.luts_dir() / f"look-normal-{t}").exists() for t in tables)
-    hdr = graph(render.build_command(shots[:1], Path("o.mp4"), render.RenderOptions(hdr=True, grade=looks.Grade("vivid")))[0])
+    hdr = graph(render.build_command(shots[:1], Path("o.mp4"), render.RenderOptions(hdr=True, grade=looks.Grade.of("vivid")))[0])
     assert "lut3d=file=look-hlg-" in hdr and "hlg-to-normal" not in hdr and "look-normal" not in hdr
     # The Preview's copies are in normal colour already: their own matching curve.
     prev = graph(render.build_command(shots[:1], Path("p.mp4"), render.preview_options())[0])
     assert "lutrgb=r=" in prev and "lut1d" not in prev
+
+
+def test_film_effects_go_over_the_joined_picture_and_under_the_titles():
+    from reelcut import film, titles
+    shots = [render.Shot(clip("a.MP4"), 0, 6), render.Shot(clip("b.MP4"), 0, 6)]
+    for opts in (render.RenderOptions(), render.RenderOptions(hdr=True), render.preview_options()):
+        opts.titles = titles.Titles("A day out")
+        plain = graph(render.build_command(shots, Path("o.mp4"), opts)[0])
+        opts.grade = looks.Grade(**film.USUAL)
+        parts = graph(render.build_command(shots, Path("o.mp4"), opts)[0]).split(";")
+        film_parts = [i for i, x in enumerate(parts) if "fm_" in x]
+        joined, title = (next(i for i, x in enumerate(parts) if w in x) for w in ("xfade", "overlay"))
+        assert joined < min(film_parts) and max(film_parts) < title and parts[title].startswith("[film]")
+        # The rest of it is as without them, and nothing at all is done when they are not chosen.
+        assert "fm_" not in plain and [x for x in parts if "fm_" not in x and "[film]" not in x] == \
+            [x for x in plain.split(";") if "overlay" not in x or x != parts[title].replace("[film]", x.split("]")[0] + "]")]
+
 
 def test_the_reason_a_video_failed_is_the_first_error():
     # What ffmpeg said when a clip lay on its side in a 4K video. Reelcut used to show the last three

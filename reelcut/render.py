@@ -6,7 +6,7 @@ One ffmpeg run does it all, so the footage is compressed only once:
   - flat footage (D-Log M) is converted to normal colour with the user's own file (see looks.py),
   - each shot's exposure correction is applied (see light.py), in the footage's own colour,
   - HLG footage is converted to normal colour with its highlights eased in (see colour.py),
-  - the video's colour look and sliders are applied, and a shot's own cooler/warmer setting (see
+  - the video's colour looks and sliders are applied, and a shot's own cooler/warmer setting (see
     looks.py); in an HDR video the HLG picture gets the same change,
   - a shot plays at its own speed (see speed.py): slow motion shows each of the clip's frames for
     longer, a faster shot shows every 2nd or 3rd frame,
@@ -14,6 +14,7 @@ One ffmpeg run does it all, so the footage is compressed only once:
     that shape is cut from each shot (see shape.py), where the user placed it,
   - neighbouring shots are joined with a hard cut or a transition (a dissolve, wipe, zoom and so
     on, see styles.py), the video fades in from black and out to black,
+  - film's halation, glow and grain, if chosen, go over the joined picture (see film.py),
   - the title and the end text, if any, fade in and out over the picture (see titles.py),
   - the music is laid underneath, faded in and out, and cut to the video's length; or, when the
     clips' own sound is kept, the finished soundtrack from sound.py is used instead,
@@ -42,7 +43,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import light, looks, paths, proxies, shape, steady, titles
+from . import film, light, looks, paths, proxies, shape, steady, titles
 from .colour import hlg_filter
 from .media import NO_WINDOW, Cancelled, Clip
 from .music import MUSIC_EXTENSIONS
@@ -91,7 +92,7 @@ class RenderOptions:
     preview: bool = False            # made from the small preview copies
     hdr: bool = False                # keep HLG HDR (every shot must be HLG); always H.265 10-bit
     titles: "titles.Titles | None" = None   # text at the start and the end
-    grade: looks.Grade = field(default_factory=looks.Grade)   # the colour look and sliders (looks.py)
+    grade: looks.Grade = field(default_factory=looks.Grade)   # the colour looks and sliders (looks.py, film.py)
 
 
 def can_be_hdr(shots: list[Shot]) -> bool:
@@ -268,7 +269,7 @@ def _then(chain: list[str], more: list[str]) -> list[str]:
 
 
 def _look_filter(s: Shot, opts: RenderOptions) -> list[str]:
-    """The video's look and sliders and the shot's own warmth, as one 3D table (see looks.py)."""
+    """The video's looks and sliders and the shot's own warmth, as one 3D table (see looks.py)."""
     name = looks.lut_file(luts_dir(), opts.grade, s.warmth, opts.hdr,
                           looks.PREVIEW_SIZE if opts.preview else looks.SIZE)
     if name is None:
@@ -387,6 +388,9 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
             parts.append(f"[{last}][v{i}]concat=n=2:v=1:a=0[{label}]")
             acc += shots[i].length
         last = label
+    if film.used(opts.grade):
+        parts += film.steps(last, "film", opts.width, opts.height, opts.grade, opts.hdr)
+        last = "film"
     for k, c in enumerate(cards):
         # The text fades in and out, from its own time in the video (after it, the video goes on).
         n, d = inputs + k, c.end - c.start

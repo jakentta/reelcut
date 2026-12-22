@@ -17,8 +17,18 @@ lightness, hue and colourfulness can be changed one at a time without the others
   can show not at all, so a field of canola doesn't turn into one flat neon patch while the sky is
   still pale. Less colour fades all of them alike.
 - A look may also tint shadows and highlights, lift the blacks and soften the whites, as film does.
+- A look can treat every hue its own way ("Teal and orange" turns blues to teal and greens to olive;
+  "Moody with a pop" quietens everything but warm hues). The curves are smooth all the way round the
+  colour circle, so a sky that goes from blue to orange stays one even sky.
+- "Film density" makes colours as dyes do: by taking light away. The brightest of a colour's three
+  parts stays and the others go down, so it gets richer and darker instead of glowing.
+
 - Where a change would push a colour past what the screen can show, it is eased in towards the
   edge. Colours that were already there stay as they are, so no look at all changes nothing.
+
+Looks can be combined, each used as much as wanted. They are done one after the other, always in the
+order of LOOKS (the light first, then the palette, then the tones of film, and the user's .cube file
+last), so it makes no difference in which order they were ticked.
 
 HDR
 ---
@@ -30,8 +40,9 @@ room, and .cube files, which are made for normal colour, work in HDR too.
 
 Either way the result is one 3D look-up table, applied by ffmpeg (lut3d) in 16-bit colour.
 
-Brightness is the exception: it is added to every shot's own correction and done by light.py on
-the original light, where highlights that normal colour has already eased in can still be kept.
+Two things are done elsewhere. Brightness is added to every shot's own correction and done by light.py
+on the original light, where highlights that normal colour has already eased in can still be kept.
+Halation, glow and grain (film.py) spread over the picture, so no table of colours can hold them.
 """
 from __future__ import annotations
 
@@ -46,32 +57,49 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
-from . import colour, light, paths
+from . import colour, film, light, paths
 
 VERSION = 1
 SIZE = 65
 PREVIEW_SIZE = 33                # the Preview's table: quicker to make, a hair less exact
 KEEP_DAYS = 3                    # a table not used for this long is cleared (a full one is 7 MB)
-OWN = "own"                      # the look is the user's own .cube file
+OWN = "own"                      # the user's own .cube file, among the looks
 EXPOSURE_MOST = 1.5              # the brightness slider's reach, in stops
 
-NAMES = {"none": "None (as filmed)", "natural": "Natural", "warm": "Warm", "vivid": "Vivid",
-         "cinematic": "Cinematic", "muted": "Muted film"}
+NAMES = {"natural": "Natural", "warm": "Warm", "vivid": "Vivid", "teal_orange": "Teal and orange",
+         "density": "Film density", "cinematic": "Cinematic", "moody": "Moody with a pop",
+         "muted": "Muted film", "neon": "Retro neon"}
+BRIEF = {
+    "natural": "a touch more contrast and colour",
+    "warm": "golden light, as late in the day",
+    "vivid": "strong contrast and colour",
+    "teal_orange": "teal skies and shadows, orange skin",
+    "density": "deep, rich colour, cyan shadows",
+    "cinematic": "calmer colour, cool shadows",
+    "moody": "cool and quiet, warm things stand out",
+    "muted": "soft and faded",
+    "neon": "washed-out cyan and magenta",
+}
 ABOUT = {
-    "none": "",
     "natural": "A touch more contrast and colour.",
     "warm": "Golden light, as late in the day.",
     "vivid": "Strong contrast and colour; already vivid colours are held back.",
+    "teal_orange": "Skies, water and shadows go teal; skin, sand and golden light go orange.",
+    "density": "Deep, rich colours, as the dyes of a cinema film make them: stronger by getting darker, "
+               "not by glowing. Cyan in the shadows.",
     "cinematic": "Deeper contrast, calmer colour, cool shadows and warm highlights.",
+    "moody": "Cool, quiet colours and soft, lifted blacks. Only warm things stand out: skin, wood, a red light.",
     "muted": "Soft and faded: lifted blacks, gentle whites, less colour.",
+    "neon": "Washed-out cyan and magenta, clean and a little faded, as in science fiction from the eighties.",
 }
 
 
 @dataclass(frozen=True)
 class Grade:
-    """What was chosen for the whole video. The sliders run from -1 to 1; 0 changes nothing."""
-    look: str = "none"           # a key of NAMES, or OWN
-    strength: float = 1.0        # of the look: 0 (nothing) to 1 (all of it)
+    """What was chosen for the whole video. The sliders run from -1 to 1, film's own effects from 0
+    to 1; 0 changes nothing."""
+    looks: tuple[tuple[str, float], ...] = ()    # the looks chosen (keys of LOOKS, or OWN), each with how
+                                                 # much of it is used: 0 (nothing) to 1 (all of it)
     lut: str = ""                # OWN: the file's name in Reelcut's looks folder (see add_cube)
     lut_name: str = ""           # ... and what it was called where it came from
     exposure: float = 0.0        # brightness of the whole video, in stops (done by light.py)
@@ -79,53 +107,82 @@ class Grade:
     saturation: float = 0.0
     warmth: float = 0.0
     tint: float = 0.0            # below 0 greener, above 0 more magenta
+    halation: float = 0.0        # a red-orange glow round bright things (these three are done by film.py)
+    glow: float = 0.0            # bright things shine softly into what is around them
+    grain: float = 0.0
+
+    def __post_init__(self):
+        # In the order they are done, whatever order they were ticked in: the same looks are the same grade.
+        order = [*LOOKS, OWN]
+        chosen = {k: float(s) for k, s in self.looks if k in order}
+        object.__setattr__(self, "looks", tuple((k, chosen[k]) for k in order if k in chosen))
+
+    @classmethod
+    def of(cls, *chosen, **more) -> "Grade":
+        """Grade.of("warm", ("cinematic", 0.6), contrast=0.2): all of Warm, 60 % of Cinematic."""
+        return cls(tuple((k, 1.0) if isinstance(k, str) else k for k in chosen), **more)
+
+    def strength(self, look: str) -> float | None:
+        """How much of a look is used; None when it isn't chosen."""
+        return dict(self.looks).get(look)
+
+    def with_look(self, look: str, strength: float | None) -> "Grade":
+        """The same with this look too, or with another strength of it; None takes it away."""
+        rest = tuple((k, s) for k, s in self.looks if k != look)
+        return replace(self, looks=rest if strength is None else (*rest, (look, strength)))
 
     @property
     def sliders(self) -> bool:
         return any(abs(v) > 1e-4 for v in (self.contrast, self.saturation, self.warmth, self.tint))
 
     @property
-    def has_look(self) -> bool:
-        return self.strength > 1e-4 and (self.look in LOOKS or (self.look == OWN and bool(self.lut)))
+    def used(self) -> list[tuple[str, float]]:
+        """The looks that change anything, in the order they are done."""
+        return [(k, s) for k, s in self.looks if s > 1e-4 and (k != OWN or self.lut)]
 
     @property
     def neutral(self) -> bool:
-        """True when no colours change (the brightness may: that is light.py's)."""
-        return not self.sliders and not self.has_look
-
-    @property
-    def name(self) -> str:
-        if self.look == OWN:
-            return self.lut_name or "Your own .cube file"
-        return NAMES.get(self.look, NAMES["none"])
+        """True when no colours change (the brightness may, and film's own effects: those are
+        light.py's and film.py's)."""
+        return not self.sliders and not self.used
 
     def to_dict(self) -> dict:
         """Only what was changed."""
         base = Grade()
-        return {k: (round(v, 3) if isinstance(v, float) else v) for k, v in asdict(self).items()
-                if v != getattr(base, k)}
+        out = {k: (round(v, 3) if isinstance(v, float) else v) for k, v in asdict(self).items()
+               if v != getattr(base, k)}
+        if self.looks:
+            out["looks"] = {k: round(s, 3) for k, s in self.looks}
+        return out
 
     @classmethod
     def from_dict(cls, d) -> "Grade":
         if not isinstance(d, dict):
             return cls()
+        chosen = d.get("looks")
+        if not isinstance(chosen, dict):         # saved before looks could be combined: one, and its strength
+            chosen = {str(d["look"]): d.get("strength", 1.0)} if "look" in d else {}
         out = {}
         for f in fields(cls):
-            if f.name not in d:
+            if f.name not in d or f.name == "looks":
                 continue
             v = d[f.name]
             try:
                 if isinstance(f.default, str):
                     out[f.name] = str(v)
                 else:
-                    lo, hi = {"strength": (0, 1), "exposure": (-EXPOSURE_MOST, EXPOSURE_MOST)}.get(f.name, (-1, 1))
+                    lo, hi = {"exposure": (-EXPOSURE_MOST, EXPOSURE_MOST), "halation": (0, 1), "glow": (0, 1),
+                              "grain": (0, 1)}.get(f.name, (-1, 1))
                     out[f.name] = min(hi, max(lo, float(v)))
             except (TypeError, ValueError):
                 continue
-        g = cls(**out)
-        if g.look not in NAMES and g.look != OWN:
-            return cls(**{**out, "look": "none"})
-        return g
+        looks = []
+        for k, s in chosen.items():
+            try:
+                looks.append((str(k), min(1.0, max(0.0, float(s)))))
+            except (TypeError, ValueError):
+                continue
+        return cls(tuple(looks), **out)
 
 
 # --- Oklab ----------------------------------------------------------------------------------------
@@ -205,16 +262,45 @@ class Recipe:
     highlights: tuple[float, float] = (0.0, 0.0)   # ... and of the highlights
     fade: float = 0.0                              # black lifted to this lightness
     soft: float = 0.0                              # white lowered by this much
+    floor: tuple[float, float] = (0.0, 0.0)        # tint of the lifted black itself
+    mids: float = 0.0                              # the middle darkened by this much
+    density: float = 0.0                           # colours richer the way dyes make them, by taking light away
+    # What is done to each hue, at points round the colour circle: (hue in degrees, turned by so many
+    # degrees, x colourful, x light, how much of the look's tint it takes). Red is at 29, orange 60,
+    # yellow 110, green 142, cyan 195, blue 264, magenta 328. Drawn smoothly from point to point.
+    hues: tuple[tuple[float, float, float, float, float], ...] = ()
 
 
-LOOKS = {
+LOOKS = {                        # in the order they are done when several are chosen
     "natural": Recipe(contrast=0.22, saturation=0.18),
     "warm": Recipe(contrast=0.14, saturation=0.12, warmth=0.55, highlights=(0.004, 0.012)),
     "vivid": Recipe(contrast=0.42, saturation=0.60),
+    "teal_orange": Recipe(
+        contrast=0.28, shadows=(-0.018, -0.013), highlights=(0.009, 0.017),
+        hues=((0, 14, 0.95, 1.00, 0.8), (29, 7, 1.05, 1.00, 0.5), (58, 0, 1.15, 1.02, 0.4), (85, -8, 1.05, 1.00, 0.6),
+              (108, -14, 0.92, 1.00, 0.8), (130, -12, 0.62, 0.95, 1.0), (155, 12, 0.60, 0.95, 1.0), (178, 20, 0.80, 0.96, 1.0),
+              (205, 2, 1.10, 0.97, 1.0), (232, -15, 1.10, 0.95, 1.0), (262, -36, 1.00, 0.92, 1.0), (290, -50, 0.70, 0.93, 1.0),
+              (320, -15, 0.55, 0.97, 1.0), (342, 14, 0.70, 1.00, 0.9))),
+    "density": Recipe(
+        contrast=0.42, density=1.3, shadows=(-0.030, -0.022), highlights=(0.003, 0.014), soft=0.03,
+        # (little of the shadows' cyan for reds and browns: with more of it dark reds went dull)
+        hues=((29, 4, 1.0, 1.0, 0.1), (60, 0, 1.0, 1.0, 0.3), (110, -5, 1.0, 1.0, 0.8), (140, 2, 1.0, 0.98, 1.0),
+              (200, 0, 1.05, 0.97, 1.0), (262, -14, 1.0, 0.97, 1.0), (328, 0, 1.0, 1.0, 1.0))),
     "cinematic": Recipe(contrast=0.50, saturation=-0.18, shadows=(-0.016, -0.020), highlights=(0.010, 0.022),
                         soft=0.02),
+    "moody": Recipe(
+        contrast=0.12, mids=0.045, fade=0.07, soft=0.04, floor=(-0.007, -0.016), shadows=(-0.017, -0.027),
+        highlights=(-0.004, -0.006),
+        hues=((20, 0, 1.15, 1.03, 0.1), (75, 0, 1.15, 1.03, 0.1), (98, -4, 0.92, 1.00, 0.4), (112, -5, 0.72, 1.00, 0.6),
+              (128, 0, 0.42, 0.95, 1.0), (180, 10, 0.45, 0.95, 1.0), (255, -18, 0.50, 0.93, 1.0), (310, 0, 0.35, 0.95, 1.0),
+              (350, 8, 0.75, 1.00, 0.5))),
     "muted": Recipe(contrast=-0.12, saturation=-0.34, warmth=0.12, fade=0.09, soft=0.045,
                     shadows=(-0.004, -0.008), highlights=(0.004, 0.010)),
+    "neon": Recipe(
+        contrast=0.08, fade=0.075, soft=0.05, floor=(0.012, -0.030), shadows=(0.022, -0.032), highlights=(-0.020, -0.012),
+        hues=((0, -6, 1.15, 1.00, 0.6), (29, -24, 1.10, 1.00, 0.6), (60, -44, 0.85, 1.00, 0.7), (90, -52, 0.55, 1.00, 0.9),
+              (110, -20, 0.40, 1.00, 1.0), (128, 40, 0.55, 1.00, 1.0), (150, 40, 0.80, 1.00, 1.0), (195, 5, 1.15, 1.00, 0.9),
+              (240, -22, 1.10, 1.00, 0.9), (268, -20, 1.05, 0.98, 0.9), (290, 20, 1.00, 0.98, 0.9), (330, 10, 1.15, 1.00, 0.7))),
 }
 CONTRAST_MOST = 0.70             # the S-curve's strength at contrast 1 (it stays rising up to 0.89)
 COLOUR_MOST = 0.85               # how much faint colours gain at saturation 1
@@ -230,38 +316,93 @@ def _contrast(L, amount: float):
     return L - 2 * c * (x ** 3 - (1 + MID) * x ** 2 + MID * x)
 
 
+def _more(light, C):
+    """How far a colour takes part in "more colour" (1 = all the way). Vivid colours do less, and those
+    near the edge of what the screen can show have nowhere to go: pushed on, one channel stops at zero
+    before the other and the hue turns (red posts went crimson)."""
+    s = _encode(light)
+    top = np.maximum(s.max(-1), 1e-6)
+    room = np.clip((EDGE - (top - s.min(-1)) / top) / (EDGE - EDGE_FROM), 0, 1)
+    return (0.2 + 0.8 * np.exp(-(C / VIVID) ** 2)) * room * room * (3 - 2 * room)
+
+
+HUE_STEPS = 720                  # the hue curves are worked out at every half degree
+HUE_SMOOTH = 7.0                 # degrees: their corners are rounded off this wide
+COLOURED = 0.05                  # colourfulness (Oklab) from which a colour counts as having a hue
+
+
+@functools.lru_cache(maxsize=32)
+def _hue_curves(points) -> np.ndarray:
+    """A recipe's `hues` as curves round the colour circle: turn, colour, light and tint."""
+    at, grid = np.array([p[0] for p in points], float), np.arange(HUE_STEPS) * 360 / HUE_STEPS
+    soft = np.exp(-2 * (np.pi * HUE_SMOOTH / 360 * np.fft.fftfreq(HUE_STEPS, 1 / HUE_STEPS)) ** 2)
+    return np.stack([np.fft.ifft(np.fft.fft(np.interp(grid, at, np.array([p[k] for p in points], float), period=360))
+                                 * soft).real for k in range(1, 5)], -1)
+
+
+def _by_hue(L, ab, light, points):
+    """Every hue treated its own way. Greys have no hue: what is done comes in with the colour.
+    Returns lightness, colour, and how much of the look's tint each takes."""
+    C = np.hypot(ab[..., 0], ab[..., 1])
+    at = np.arctan2(ab[..., 1], ab[..., 0]) / (2 * np.pi) % 1.0 * HUE_STEPS
+    i = at.astype(int) % HUE_STEPS
+    f = (at - np.floor(at))[..., None]
+    curves = _hue_curves(points)
+    turn, gain, lift, tint = np.moveaxis(curves[i] * (1 - f) + curves[(i + 1) % HUE_STEPS] * f, -1, 0)
+    has_hue = C / (C + COLOURED)
+    lift = 1 + (lift - 1) * has_hue
+    gain = lift * np.where(gain > 1, 1 + (gain - 1) * _more(light, C), gain)
+    c, s = np.cos(np.radians(turn)), np.sin(np.radians(turn))
+    ab = np.stack([ab[..., 0] * c - ab[..., 1] * s, ab[..., 0] * s + ab[..., 1] * c], -1) * gain[..., None]
+    return L * lift, ab, 1 + (tint - 1) * has_hue
+
+
+def _denser(light, amount: float):
+    """Colours as dyes make them (light of BT.709, 0-1): the brightest of a colour's three parts stays,
+    the others lose light, and a strong colour gets darker as a whole. Greys stay as they are."""
+    top = np.maximum(light.max(-1, keepdims=True), 1e-9)
+    e = top / 64                                                       # (nothing is counted past 6 stops down)
+    down = np.log2((top + e) / (np.maximum(light, 0) + e))             # stops each part is below the brightest
+    far = down.max(-1, keepdims=True)
+    richer = 1 + 0.45 * amount * np.exp(-(far / 3.2) ** 2)             # deep colours have less far to go
+    darker = 0.42 * amount * far / (far + 1.8)
+    return ((top + e) * 2.0 ** (-down * richer) - e) * 2.0 ** -darker
+
+
 def _adjust(v, r: Recipe):
     """A recipe on normal colour (0-1, last axis = R, G, B), before the result is fitted back into
     what the screen can show."""
     light = _decode(v)
     if abs(r.warmth) > 1e-6 or abs(r.tint) > 1e-6:
         light = light @ _white_matrix(round(r.warmth, 4), round(r.tint, 4)).T
+    if r.density:
+        light = _denser(light, r.density)
     lab = _lab(light)
-    L, ab = lab[..., 0], lab[..., 1:]
+    L, ab, tinted = lab[..., 0], lab[..., 1:], 1.0
+    if r.hues:
+        L, ab, tinted = _by_hue(L, ab, light, r.hues)
+        tinted = tinted[..., None]
     new = _contrast(L, r.contrast)
     ab = ab * (new / np.maximum(L, 1e-6))[..., None]
     if r.saturation:
         if r.saturation > 0:
-            C = np.hypot(ab[..., 0], ab[..., 1])
-            # Colours already near the edge of what the screen can show have nowhere to go: pushed on,
-            # one channel stops at zero before the other and the hue turns (red posts went crimson).
-            s = _encode(light)
-            top = np.maximum(s.max(-1), 1e-6)
-            room = np.clip((EDGE - (top - s.min(-1)) / top) / (EDGE - EDGE_FROM), 0, 1)
-            room = room * room * (3 - 2 * room)
-            gain = 1 + COLOUR_MOST * r.saturation * (0.2 + 0.8 * np.exp(-(C / VIVID) ** 2)) * room
+            gain = 1 + COLOUR_MOST * r.saturation * _more(light, np.hypot(ab[..., 0], ab[..., 1]))
         else:
             gain = np.full(L.shape, 1 + r.saturation)
         ab = ab * gain[..., None]
     x = np.clip(new, 0, 1)
+    if r.mids:
+        new = new - 4 * r.mids * x * (1 - x)
     if r.soft:
         new = new - r.soft * x ** 3
     if r.fade:
         new = new + r.fade * (1 - x) ** 2
     # Shadows' tint is strongest at a quarter of the way up, highlights' at three quarters; pure
-    # black and white stay clean.
+    # black and white stay clean (unless the look tints its lifted black).
     dark, bright = 9.5 * x * (1 - x) ** 3, 9.5 * x ** 3 * (1 - x)
-    ab = ab + dark[..., None] * np.array(r.shadows) + bright[..., None] * np.array(r.highlights)
+    ab = ab + tinted * (dark[..., None] * np.array(r.shadows) + bright[..., None] * np.array(r.highlights))
+    if any(r.floor):
+        ab = ab + (1 - x[..., None]) ** 6 * np.array(r.floor)
     return _encode(_light(np.concatenate([new[..., None], ab], -1)))
 
 
@@ -287,14 +428,13 @@ def _recipe(v, r: Recipe):
 
 
 def apply(v, grade: Grade, warmth: float = 0.0):
-    """The look and the sliders on normal colour (0-1, last axis = R, G, B). `warmth`: one shot's
-    own cooler (below 0) or warmer setting, on top."""
+    """The sliders and the looks, one after the other, on normal colour (0-1, last axis = R, G, B).
+    `warmth`: one shot's own cooler (below 0) or warmer setting, on top."""
     v = np.asarray(v, dtype=np.float64)
     out = _recipe(v, Recipe(grade.contrast, grade.saturation, grade.warmth + warmth, grade.tint))
-    if grade.has_look:
-        base = out
-        out = read_cube(looks_dir() / grade.lut)(base) if grade.look == OWN else _recipe(base, LOOKS[grade.look])
-        out = base + grade.strength * (np.clip(out, 0, 1) - base)
+    for look, strength in grade.used:
+        new = read_cube(looks_dir() / grade.lut)(out) if look == OWN else _recipe(out, LOOKS[look])
+        out = out + strength * (np.clip(new, 0, 1) - out)
     return out
 
 
@@ -514,8 +654,8 @@ def lut_file(folder: Path, grade: Grade, warmth: float = 0.0, hdr: bool = False,
     if grade.neutral and abs(warmth) < 1e-4:
         return None
     used = [grade.contrast, grade.saturation, grade.warmth + warmth, grade.tint]
-    if grade.has_look:
-        used += [grade.look, grade.lut if grade.look == OWN else "", grade.strength]
+    for look, strength in grade.used:
+        used += [look, grade.lut if look == OWN else "", strength]
     made = f"{VERSION}|{colour.VERSION if hdr else ''}|{size}|" + "|".join(
         f"{x:.4f}" if isinstance(x, float) else str(x) for x in used)
     name = f"look-{'hlg' if hdr else 'normal'}-{hashlib.sha1(made.encode()).hexdigest()[:12]}.cube"
@@ -538,13 +678,13 @@ def _small_table(grade: Grade, warmth: float):
 def picture(im: Image.Image, kind: str, grade: Grade, stops: float = 0.0, black: float = 0.0,
             warmth: float = 0.0, held: bool = False) -> Image.Image:
     """A still in normal colour as it will look in the video: the shot's brightness (`stops` and
-    `black`, see light.py; `kind` is the clip's colour), then the look. For the window's
-    before/after picture."""
+    `black`, see light.py; `kind` is the clip's colour), then the looks, then film's own effects.
+    For the window's before/after picture."""
     stops += grade.exposure
     if abs(stops) >= 0.01 or black >= 1e-4:
         if kind in ("hlg", "normal"):
             curve = light.preview_curve(np.arange(256) / 255, kind, stops, black, held or grade.exposure > 0.01)
             im = im.point([int(v) for v in np.clip(np.round(curve * 255), 0, 255)] * 3)
     if not grade.neutral or abs(warmth) >= 1e-4:
-        im = im.filter(_small_table(replace(grade, exposure=0.0), round(warmth, 3)))
-    return im
+        im = im.filter(_small_table(replace(grade, exposure=0.0, halation=0.0, glow=0.0, grain=0.0), round(warmth, 3)))
+    return film.picture(im, grade)

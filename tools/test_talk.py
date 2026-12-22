@@ -4,6 +4,7 @@ and stand-ins for the AI and the speech finder, in a throw-away folder.
 
     python tools/test_talk.py
 """
+import os
 import shutil
 import subprocess
 import threading
@@ -40,6 +41,8 @@ def make_clips() -> list:
              "-c:v", "h264_nvenc", "-g", "60", "-c:a", "aac", str(f)]))
         out.append(f)
     assert not any(p.wait(60) for p in busy)
+    for n, f in enumerate(out):                             # filmed one after the other, whichever was ready first
+        os.utime(f, (1.7e9 + n * 60, 1.7e9 + n * 60))
     return out
 
 

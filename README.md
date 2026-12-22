@@ -56,8 +56,9 @@ Still to come: a cut list for Adobe Premiere Pro.
 4. It picks the best moment from each clip, two from a longer one and up to one a minute from a
    clip of several minutes, leaves out repeats, and fits them to your music: every cut lands on a
    beat, and the best shot lands on the song's big moment.
-5. You check the picks, watch a quick low-resolution preview of the whole video, and only then
-   make the final 4K video. Your original clips are never changed or moved.
+5. You check the picks (click a shot to watch it; pull its yellow bars to change where it starts and
+   ends, and you see the picture there as you pull), watch a quick low-resolution preview of the whole
+   video, and only then make the final 4K video. Your original clips are never changed or moved.
 
 You choose how long the video is: all the good moments, a set length (for example 2 minutes),
 or exactly as long as your song. Shots are added, dropped, lengthened or shortened to fit, and
@@ -108,11 +109,23 @@ When every shot is HLG (HDR) footage, the video stays HDR: 10-bit H.265 in HLG, 
 that YouTube recognises it as HDR. Otherwise everything is converted to normal colour, with the
 bright parts of HDR footage (a sunny field, the sky) eased in rather than cut off.
 
-You can give the whole video a look: Natural, Warm, Vivid, Cinematic or Muted film, or your own
-`.cube` file, as strong or as faint as you like, with sliders for brightness, contrast,
-saturation, warmth and tint. A picture of the shot shows it at once, before and after, with a
-line you can drag between the two. A shot that looks bluer or yellower than the others has its
-own cooler/warmer slider. These are fixed changes of colour that you choose, not AI.
+You can give the whole video a look, or several at the same time (Warm and Cinematic together, for
+example), each as strong or as faint as you like:
+
+- **Natural**, **Warm**, **Vivid**, **Cinematic** and **Muted film**;
+- **Teal and orange**: shadows and skies toward teal, skin and warm light toward orange;
+- **Film density**: strong colours get deeper and darker instead of brighter, with cyan in the
+  shadows, as on the film that cinemas used to show;
+- **Moody with a pop**: cool, faded shadows that never go quite black, while one warm thing (a face, a
+  red light) keeps its colour;
+- **Retro neon**: a washed-out cyan and magenta;
+- or your own `.cube` file.
+
+**Film texture** adds what film and old lenses did to a picture: a red-orange edge around bright
+lights, a soft glow, and film grain, with a slider for each. There are sliders for brightness,
+contrast, saturation, warmth and tint too. A picture of the shot shows it all at once, before and
+after, with a line you can drag between the two. A shot that looks bluer or yellower than the others
+has its own cooler/warmer slider. These are fixed changes of colour that you choose, not AI.
 
 Clips filmed in DJI's flat D-Log M colour are recognised: Reelcut asks once for DJI's free
 conversion file for your camera ([dji.com/lut](https://www.dji.com/lut)) and turns them into
@@ -370,7 +383,7 @@ second (a second or two a clip, in the background, remembered afterwards), and p
 window where it holds the most of what stands out during that shot, as long as that is clearly
 more than the middle holds (otherwise the window stays in the middle). On 16 shots of a test video
 it kept the lone trees, a farm road and the silos that the middle would have cut in half or left
-out. Hover over a shot to see its window (the rest of the picture dimmed), drag it over the
+out. Click a shot to see its window (the rest of the picture dimmed), drag it over the
 picture or use the slider under the shot, and "Reelcut's choice" puts it back. A square video
 works the same way (from 4K, a 2160 × 2160 window, no scaling). Footage of another shape (a tall
 phone clip in a wide video) gets a window that moves up and down instead.
@@ -406,12 +419,28 @@ balance does. Colours pushed past what a screen can show are eased in, never cut
 and the sliders at zero, nothing at all is changed. The brightness slider works on the original
 light instead, together with each shot's own correction.
 
-An HDR video gets the same look as the Preview: the change the look makes in normal colour is
+Several looks are worked out one after the other, always in the same order whichever was ticked
+first, with your own `.cube` file last; each works on the colours the one before it left. Teal and
+orange turns blues to teal, quietens greens, and gives skin and golden light a little more orange,
+while reds stay red. Film density works like the dyes in film, which take light away: the more
+colourful something is, the darker and deeper it gets, which a saturation slider can't do. Moody with
+a pop calms every colour but the warm ones.
+
+An HDR video gets the same look as the Preview: the change the looks make in normal colour is
 carried over to the HDR colours, and the highlights keep their extra brightness. That is also how
 a `.cube` file, which is made for normal (Rec.709) colour, works in an HDR video. Reelcut keeps a
-copy of your `.cube` file in its own folder, so a reopened video still finds it. Everything ends up
-in one colour table per shot that ffmpeg applies in 16-bit colour; a 4K video takes about a quarter
-longer to make with a look than without.
+copy of your `.cube` file in its own folder, so a reopened video still finds it. However many looks
+there are, everything ends up in one colour table per shot that ffmpeg applies in 16-bit colour; a
+4K video takes about a quarter longer to make with looks than without.
+
+**Film texture.** A colour table changes each point of the picture by its own colour only, so what
+spreads or moves needs another way. The edge around bright lights (halation: on film, strong light
+went through to the back and came back, mostly red) and the glow are worked out from the brightest
+parts of the finished picture, in a small copy of it (blurring one costs a fraction of blurring the
+4K picture), and added like light, so that they are as wide in the Preview as in 4K. The grain is new
+in every frame, as coarse in 4K as in 1080p, clearest in the mid-tones, and leaves black and white
+alone. All of it goes over the joined shots and under the titles. It adds about as much time again as
+a look, and grain makes the file larger.
 
 Why no automatic matching of the colour between shots: it was tried and guessed wrong too often.
 The colour temperature DJI drones record for every frame hardly shows in the picture, and judging
@@ -527,8 +556,11 @@ Options: `--resolution 4k|1080p`, `--shape wide|tall|square`, `--title "..."`, `
 `--end-text "..."`, `--codec hevc|h264`, `--transition 1` (seconds, 0 = cuts),
 `--colour auto|hdr|normal` (auto = HDR when every shot is HLG), `--as-filmed` (don't even out the
 brightness), `--no-hold` (leave the camera's exposure changes within shots as filmed),
-`--no-steady` (leave shots that shake as filmed), `--look natural|warm|vivid|cinematic|muted` or your
-own `.cube` file, `--strength 70` (of the look, per cent), `--brightness 0.3` (stops), `--contrast`,
+`--no-steady` (leave shots that shake as filmed), `--look` (`natural`, `warm`, `vivid`, `teal_orange`,
+`density`, `cinematic`, `moody`, `muted`, `neon` or your own `.cube` file; several with commas, each
+with its own strength in per cent if you like: `--look warm,cinematic:60`), `--strength 70` (of the
+looks that have none of their own), `--halation`, `--glow` and `--grain` (0 to 100),
+`--brightness 0.3` (stops), `--contrast`,
 `--saturation`, `--warmth` and `--tint` (-100 to 100), `--log-lut` (the conversion file for D-Log M
 clips), `--clip-sound speech|all|off` (the
 clips' own sound), plus the same options as
@@ -538,8 +570,9 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
 `tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`, `tools\test_space.py`,
 `tools\test_hold.py`, `tools\test_shape.py`, `tools\test_colour.py`, `tools\test_looks.py`,
+`tools\test_film.py` (glow and grain: the video gets the same as the before/after picture),
 `tools\test_speed.py`, `tools\test_turned.py` (clips filmed on their side, with small made-up clips),
-`tools\test_player.py` (the player and the length box, in a window nobody sees),
+`tools\test_player.py` (the player, the yellow bars and the length box, in a window nobody sees),
 `tools\test_open_edit.py` (the open edit is never lost, with a stand-in for the AI),
 `tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
 `tools\test_start.py` (one window at a time, and a version that can't be loaded),

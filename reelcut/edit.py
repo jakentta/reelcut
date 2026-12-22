@@ -152,7 +152,7 @@ class Edit:
     on_beat: bool = True            # with music: the cuts land on its beats (videos before it didn't)
     beats: "beatmod.Beats | None" = field(default=None, compare=False, repr=False)
                                     # the song's beats (moved by the user's nudge), if any
-    grade: Grade = field(default_factory=Grade)   # the colour look and sliders (looks.py)
+    grade: Grade = field(default_factory=Grade)   # the colour looks and sliders (looks.py)
     shortfall: float = 0.0          # seconds short of the wanted length (not enough good footage)
     views: "viewmod.Views | None" = field(default=None, compare=False, repr=False)
                                     # the same-view test, with the camera records known (views.py)

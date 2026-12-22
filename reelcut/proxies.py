@@ -1,11 +1,11 @@
 """Small low-resolution copies of every clip, only for previewing (brief section 6.7).
 
-Made on the graphics card while the AI looks at the footage, cached, and used for the hover
-previews of the picks and for the Preview of the whole edit. The final video always comes from
-the original clips. The copies are 960x540 at 30 frames per second, already in normal colour,
-with a keyframe every half second so the player can jump anywhere instantly. HLG footage is
-converted the same way as for a video in normal colour (colour.py, through stills.colour_filter),
-so the Preview shows it as the video will.
+Made on the graphics card while the AI looks at the footage, cached, and used for playing a shot,
+for the picture at a yellow bar while it is pulled, and for the Preview of the whole edit. The final
+video always comes from the original clips. The copies are 960x540 at 30 frames per second, already
+in normal colour, with a keyframe every half second so the player can jump anywhere instantly. HLG
+footage is converted the same way as for a video in normal colour (colour.py, through
+stills.colour_filter), so the Preview shows it as the video will.
 """
 from __future__ import annotations
 

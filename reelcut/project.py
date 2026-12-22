@@ -65,7 +65,7 @@ class Saved:
     beat_offset: int = 0           # the user's nudge to the beats, in thousandths of a second
     bar_shift: int = 0             # ... and how many beats later the bars start
     titles: Titles = field(default_factory=Titles)   # text at the start and the end (videos before it had none)
-    grade: Grade = field(default_factory=Grade)      # the colour look and sliders (videos before it had none)
+    grade: Grade = field(default_factory=Grade)      # the colour looks and sliders (videos before it had none)
     converted: dict[int, tuple[str, str]] = field(default_factory=dict)   # flat clips (by number) and the file
                                    # that turned each into normal colour: its copy's name, and its own name
     slow_motion: bool = False      # Reelcut's slow motion and speeding up, and a little faster on the beat

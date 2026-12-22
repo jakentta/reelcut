@@ -28,8 +28,8 @@ from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox,
                                QTabWidget,
                                QStackedWidget, QVBoxLayout, QWidget)
 
-from . import (ai, camera, library, light, looks, media, music, paths, pipeline, project, proxies, render, shape,
-               sound, space, standout, steady, styles, titles, update)
+from . import (ai, camera, film, library, light, looks, media, music, paths, pipeline, project, proxies, render,
+               shape, sound, space, standout, steady, styles, titles, update)
 from . import edit as edits
 from . import views as viewmod
 from . import finder, spacebox
@@ -43,6 +43,7 @@ log = logging.getLogger("reelcut")
 
 ORDERS = [("time", "In the order they were filmed"), ("music", "Best shot on the song's big moment"),
           ("buildup", "Build up to the best shot"), ("custom", "My own order (drag the shots)")]
+LAST_PICTURE = 0.02          # a shot's last picture is this long before its end (at 60 frames a second)
 STAGES = {
     "stills": (0.00, 0.06, "Pulling stills from the clips"),
     "checks": (0.06, 0.10, "Checking sharpness and camera movement"),
@@ -636,9 +637,9 @@ class MainWindow(QMainWindow):
         if saved.music and song is None:
             notes.append(f"the music ({Path(saved.music).name})")
         g = saved.grade
-        if g.look == looks.OWN and not looks.has_cube(g.lut):
-            notes.append(f"the colour file ({g.name})")
-            g = replace(g, look="none", lut="", lut_name="")
+        if g.strength(looks.OWN) is not None and not looks.has_cube(g.lut):
+            notes.append(f"the colour file ({g.lut_name or 'your own .cube file'})")
+            g = replace(g.with_look(looks.OWN, None), lut="", lut_name="")
         self._set_grade(g)
         found = {i: c.path for i, c in clips.items()}
         self._restore = (saved, found, notes)
@@ -1164,7 +1165,7 @@ class MainWindow(QMainWindow):
 
         row = QHBoxLayout()
         row.addWidget(heading("Shots"))
-        hint = QLabel("Tick or untick · drag to change the order · hover to play · click to change its start and end")
+        hint = QLabel("Tick or untick · drag to change the order · click to play it and change its start and end")
         hint.setStyleSheet("color:#9aa0a8;")
         row.addWidget(hint, 1)
         self.show_all = QCheckBox("Show all good footage")
@@ -1175,7 +1176,6 @@ class MainWindow(QMainWindow):
         self.strip = ShotStrip()
         self.strip.toggled.connect(self._toggle_shot)
         self.strip.reordered.connect(self._reordered)
-        self.strip.hovered.connect(lambda s: self._play_shot(s, force=False))
         self.strip.chosen.connect(lambda s: self._select(s, play=True))
         lay.addWidget(self.strip)
         self.timeline = Timeline()
@@ -1189,6 +1189,7 @@ class MainWindow(QMainWindow):
         self.trim_label.setWordWrap(True)
         trim.addWidget(self.trim_label)
         self.clipbar = ClipBar()
+        self.clipbar.pulled.connect(self._pulled)
         self.clipbar.changed.connect(self._trimmed)
         trim.addWidget(self.clipbar, 1)
         self.untrim = QPushButton("Let Reelcut decide")
@@ -1313,11 +1314,12 @@ class MainWindow(QMainWindow):
         return page
 
     def _options_panel(self) -> QWidget:
-        # The options on four tabs, so none of them needs scrolling to (each tab still scrolls in a
+        # The options on five tabs, so none of them needs scrolling to (each tab still scrolls in a
         # window too small for it, and the wheel guard needs a scrolling area round the boxes).
         self.option_tabs = QTabWidget()
         self.option_tabs.setDocumentMode(True)
         self.option_tabs.setUsesScrollButtons(False)
+        self.option_tabs.tabBar().setDrawBase(False)
 
         def tab(name: str) -> QVBoxLayout:
             page = QWidget()
@@ -1571,11 +1573,6 @@ class MainWindow(QMainWindow):
         self.size_box.setCurrentIndex(int(self.settings.value(self._size_key(), 1 if self._video_shape() == "tall" else 0)))
         self._size_labels()
         self.size_box.currentIndexChanged.connect(self._output_changed)
-        self.codec_box = QComboBox()
-        self.codec_box.addItem("H.265 (smaller file)", "hevc")
-        self.codec_box.addItem("H.264 (plays everywhere)", "h264")
-        self.codec_box.setCurrentIndex(int(self.settings.value("codec", 0)))
-        self.codec_box.currentIndexChanged.connect(self._output_changed)
         row.addWidget(self.size_box, 1)
         lay.addLayout(row)
         self.size_note = QLabel("")
@@ -1584,83 +1581,15 @@ class MainWindow(QMainWindow):
         self.size_note.hide()
         lay.addWidget(self.size_note)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Colour:"))
-        self.colour_box = QComboBox()
-        self.colour_box.addItem("HDR (HLG), like the clips", "hdr")
-        self.colour_box.addItem("Normal colour (SDR)", "normal")
-        self.colour_box.setCurrentIndex(max(0, self.colour_box.findData(self.settings.value("colour", "hdr"))))
-        self.colour_box.currentIndexChanged.connect(self._colour_changed)
-        row.addWidget(self.colour_box, 1)
-        row.addWidget(self.codec_box)
+        row.addWidget(QLabel("File:"))
+        self.codec_box = QComboBox()
+        self.codec_box.addItem("H.265 (smaller file)", "hevc")
+        self.codec_box.addItem("H.264 (plays everywhere)", "h264")
+        self.codec_box.setToolTip("How the video is packed. An HDR video is always H.265.")
+        self.codec_box.setCurrentIndex(int(self.settings.value("codec", 0)))
+        self.codec_box.currentIndexChanged.connect(self._output_changed)
+        row.addWidget(self.codec_box, 1)
         lay.addLayout(row)
-        self.colour_note = QLabel("")
-        self.colour_note.setWordWrap(True)
-        self.colour_note.setStyleSheet("color:#9aa0a8;")
-        lay.addWidget(self.colour_note)
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Look:"))
-        self.look_box = QComboBox()
-        for key, name in looks.NAMES.items():
-            self.look_box.addItem(name, key)
-            if looks.ABOUT[key]:
-                self.look_box.setItemData(self.look_box.count() - 1, looks.ABOUT[key], Qt.ItemDataRole.ToolTipRole)
-        self.look_box.addItem("Your own .cube file…", "choose")
-        self.look_box.setToolTip("A ready-made change of colour, the same for every shot. A .cube file is a look "
-                                 "made in another program (one for normal, Rec.709 colour).")
-        last = self.settings.value("look_file", "")        # the .cube file used last is still offered
-        if last and looks.has_cube(last):
-            self._offer_cube(last, self.settings.value("look_file_name", "") or last)
-        self.look_box.currentIndexChanged.connect(self._look_chosen)
-        row.addWidget(self.look_box, 1)
-        self.adjust_btn = QPushButton()
-        self.adjust_btn.setObjectName("link")
-        self.adjust_btn.clicked.connect(lambda: self._show_adjust(not self.adjust.isVisible()))
-        row.addWidget(self.adjust_btn)
-        lay.addLayout(row)
-        self.adjust = QFrame()
-        self.adjust.setObjectName("details")
-        grid = QGridLayout(self.adjust)
-        grid.setContentsMargins(10, 8, 10, 10)
-        grid.setVerticalSpacing(6)
-        pal = QPalette(QApplication.palette())
-        pal.setColor(QPalette.ColorRole.Highlight, QColor("#3a3f47"))     # no filled bar: the middle is "unchanged"
-        self.grade_sliders: dict[str, tuple[QSlider, QLabel, int]] = {}
-        most = int(looks.EXPOSURE_MOST * 10)
-        for r, (key, name, lo, hi, per, tip) in enumerate((
-                ("strength", "Strength of the look", 0, 100, 100, "How much of the look is used"),
-                ("exposure", "Brightness", -most, most, 10,
-                 "The whole video darker or brighter, in stops. Highlights are eased in, never cut off flat."),
-                ("contrast", "Contrast", -100, 100, 100, "Darks darker and brights brighter, or the other way round"),
-                ("saturation", "Saturation", -100, 100, 100,
-                 "Stronger or weaker colours. Faint colours gain the most, already vivid ones the least; "
-                 "all the way down is black and white."),
-                ("warmth", "Warmth", -100, 100, 100, "Left: cooler, bluer. Right: warmer, more golden."),
-                ("tint", "Tint", -100, 100, 100, "Left: greener. Right: more magenta."))):
-            label = QLabel(name)
-            slider = QSlider(Qt.Orientation.Horizontal)
-            slider.setRange(lo, hi)
-            slider.setPageStep(max(1, hi // 5))
-            if lo < 0:
-                slider.setPalette(pal)
-                slider.setTickPosition(QSlider.TickPosition.TicksBelow)
-                slider.setTickInterval(hi)
-            value = QLabel("")
-            value.setMinimumWidth(70)
-            for wid in (label, slider):
-                wid.setToolTip(tip)
-            slider.valueChanged.connect(self._grade_moved)
-            grid.addWidget(label, r, 0)
-            grid.addWidget(slider, r, 1)
-            grid.addWidget(value, r, 2)
-            self.grade_sliders[key] = (slider, value, per)
-        self.grade_reset = QPushButton("Reset the sliders")
-        self.grade_reset.clicked.connect(
-            lambda: self._set_grade(looks.Grade(self.grade.look, lut=self.grade.lut, lut_name=self.grade.lut_name),
-                                    show=True))
-        grid.addWidget(self.grade_reset, 6, 1, 1, 2)
-        lay.addWidget(self.adjust)
-        self._show_adjust(False)
-        self._set_grade(self.grade)
         self.even_box = QCheckBox("Even out the brightness of the shots")
         self.even_box.setToolTip("Measured from the clips. Each shot is brought part of the way to the middle "
                                  "brightness, so a dark or bright moment doesn't stand out.")
@@ -1738,8 +1667,9 @@ class MainWindow(QMainWindow):
         self.speed_note.setWordWrap(True)
         self.speed_note.setStyleSheet("color:#9aa0a8;")
         lay.addWidget(self.speed_note)
-        # Text: the title, a smaller line under it, and text at the end.
         lay.addStretch(1)
+        self._colour_tab(tab("Colour"))
+        # Text: the title, a smaller line under it, and text at the end.
         lay = tab("Text")
         grid = QGridLayout()
         self.title_edit = QLineEdit()
@@ -1798,8 +1728,13 @@ class MainWindow(QMainWindow):
         self._busy(None)
         self._output_changed()
 
-        self.option_tabs.setCurrentIndex(int(self.settings.value("options_tab", 0)))
-        self.option_tabs.currentChanged.connect(lambda i: self.settings.setValue("options_tab", i))
+        # The tab used last, by its name. (It was a number until the Colour tab came, in another setting:
+        # an older Reelcut can't read a name there.)
+        names = [self.option_tabs.tabText(i) for i in range(self.option_tabs.count())]
+        page = self.settings.value("options_page", "") or \
+            {"1": names[1], "2": names[2], "3": "Text"}.get(str(self.settings.value("options_tab", 0)), "")
+        self.option_tabs.setCurrentIndex(names.index(page) if page in names else 0)
+        self.option_tabs.currentChanged.connect(lambda i: self.settings.setValue("options_page", names[i]))
         for box in self.option_tabs.findChildren(QComboBox):
             box.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
             box.setMinimumContentsLength(8)
@@ -1811,6 +1746,148 @@ class MainWindow(QMainWindow):
         col.addWidget(self.option_tabs, 1)
         col.addWidget(bottom)
         return side
+
+    def _colour_tab(self, lay: QVBoxLayout):
+        """HDR or normal colour, the looks (any of them together), film's texture and the sliders."""
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Colour:"))
+        self.colour_box = QComboBox()
+        self.colour_box.addItem("HDR (HLG), like the clips", "hdr")
+        self.colour_box.addItem("Normal colour (SDR)", "normal")
+        self.colour_box.setCurrentIndex(max(0, self.colour_box.findData(self.settings.value("colour", "hdr"))))
+        self.colour_box.currentIndexChanged.connect(self._colour_changed)
+        row.addWidget(self.colour_box, 1)
+        lay.addLayout(row)
+        self.colour_note = QLabel("")
+        self.colour_note.setWordWrap(True)
+        self.colour_note.setStyleSheet("color:#9aa0a8;")
+        lay.addWidget(self.colour_note)
+        lay.addSpacing(6)
+
+        def slider_row(grid, r, name, tip, slider):
+            """A name, its slider and its value; `name` is a text, or the tick that stands for one."""
+            label = QLabel(name) if isinstance(name, str) else name
+            value = QLabel("")
+            value.setMinimumWidth(62)
+            value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            for wid in (label, slider):
+                wid.setToolTip(tip)
+            for c, wid in enumerate((label, slider, value)):
+                grid.addWidget(wid, r, c)
+            return value
+
+        def table() -> QGridLayout:
+            grid = QGridLayout()
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setVerticalSpacing(4)
+            grid.setHorizontalSpacing(8)
+            grid.setColumnMinimumWidth(0, 142)          # the sliders of the three groups one above the other
+            grid.setColumnStretch(1, 1)
+            return grid
+
+        # The looks: any of them together, each used as much as wanted
+        row = QHBoxLayout()
+        row.addWidget(heading("Looks"))
+        hint = QLabel("tick one, or combine several")
+        hint.setStyleSheet("color:#9aa0a8; margin-top:6px;")            # (in line with the heading)
+        row.addWidget(hint, 1)
+        self.cube_btn = QPushButton("Your own .cube file…")
+        self.cube_btn.setObjectName("link")
+        self.cube_btn.setStyleSheet("margin-top:6px;")
+        self.cube_btn.setToolTip("A look made in another program (one for normal, Rec.709 colour)")
+        self.cube_btn.clicked.connect(self._choose_cube)
+        row.addWidget(self.cube_btn)
+        lay.addLayout(row)
+        grid = table()
+        self.look_rows: dict[str, tuple[QCheckBox, QSlider, QLabel, QLabel]] = {}
+        for r, key in enumerate([*looks.NAMES, looks.OWN]):
+            box = QCheckBox(looks.NAMES.get(key, ""))
+            box.toggled.connect(lambda on, k=key: self._look_ticked(k, on))
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(0, 100)
+            slider.setPageStep(20)
+            slider.setValue(100)
+            slider.valueChanged.connect(lambda v, k=key: self._set_grade(self.grade.with_look(k, v / 100), show=True))
+            value = slider_row(grid, r, box, looks.ABOUT.get(key, "Your own .cube file"), slider)
+            slider.setToolTip("How much of this look is used")
+            about = QLabel(looks.BRIEF.get(key, "your own .cube file"))     # there until the look is ticked
+            about.setStyleSheet("color:#9aa0a8;")
+            about.setToolTip(box.toolTip())
+            grid.addWidget(about, r, 1, 1, 2)
+            self.look_rows[key] = (box, slider, value, about)
+        lay.addLayout(grid)
+        self._cube = ("", "")                           # the user's .cube file: its copy's name, and its own
+        last = self.settings.value("look_file", "")     # (the one used last is still offered)
+        self._offer_cube(*(last, self.settings.value("look_file_name", "") or last)
+                         if last and looks.has_cube(last) else ("", ""))
+        lay.addSpacing(6)
+
+        # Film's texture, and the sliders
+        self.grade_sliders: dict[str, tuple[QSlider, QLabel, int]] = {}
+        self.film_box = QCheckBox("Film texture")
+        self.film_box.setToolTip("What real film does to a picture, to soften the very clean look of a digital camera: "
+                                 "red-orange light round bright things, a soft glow, and grain")
+        self.film_box.toggled.connect(self._film_ticked)
+        self.film_about = QLabel("red-orange light, a soft glow and grain")
+        self.film_about.setStyleSheet("color:#9aa0a8;")
+        self.film_about.setToolTip(self.film_box.toolTip())
+        grid = table()
+        grid.addWidget(self.film_box, 0, 0)
+        grid.addWidget(self.film_about, 0, 1)
+        lay.addLayout(grid)
+        self.film_rows = QWidget()
+        grid = table()
+        self.film_rows.setLayout(grid)
+        for r, (key, name, tip) in enumerate((
+                ("halation", "Halation", "A red-orange glow round bright things: on film, light that comes back "
+                                         "from behind it"),
+                ("glow", "Glow", "Bright things shine softly into what is around them"),
+                ("grain", "Grain", "The grain of film: strongest in the middle tones, none in black and white"))):
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(0, 100)
+            slider.setPageStep(20)
+            slider.valueChanged.connect(self._grade_moved)
+            self.grade_sliders[key] = (slider, slider_row(grid, r, name, tip, slider), 100)
+        grid.setContentsMargins(24, 0, 0, 0)
+        grid.setColumnMinimumWidth(0, 118)
+        lay.addWidget(self.film_rows)
+        self._film_last = dict(film.USUAL)              # what a new tick starts from
+        lay.addSpacing(6)
+
+        row = QHBoxLayout()
+        row.addWidget(heading("Adjust"), 1)
+        self.grade_reset = QPushButton("Reset")
+        self.grade_reset.setObjectName("link")
+        self.grade_reset.setStyleSheet("margin-top:6px;")
+        self.grade_reset.setToolTip("These five sliders back to the middle")
+        self.grade_reset.clicked.connect(lambda: self._set_grade(
+            replace(self.grade, exposure=0.0, contrast=0.0, saturation=0.0, warmth=0.0, tint=0.0), show=True))
+        row.addWidget(self.grade_reset)
+        lay.addLayout(row)
+        grid = table()
+        pal = QPalette(QApplication.palette())
+        pal.setColor(QPalette.ColorRole.Highlight, QColor("#3a3f47"))     # no filled bar: the middle is "unchanged"
+        most = int(looks.EXPOSURE_MOST * 10)
+        for r, (key, name, hi, per, tip) in enumerate((
+                ("exposure", "Brightness", most, 10,
+                 "The whole video darker or brighter, in stops. Highlights are eased in, never cut off flat."),
+                ("contrast", "Contrast", 100, 100, "Darks darker and brights brighter, or the other way round"),
+                ("saturation", "Saturation", 100, 100,
+                 "Stronger or weaker colours. Faint colours gain the most, already vivid ones the least; "
+                 "all the way down is black and white."),
+                ("warmth", "Warmth", 100, 100, "Left: cooler, bluer. Right: warmer, more golden."),
+                ("tint", "Tint", 100, 100, "Left: greener. Right: more magenta."))):
+            slider = QSlider(Qt.Orientation.Horizontal)
+            slider.setRange(-hi, hi)
+            slider.setPageStep(max(1, hi // 5))
+            slider.setPalette(pal)
+            slider.setTickPosition(QSlider.TickPosition.TicksBelow)
+            slider.setTickInterval(hi)
+            slider.valueChanged.connect(self._grade_moved)
+            self.grade_sliders[key] = (slider, slider_row(grid, r, name, tip, slider), per)
+        lay.addLayout(grid)
+        lay.addStretch(1)
+        self._set_grade(self.grade)
 
     # ------------------------------------------------------------------ the edit
     # ------------------------------------------------------------------ the style
@@ -2282,7 +2359,7 @@ class MainWindow(QMainWindow):
         self.timeline.update()
         self._update_trim()
         if play:
-            self._play_shot(shot, force=True)
+            self._play_shot(shot)
 
     def _update_trim(self):
         s = self.selected
@@ -2298,17 +2375,21 @@ class MainWindow(QMainWindow):
             return
         others = [(o.start, o.end) for o in e.active() if o.clip is s.clip and o is not s]
         self.clipbar.set_shot(s, others, max(1.0, 2 * e.style.overlap() + 0.1), s.clip.duration)
-        state = "in the video" if s.enabled else "not in the video"
-        played = "" if abs(s.speed - 1) < 1e-3 else f", {speed.describe(s.speed)}"
-        self.trim_label.setText(f"<b>{short_name(s.clip)}</b>  {mmss(s.start, True)} – {mmss(s.end, True)}  "
-                                f"({s.length:.1f} s{played}, {state})<br>"
-                                f"<span style='color:#9aa0a8'>{s.description}</span>" + self._hold_line(s)
-                                + self._steady_line(s))
+        self._trim_text(s, s.start, s.end)
         self.untrim.setEnabled(s.locked)
         self._show_bright()
         self._show_warm()
         self._show_speed()
         self._show_place()
+
+    def _trim_text(self, s, start: float, end: float):
+        """What the shot is, beside its yellow bars: with the start and end it has, or would have."""
+        state = "in the video" if s.enabled else "not in the video"
+        played = "" if abs(s.speed - 1) < 1e-3 else f", {speed.describe(s.speed)}"
+        self.trim_label.setText(f"<b>{short_name(s.clip)}</b>  {mmss(start, True)} – {mmss(end, True)}  "
+                                f"({(end - start) / s.speed:.1f} s{played}, {state})<br>"
+                                f"<span style='color:#9aa0a8'>{s.description}</span>" + self._hold_line(s)
+                                + self._steady_line(s))
 
     def _show_bright(self):
         s, e = self.selected, self.edit
@@ -2406,14 +2487,14 @@ class MainWindow(QMainWindow):
             return
         s.speed_set = speed.BY_HAND[v]
         self.refit()
-        self._play_shot(s, force=True)
+        self._play_shot(s)
 
     def _speed_reset(self):
         s = self.selected
         if s is not None:
             s.speed_set = None
             self.refit()
-            self._play_shot(s, force=True)
+            self._play_shot(s)
 
     def _speed_note(self):
         e = self.edit
@@ -2504,80 +2585,96 @@ class MainWindow(QMainWindow):
             parts.append("At half speed a shot's own sound isn't heard.")
         self.speed_note.setText(" ".join(parts))
 
-    # ------------------------------------------------------------------ the look
+    # ------------------------------------------------------------------ the looks
     def _offer_cube(self, lut: str, name: str):
-        """Puts the user's own .cube file in the list of looks, before "Your own .cube file…"."""
-        i = self.look_box.findData(looks.OWN)
-        if i < 0:
-            i = self.look_box.count() - 1
-            self.look_box.insertItem(i, "", looks.OWN)
-        self.look_box.setItemText(i, name)
-        self.look_box.setItemData(i, lut, Qt.ItemDataRole.UserRole + 1)
+        """The user's own .cube file as the last of the looks ("" = there is none)."""
+        self._cube = (lut, name)
+        box, slider, value, about = self.look_rows[looks.OWN]
+        box.setText(box.fontMetrics().elidedText(name, Qt.TextElideMode.ElideRight, 104))
+        box.setToolTip(f"Your own .cube file, {name}")
+        box.setVisible(bool(lut))
+        about.setVisible(bool(lut))
+        if not lut:
+            slider.hide()
+            value.hide()
 
-    def _look_chosen(self, *_):
-        key = self.look_box.currentData()
-        if key == "choose":
-            self._choose_cube()
-            return
-        lut = self.look_box.currentData(Qt.ItemDataRole.UserRole + 1) if key == looks.OWN else ""
-        self._set_grade(replace(self.grade, look=key, lut=lut or "", strength=self.grade.strength or 1.0,
-                                lut_name=self.look_box.currentText() if key == looks.OWN else ""), show=True)
+    def _look_ticked(self, key: str, on: bool):
+        much = (self.look_rows[key][1].value() or 100) / 100 if on else None       # as much as before
+        grade = self.grade.with_look(key, much)
+        if key == looks.OWN:
+            lut, name = self._cube if on else ("", "")
+            grade = replace(grade, lut=lut, lut_name=name)
+        self._set_grade(grade, show=True)
 
     def _choose_cube(self):
         start = self.settings.value("look_folder", "")
         path, _ = QFileDialog.getOpenFileName(self, "Choose a .cube colour file", start, "Colour look-up tables (*.cube)")
         if path:
             self.use_cube(Path(path))
-        else:
-            self._set_grade(self.grade)         # nothing chosen: back to the look there was
 
     def use_cube(self, path: Path):
-        """The user's own .cube file as the look. A copy is kept, so reopened edits still find it."""
+        """The user's own .cube file as a look. A copy is kept, so reopened edits still find it."""
         try:
             lut = looks.add_cube(path)
         except (looks.BadCube, OSError) as ex:
-            self._set_grade(self.grade)
             self.problem(f"“{path.name}” can't be used as a look: {ex}.")
             return
         self.settings.setValue("look_folder", str(path.parent))
         self.settings.setValue("look_file", lut)
         self.settings.setValue("look_file_name", path.stem)
-        self._set_grade(replace(self.grade, look=looks.OWN, lut=lut, lut_name=path.stem), show=True)
+        much = self.grade.strength(looks.OWN) or 1.0
+        self._set_grade(replace(self.grade.with_look(looks.OWN, much), lut=lut, lut_name=path.stem), show=True)
+
+    def _film_ticked(self, on: bool):
+        """Film's texture on (as it was before it was turned off, or a pleasant amount), or off."""
+        if not on and film.used(self.grade):
+            self._film_last = {k: getattr(self.grade, k) for k in film.USUAL}
+        self._show_film(on)
+        self._set_grade(replace(self.grade, **(self._film_last if on else dict.fromkeys(film.USUAL, 0.0))), show=True)
+
+    def _show_film(self, on: bool):
+        self.film_rows.setVisible(on)
+        self.film_about.setVisible(not on)
 
     def _grade_moved(self, *_):
         self._set_grade(replace(self.grade, **{k: s.value() / per for k, (s, _, per) in self.grade_sliders.items()}),
                         show=True)
 
     def _set_grade(self, grade: looks.Grade, show: bool = False):
-        """Puts a look and slider settings in the controls and the edit. `show`: the user changed it,
-        so show what it does."""
+        """Puts looks and slider settings in the controls and the edit. `show`: the user changed them,
+        so show what that does."""
         self.grade = grade
-        if grade.look == looks.OWN:
-            self._offer_cube(grade.lut, grade.name)
-        self.look_box.blockSignals(True)
-        self.look_box.setCurrentIndex(max(0, self.look_box.findData(grade.look)))
-        self.look_box.blockSignals(False)
+        if grade.strength(looks.OWN) is not None and self._cube[0] != grade.lut:
+            self._offer_cube(grade.lut, grade.lut_name or "Your own .cube file")
+        controls = [self.film_box] + [w for box, slider, *_ in self.look_rows.values() for w in (box, slider)] + \
+            [slider for slider, _, _ in self.grade_sliders.values()]
+        for w in controls:
+            w.blockSignals(True)
+        for key, (box, slider, value, about) in self.look_rows.items():
+            much = grade.strength(key)
+            box.setChecked(much is not None)
+            slider.setVisible(much is not None)
+            value.setVisible(much is not None)
+            about.setVisible(much is None and (key != looks.OWN or bool(self._cube[0])))
+            if much is not None:
+                slider.setValue(int(round(much * 100)))
+                value.setText(f"{much:.0%}")
+        if film.used(grade) or not show:           # (all three pulled down to nothing: they stay in view)
+            self.film_box.setChecked(film.used(grade))
+            self._show_film(film.used(grade))
         for key, (slider, value, per) in self.grade_sliders.items():
             v = getattr(grade, key)
-            slider.blockSignals(True)
             slider.setValue(int(round(v * per)))
-            slider.blockSignals(False)
-            value.setText(f"{v:.0%}" if key == "strength" else "0" if abs(v) < 0.005 else
+            value.setText(f"{v:.0%}" if key in film.USUAL else "0" if abs(v) < 0.005 else
                           f"{v:+.1f} stop{'s' if abs(v) > 1.05 else ''}" if key == "exposure" else f"{v * 100:+.0f}")
-        self.grade_sliders["strength"][0].setEnabled(grade.look != "none")
-        self.grade_reset.setEnabled(grade != looks.Grade(grade.look, lut=grade.lut, lut_name=grade.lut_name))
-        self._show_adjust(not self.adjust.isHidden())
+        for w in controls:
+            w.blockSignals(False)
+        self.grade_reset.setEnabled(grade.sliders or abs(grade.exposure) > 1e-4)
         if self.edit is not None:
             self.edit.grade = grade
             if show:
                 self.settle_timer.start()
                 self._compare_soon()
-
-    def _show_adjust(self, on: bool):
-        changed = self.grade.sliders or abs(self.grade.exposure) > 1e-4 or \
-            (self.grade.look != "none" and self.grade.strength < 0.995)
-        self.adjust.setVisible(on)
-        self.adjust_btn.setText("Adjust ▴" if on else "Adjusted ▾" if changed else "Adjust ▾")
 
     def _compare_soon(self):
         """Shows the change on the before/after picture, unless the Preview is playing (it is then
@@ -2903,7 +3000,26 @@ class MainWindow(QMainWindow):
         if self.edit is not None and (self.player.mode == "preview" or self.preview_wanted):
             self.preview_timer.start(1200)      # once the typing stops
 
+    def _pulled(self, bar, a, b):
+        """A yellow bar is being pulled (or the stretch between them): shows the shot's first picture, or
+        its last one, as it would be. The shot itself changes when the bar is let go (_trimmed)."""
+        s = self.selected
+        if s is None:
+            return
+        self._trim_text(s, a, b)
+        if not proxies.ready(s.clip):
+            self.player.caption.setText(f"The preview copy of {short_name(s.clip)} is still being made…")
+            return
+        if self.player.mode == "compare":       # (from the before/after picture back to the clip)
+            self.player.end_compare()
+        last = bar == "end"
+        self.player.show_still(proxies.proxy_path(s.clip), a, b, max(a, b - LAST_PICTURE) if last else a,
+                               f"The shot {'ends' if last else 'starts'} here, {mmss(b if last else a, True)} into "
+                               f"{short_name(s.clip)}  ·  press play to watch it", rate=s.speed)
+        self._show_window(s)
+
     def _trimmed(self, a, b):
+        """A yellow bar was let go. (The player stays on the picture there: _pulled.)"""
         s = self.selected
         if s is None:
             return
@@ -2911,7 +3027,6 @@ class MainWindow(QMainWindow):
         if s.user is None:
             s.user = True
         self.refit()
-        self._play_shot(s, force=True)
 
     def _untrim(self):
         if self.selected:
@@ -2920,26 +3035,24 @@ class MainWindow(QMainWindow):
                 self.selected.note = ""
             self.refit()
 
-    def _play_shot(self, shot, force=False):
-        if self.player.mode == "compare":      # comparing goes on with the shot clicked (not just passed over)
-            if force:
-                self._compare(shot)
+    def _play_shot(self, shot):
+        if self.player.mode == "compare":      # comparing goes on with the shot clicked
+            self._compare(shot)
             return
         if not proxies.ready(shot.clip):
             self.player.caption.setText(f"The preview copy of {short_name(shot.clip)} is still being made…")
             return
-        if force and self.player.mode == "preview":
+        if self.player.mode == "preview":
             self.player.media.pause()
-            self.player.mode = None
         state = "in the video" if shot.enabled else "not in the video"
         crop = self._crop(shot.clip)
         drag = (f"  ·  the {self._video_shape()} video keeps the bright window: drag it to move it"
                 if crop is not None else "")
         played = "" if abs(shot.speed - 1) < 1e-3 else f", {speed.describe(shot.speed)}"
-        if self.player.show_shot(proxies.proxy_path(shot.clip), shot.start, shot.end,
-                                 f"Shot from {short_name(shot.clip)}, {mmss(shot.start, True)} – "
-                                 f"{mmss(shot.end, True)} ({state}{played}){drag}", rate=shot.speed):
-            self._show_window(shot)
+        self.player.show_shot(proxies.proxy_path(shot.clip), shot.start, shot.end,
+                              f"Shot from {short_name(shot.clip)}, {mmss(shot.start, True)} – "
+                              f"{mmss(shot.end, True)} ({state}{played}){drag}", rate=shot.speed)
+        self._show_window(shot)
 
     # ------------------------------------------------------------------ music
     def _choose_music(self):
@@ -3534,6 +3647,10 @@ def dark(app: QApplication):
         QPushButton#link {{ background: none; border: none; color: {ACCENT.name()}; padding: 4px 2px; }}
         QPushButton#link:hover {{ text-decoration: underline; }}
         QFrame#details {{ background: #282a2e; border-radius: 6px; }}
+        QTabBar::tab {{ padding: 6px 8px; margin-right: 2px; background: #2a2d32; color: #b9bdc4;
+                        border-top-left-radius: 4px; border-top-right-radius: 4px; border-bottom: 2px solid #2a2d32; }}
+        QTabBar::tab:hover {{ background: #343841; }}
+        QTabBar::tab:selected {{ background: #3a3e46; color: #fff; border-bottom-color: {ACCENT.name()}; }}
         QScrollBar:vertical {{ background: #1b1d20; width: 12px; margin: 0; }}
         QScrollBar:horizontal {{ background: #1b1d20; height: 12px; margin: 0; }}
         QScrollBar::handle {{ background: #5c6068; border-radius: 5px; margin: 2px; }}

@@ -177,9 +177,10 @@ def _play(path: Path) -> str:
 
 def _convert(clip) -> str:
     """Treats the clip as flat (D-Log M) footage, with a conversion file that changes nothing, and adds
-    a look: the colours mean nothing, but every step that real flat footage needs is done."""
+    two looks and film's halation, glow and grain: the colours mean nothing, but every step that real
+    flat footage needs is done."""
     from dataclasses import replace
-    from . import looks, media, render
+    from . import film, looks, media, render
     flat = replace(clip, log="D-Log M", transfer="bt709", primaries="bt709", matrix="bt709")
     kept = paths.looks_dir
     with tempfile.TemporaryDirectory(prefix="reelcut-check-") as tmp:
@@ -190,7 +191,8 @@ def _convert(clip) -> str:
             flat = looks.convert(flat, looks.add_cube(cube), cube.stem)
             t0 = min(1.0, clip.duration / 4)
             out = render.render([render.Shot(flat, t0, t0 + 1.5)], Path(tmp) / "check.mp4", render.RenderOptions(
-                width=1280, height=720, transition=0, fade_in=0, fade_out=0, grade=looks.Grade("vivid")))
+                width=1280, height=720, transition=0, fade_in=0, fade_out=0,
+                grade=looks.Grade.of("warm", ("cinematic", 0.5), **film.USUAL)))
             made = media.probe(out)
         finally:
             paths.looks_dir = kept
@@ -199,7 +201,7 @@ def _convert(clip) -> str:
                     f.unlink(missing_ok=True)
     if made.duration < 1.2 or made.transfer != "bt709":
         raise RuntimeError(f"the test video came out wrong: {made.describe()}, labelled {made.transfer or 'nothing'}")
-    return f"{made.duration:.1f} s, {made.width}x{made.height} {made.codec}, with a look"
+    return f"{made.duration:.1f} s, {made.width}x{made.height} {made.codec}, with looks and grain"
 
 
 def _render(clip) -> str:
@@ -207,7 +209,7 @@ def _render(clip) -> str:
     t0 = min(1.0, clip.duration / 4)
     shots = [render.Shot(clip, t0, t0 + 1.5), render.Shot(clip, t0 + 2.0, t0 + 3.5)]
     opts = render.RenderOptions(width=1920, height=1080, transition=0.5, fade_in=0.3, fade_out=0.3,
-                                hdr=render.can_be_hdr(shots), grade=looks.Grade("natural"))
+                                hdr=render.can_be_hdr(shots), grade=looks.Grade.of("natural"))
     with tempfile.TemporaryDirectory(prefix="reelcut-check-") as tmp:
         out = render.render(shots, Path(tmp) / "check.mp4", opts)
         made = media.probe(out)

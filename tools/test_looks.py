@@ -1,6 +1,6 @@
 """Tests for the colour looks (looks.py): nothing chosen changes nothing, greys stay in order,
-colours keep their hue, .cube files are read right (and bad ones refused), and the Preview, the
-normal video and the HDR video all show the same look.
+colours keep their hue or go where the look says, looks add up, .cube files are read right (and bad
+ones refused), and the Preview, the normal video and the HDR video all show the same look.
 
     python tools/test_looks.py
 """
@@ -25,9 +25,10 @@ paths.looks_dir = lambda: TMP / "looks"          # not the user's own .cube file
 (TMP / "looks").mkdir()
 RNG = np.random.default_rng(3)
 RAMP = np.repeat(np.linspace(0, 1, 513)[:, None], 3, 1)
-EVERY = [Grade(k) for k in looks.LOOKS] + [
+EVERY = [Grade.of(k) for k in looks.LOOKS] + [
     Grade(contrast=1, saturation=1, warmth=1, tint=1), Grade(contrast=-1, saturation=-1, warmth=-1, tint=-1),
-    Grade("vivid", contrast=1, saturation=1), Grade("muted", strength=0.5, warmth=-0.5)]
+    Grade.of("vivid", contrast=1, saturation=1), Grade.of(("muted", 0.5), warmth=-0.5),
+    Grade.of("warm", "cinematic"), Grade.of("teal_orange", "density", ("moody", 0.6)), Grade.of(*looks.LOOKS)]
 COLOURS = {"canola": (0.90, 0.89, 0.29), "grass": (0.33, 0.45, 0.22), "sky": (0.45, 0.60, 0.85),
            "red post": (0.61, 0.13, 0.18), "skin": (0.80, 0.60, 0.50)}
 
@@ -37,12 +38,22 @@ def _hue(c) -> float:
     return float(np.degrees(np.arctan2(b, a)))
 
 
+def _turned(c, g: Grade) -> float:
+    """How far a grade turns a colour's hue, in degrees (-180 to 180)."""
+    return (_hue(looks.apply(np.array([c]), g)[0]) - _hue(c) + 180) % 360 - 180
+
+
+def _colourful(c) -> float:
+    return float(np.hypot(*looks._lab(looks._decode(np.array(c, dtype=float)))[1:]))
+
+
 def test_nothing_chosen_changes_nothing():
     v = RNG.random((5000, 3))
     assert np.array_equal(looks.apply(v, Grade()), v) and np.array_equal(looks.apply_hlg(v, Grade()), v)
-    assert Grade().neutral and Grade("vivid", strength=0).neutral and Grade(exposure=1).neutral
+    assert Grade().neutral and Grade.of(("vivid", 0)).neutral and Grade(exposure=1).neutral
+    assert Grade(halation=1, glow=1, grain=1).neutral                 # film.py's: no table of colours
     assert looks.lut_file(TMP, Grade(exposure=0.5)) is None           # brightness is light.py's
-    for g in (Grade(contrast=0.01), Grade("vivid", strength=0.01)):   # and a little changes little
+    for g in (Grade(contrast=0.01), Grade.of(("vivid", 0.01))):       # and a little changes little
         assert np.abs(looks.apply(v, g) - v).max() < 0.01 and np.abs(looks.apply_hlg(v, g) - v).max() < 0.05
     im = Image.fromarray((v[:4096].reshape(64, 64, 3) * 255).astype(np.uint8))
     assert np.array_equal(np.asarray(looks.picture(im, "hlg", Grade())), np.asarray(im))
@@ -51,12 +62,15 @@ def test_nothing_chosen_changes_nothing():
 def test_greys_stay_in_order_and_inside():
     for g in EVERY:
         for fn in (looks.apply, looks.apply_hlg):
-            out = fn(RAMP, g)
-            assert np.all(np.diff(out @ np.array([0.2126, 0.7152, 0.0722])) > -1e-6), (g, fn.__name__)
+            y = fn(RAMP, g) @ np.array([0.2126, 0.7152, 0.0722])
+            # (Several contrasty looks and lifted blacks together: the very darkest greys may dip, but
+            # by far less than the eye or an 8-bit video could show.)
+            dip = (np.maximum.accumulate(y) - y).max() * 255
+            assert dip < (1e-3 if len(g.looks) < 2 else 0.2), (g, fn.__name__, dip)
             any_colour = fn(RNG.random((5000, 3)), g)
             assert np.isfinite(any_colour).all() and any_colour.min() >= 0 and any_colour.max() <= 1
     # Contrast and saturation leave greys grey; black and white stay put.
-    out = looks.apply(RAMP, Grade("vivid"))
+    out = looks.apply(RAMP, Grade.of("vivid"))
     assert np.abs(out - out[:, :1]).max() < 1e-6 and out[0].max() < 1e-6 and out[-1].min() > 0.999
     assert np.ptp(looks.apply(RNG.random((500, 3)), Grade(saturation=-1)), axis=1).max() < 1e-6      # black and white
 
@@ -72,13 +86,81 @@ def test_looks_do_what_they_say():
     assert shot[0] > shot[2] and np.allclose(shot, looks.apply(grey, Grade(warmth=0.5))[0])   # one shot's own
     for name, c in COLOURS.items():
         for look in ("natural", "vivid"):                          # more colour must not turn it into another colour
-            d = abs((_hue(looks.apply(np.array([c]), Grade(look))[0]) - _hue(c) + 180) % 360 - 180)
-            assert d < 5, (name, look, d)
+            assert abs(_turned(c, Grade.of(look))) < 5, (name, look, _turned(c, Grade.of(look)))
     # Vivid lifts the pale sky more than the canola, which is vivid already.
     def gain(c):
-        a, b = (np.hypot(*looks._lab(looks._decode(x))[1:]) for x in (np.array(c), looks.apply(np.array([c]), Grade("vivid"))[0]))
+        a, b = (np.hypot(*looks._lab(looks._decode(x))[1:]) for x in (np.array(c), looks.apply(np.array([c]), Grade.of("vivid"))[0]))
         return b / a
     assert gain((0.62, 0.70, 0.80)) > 1.3 and gain(COLOURS["canola"]) < 1.25, (gain((0.62, 0.70, 0.80)), gain(COLOURS["canola"]))
+
+
+def test_the_looks_of_the_cinema():
+    def seen(c, look):
+        return looks.apply(np.array([c], dtype=float), Grade.of(look))[0]
+    dark, light = (0.18, 0.18, 0.18), (0.80, 0.80, 0.80)
+
+    # Teal and orange: skies and shadows one way, skin and warm light the other; a red car stays red.
+    r, g, b = seen(dark, "teal_orange")
+    assert r < g - 0.01 and r < b - 0.01, (r, g, b)
+    r, g, b = seen(light, "teal_orange")
+    assert r > g > b, (r, g, b)
+    assert 195 < _hue(seen(COLOURS["sky"], "teal_orange")) % 360 < 245 < _hue(COLOURS["sky"]) % 360
+    assert 45 < _hue(seen(COLOURS["skin"], "teal_orange")) < 75 and abs(_turned(COLOURS["red post"], Grade.of("teal_orange"))) < 15
+
+    # Film density: strong colours get deeper, by getting darker; greys hardly change; cyan in the shadows.
+    for name in ("sky", "canola", "skin", "red post"):
+        c, now = COLOURS[name], seen(COLOURS[name], "density")
+        was, is_ = (looks._lab(looks._decode(np.array(x)))[0] for x in (c, now))
+        rich = (_colourful(now) / is_) / (_colourful(c) / was)
+        assert is_ < was - 0.02 and rich > (0.93 if name == "red post" else 1.05), (name, was, is_, rich)
+    r, g, b = seen(dark, "density")
+    assert r < g - 0.02 and r < b - 0.02 and abs(np.mean(seen((0.5,) * 3, "density")) - 0.5) < 0.05
+
+    # Moody with a pop: blacks lifted and cool, the greens and blues quiet, the warm things as they were.
+    black = seen((0, 0, 0), "moody")
+    assert 0.03 < black.mean() < 0.15 and black[2] > black[0], black
+    kept = {k: _colourful(seen(c, "moody")) / _colourful(c) for k, c in COLOURS.items()}
+    assert min(kept["skin"], kept["red post"]) > 0.95 and max(kept["grass"], kept["sky"]) < 0.80, kept
+    assert abs(_turned(COLOURS["skin"], Grade.of("moody"))) < 12
+
+    # Retro neon: washed out (no real black), magenta in the shadows, cyan in the light.
+    black, r_g_b, bright = seen((0, 0, 0), "neon"), seen(dark, "neon"), seen(light, "neon")
+    assert black.mean() > 0.04 and r_g_b[1] < min(r_g_b[0], r_g_b[2]) and bright[0] < min(bright[1], bright[2])
+
+
+def test_colours_go_round_the_circle_in_order():
+    # A look that turns hues must not turn one past its neighbour: a smooth sky or a sunset would fold
+    # back on itself, with an edge down the middle.
+    for name, r in looks.LOOKS.items():
+        if r.hues:
+            turn = looks._hue_curves(r.hues)[:, 0]
+            slope = 1 + np.diff(np.append(turn, turn[0])) * looks.HUE_STEPS / 360
+            assert slope.min() > 0.1, (name, slope.min())
+    a = np.radians(np.arange(0, 360, 0.5))
+    ring = looks._encode(np.maximum(looks._light(np.stack([np.full_like(a, 0.65), 0.07 * np.cos(a), 0.07 * np.sin(a)], -1)), 0))
+    for g in EVERY[:9]:
+        out = looks.apply(ring, g)
+        step = np.linalg.norm(np.diff(out, axis=0, append=out[:1]), axis=1) * 255       # half a degree further on
+        assert step.max() < 4, (g, step.max())
+
+
+def test_looks_add_up():
+    # In any order they were ticked it is the same look, and each does its part.
+    both = Grade.of("cinematic", ("warm", 0.8))
+    assert both == Grade.of(("warm", 0.8), "cinematic") and both.looks == (("warm", 0.8), ("cinematic", 1.0))
+    v = RNG.random((3000, 3))
+    one_by_one = looks.apply(looks.apply(v, Grade.of(("warm", 0.8))), Grade.of("cinematic"))
+    assert np.abs(looks.apply(v, both) - one_by_one).max() < 1e-9
+    for one, other in (("warm", "cinematic"), ("cinematic", "warm")):
+        assert np.abs(looks.apply(v, Grade.of(one, other)) - looks.apply(v, Grade.of(one))).mean() > 0.01
+    assert looks.lut_file(TMP, both) == looks.lut_file(TMP, Grade.of(("warm", 0.8), "cinematic"))
+    # Ticking and unticking.
+    g = both.with_look("neon", 0.5)
+    assert g.strength("neon") == 0.5 and g.strength("vivid") is None and g.with_look("neon", None) == both
+    assert g.with_look("warm", 0).strength("warm") == 0 and Grade.of(("warm", 0)).used == []
+    # One look alone keeps the table it always had (cached ones stay good), whatever film's effects are.
+    alone = looks.lut_file(TMP, Grade.of("warm"))
+    assert alone == looks.lut_file(TMP, Grade.of("warm", ("vivid", 0), grain=0.5, exposure=0.3))
 
 
 def _cube_text(fn, n=17, head="", low=0.0, high=1.0) -> str:
@@ -113,31 +195,43 @@ def test_your_own_cube_file():
     lut = looks.add_cube(f)
     assert looks.add_cube(f) == lut and looks.has_cube(lut) and not looks.has_cube("../x.cube") and not looks.has_cube("")
     f.unlink()                                                     # the copy is enough
-    g = Grade(looks.OWN, lut=lut, lut_name="My look")
+    g = Grade.of(looks.OWN, lut=lut, lut_name="My look")
     v = RNG.random((3000, 3))
-    assert g.name == "My look" and np.abs(looks.apply(v, g) - v * [1, 0.8, 0.6]).max() < 1e-5
-    assert np.abs(looks.apply(v, Grade(looks.OWN, 0.5, lut)) - v * [1, 0.9, 0.8]).max() < 1e-5        # half of it
+    assert np.abs(looks.apply(v, g) - v * [1, 0.8, 0.6]).max() < 1e-5
+    assert np.abs(looks.apply(v, Grade.of((looks.OWN, 0.5), lut=lut)) - v * [1, 0.9, 0.8]).max() < 1e-5       # half of it
+    # With others it comes last.
+    warm = looks.apply(v, Grade.of("warm"))
+    assert np.abs(looks.apply(v, Grade.of(looks.OWN, "warm", lut=lut)) - warm * [1, 0.8, 0.6]).max() < 1e-5
     # In HDR a .cube that changes nothing changes nothing, and this one takes blue and green away.
     (TMP / "same.cube").write_text(_cube_text(lambda c: c, 5))
-    same = Grade(looks.OWN, lut=looks.add_cube(TMP / "same.cube"))
+    same = Grade.of(looks.OWN, lut=looks.add_cube(TMP / "same.cube"))
     assert np.abs(looks.apply_hlg(v, same) - v).max() < 1e-4
     grey = looks.apply_hlg(np.full((1, 3), 0.5), g)[0]
     assert grey[0] > grey[1] > grey[2], grey
 
 
 def test_kept_with_the_edit():
-    g = Grade("cinematic", 0.7, contrast=-0.25, warmth=0.1, exposure=0.4)
+    g = Grade.of(("cinematic", 0.7), "warm", contrast=-0.25, warmth=0.1, exposure=0.4, halation=0.4, grain=1)
     assert Grade.from_dict(g.to_dict()) == g and Grade().to_dict() == {} and Grade.from_dict(None) == Grade()
-    assert Grade.from_dict({"look": "from the future", "contrast": 9, "tint": "x"}) == Grade(contrast=1)
+    assert Grade.from_dict({"looks": {"from the future": 1, "warm": 7, "vivid": "x"}, "contrast": 9, "tint": "x",
+                            "grain": -1}) == Grade.of("warm", contrast=1)
+    # Saved before looks could be combined: one look and its strength.
+    assert Grade.from_dict({"look": "cinematic", "strength": 0.7, "contrast": -0.25}) == Grade.of(("cinematic", 0.7), contrast=-0.25)
+    assert Grade.from_dict({"look": "muted"}) == Grade.of("muted") and Grade.from_dict({"look": "none", "warmth": 1}) == Grade(warmth=1)
+    assert Grade.from_dict({"look": "own", "lut": "a.cube", "lut_name": "A"}) == Grade.of(looks.OWN, lut="a.cube", lut_name="A")
 
 
 def test_the_tables_match_the_maths():
+    from concurrent.futures import ThreadPoolExecutor
     everyday = np.array([[s * x for x in c] for c in COLOURS.values() for s in np.linspace(0.1, 1.1, 40)]).clip(0, 1)
-    for g in EVERY:
-        for hdr, fn in ((False, looks.apply), (True, looks.apply_hlg)):
-            name = looks.lut_file(TMP, g, 0.2, hdr)
-            err = np.abs(tc._through_table(name, everyday) - fn(everyday, g, 0.2)) * 255
-            assert np.percentile(err, 99) < 3 and err.max() < 8, (g, hdr, err.max())
+
+    def check(g, hdr):
+        name = looks.lut_file(TMP, g, 0.2, hdr)
+        err = np.abs(tc._through_table(name, everyday) - (looks.apply_hlg if hdr else looks.apply)(everyday, g, 0.2)) * 255
+        assert np.percentile(err, 99) < 3 and err.max() < 8, (g, hdr, err.max())
+        return name
+    with ThreadPoolExecutor(4) as pool:                  # (a table takes about two seconds to work out)
+        name = list(pool.map(lambda x: check(*x), [(g, hdr) for g in EVERY for hdr in (False, True)]))[-1]
     # Made once; tables nobody has used for days are cleared away.
     old = TMP / "look-normal-0123456789ab.cube"
     old.write_text("x")
@@ -153,7 +247,8 @@ def test_preview_video_and_hdr_show_the_same_look():
     size = dict(width=tc.W, height=tc.H, quality=12)
     copy = proxies.make(clip)
     try:
-        for g, w in ((Grade("vivid"), 0.0), (Grade("cinematic", contrast=0.2), 0.4)):
+        for g, w in ((Grade.of("vivid"), 0.0), (Grade.of("cinematic", contrast=0.2), 0.4),
+                     (Grade.of("warm", "teal_orange", ("density", 0.6)), 0.0)):
             shots = [render.Shot(clip, 0, 2, warmth=w)]
             want = looks.apply(colour.hlg_to_normal(src), g, w)
             for kind, opts in (("preview", render.preview_options(grade=g, **keep)),
@@ -164,7 +259,8 @@ def test_preview_video_and_hdr_show_the_same_look():
                 got = tc._frame(out, "bt2020" if hdr else "bt709")
                 expected = looks.apply_hlg(src, g, w) if hdr else want
                 err = np.abs(tc._inside(got) - tc._inside(expected)) * 255
-                print(f"    {g.look}, {kind}: within {np.percentile(err, 50):.1f} of 255 for half the picture, "
+                name = " + ".join(k for k, _ in g.looks)
+                print(f"    {name}, {kind}: within {np.percentile(err, 50):.1f} of 255 for half the picture, "
                       f"{np.percentile(err, 99):.1f} for 99 %")
                 assert np.percentile(err, 50) < 1.6 and np.percentile(err, 99) < (9 if kind == "preview" else 5)
                 assert abs(np.mean(tc._inside(got) - tc._inside(expected))) * 255 < 1.2     # nor darker or brighter
@@ -175,7 +271,7 @@ def test_preview_video_and_hdr_show_the_same_look():
                     seen = colour.hlg_to_normal(got)
                     mid = (want.max(-1) < 0.8) & (want.max(-1) > 0.15)
                     off = np.linalg.norm(looks._lab(looks._decode(seen[mid])) - looks._lab(looks._decode(want[mid])), axis=-1)
-                    print(f"    {g.look}: the HDR video, seen in normal colour, is within {np.percentile(off, 50):.3f} "
+                    print(f"    {name}: the HDR video, seen in normal colour, is within {np.percentile(off, 50):.3f} "
                           f"for half and {np.percentile(off, 95):.3f} for 95 % (0.02 is just visible)")
                     assert np.percentile(off, 50) < 0.012 and np.percentile(off, 95) < 0.04
     finally:
@@ -192,7 +288,7 @@ def test_a_normal_clip_gets_it_too_and_brightness_comes_first():
     clip = media.probe(path)
     assert clip.colour == "normal"
     plain = tc._frame(clip.path, "bt709")[100, 100]
-    g = Grade("warm", exposure=0.5)
+    g = Grade.of("warm", exposure=0.5)
     out = render.render([render.Shot(clip, 0, 2)], TMP / "normal-out.mp4", render.RenderOptions(
         width=960, height=540, transition=0, fade_in=0, fade_out=0, codec="h264", quality=12, grade=g))
     got = tc._frame(out, "bt709")[100, 100]
@@ -264,10 +360,10 @@ def test_flat_footage_is_converted_first():
     size = dict(width=tc.W, height=tc.H, quality=12, transition=0, fade_in=0, fade_out=0, codec="h264")
     folders = []
     try:
-        for look in (Grade(), Grade("vivid")):
+        for look in (Grade(), Grade.of("vivid")):
             out = render.render([render.Shot(clip, 0, 2)], TMP / "flat-out.mp4", render.RenderOptions(grade=look, **size))
             err = np.abs(tc._inside(tc._frame(out, "bt709")) - tc._inside(looks.apply(want, look))) * 255
-            print(f"    flat clip in the video ({look.look}): within {np.percentile(err, 50):.1f} of 255 for half the "
+            print(f"    flat clip in the video ({'vivid' if look.looks else 'no look'}): within {np.percentile(err, 50):.1f} of 255 for half the "
                   f"picture, {np.percentile(err, 99):.1f} for 99 %")
             assert np.percentile(err, 50) < 1.5 and np.percentile(err, 99) < 6
         # The same correction as for the clip that was normal to start with: its light is measured converted.

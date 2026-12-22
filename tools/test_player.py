@@ -1,4 +1,5 @@
-"""Tests for the player and the length box in the window: no clips or AI needed (it makes a small clip).
+"""Tests for the player, the row of shots, the yellow bars and the length box in the window: no clips or
+AI needed (it makes a small clip).
 
     python tools/test_player.py
 """
@@ -15,15 +16,17 @@ HOME = Path(tempfile.mkdtemp(prefix="reelcut-player-test-"))
 os.environ["REELCUT_HOME"] = str(HOME)                     # never the user's own Reelcut folder
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")
-sys.path.insert(0, str(ROOT))
+sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 
-from PySide6.QtCore import QSettings, Qt, QTime  # noqa: E402
+from PySide6.QtCore import QEvent, QPointF, QSettings, Qt, QTime  # noqa: E402
+from PySide6.QtGui import QMouseEvent  # noqa: E402
 from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
 
 from reelcut import app as rapp  # noqa: E402
 from reelcut import paths, widgets  # noqa: E402
+from test_edit import make  # noqa: E402  (a made-up edit)
 
 qapp = QApplication(sys.argv[:1])
 CLIP = HOME / "clip.mp4"
@@ -86,6 +89,129 @@ def test_the_next_shot_plays_after_one_has_ended():
     p.places.clear()
     assert wait(lambda: any(3.3 < x < 5 for x in p.places), 6) and not p._finished, p.places[-5:]
     p.media.stop()
+
+
+def last(p) -> float:
+    """The picture showing now: its time in the clip."""
+    return next((x for x in reversed(p.pictures) if x is not None), -9.0)
+
+
+def test_a_still_shows_one_picture_and_waits():
+    p = new_player()
+    frame = 1 / 30
+    for a, b, at in ((2.0, 3.0, 2.0), (2.5, 3.0, 2.5), (2.5, 4.9, 4.88), (0.0, 4.9, 0.0), (4.0, 6.0, 5.98)):
+        p.show_still(CLIP, a, b, at, "a still")
+        at = min(at, 5.95)                                          # (the file's last picture, never black)
+        assert wait(lambda: at - frame - 0.001 < last(p) <= at + 0.001, 3), (at, p.pictures[-3:])
+        assert p.media.playbackState() != State.PlayingState and p.caption.text() == "a still"
+    shown = len(p.pictures)
+    wait(lambda: False, 0.6)
+    assert len(p.pictures) == shown and p.media.playbackState() != State.PlayingState       # nothing plays by itself
+    # Pulled faster than the player can follow: some are left out, and it ends on the last one and stays
+    # there. (An older picture, still waiting its turn, once came after it, in one pull out of ten.)
+    for pull in range(30):
+        p.pictures.clear()
+        for k in range(12 + pull % 5):
+            at = 0.5 + pull * 0.1 + k * 0.1
+            p.show_still(CLIP, at, 6.0, at, "pulled")
+            wait(lambda: False, (0.001, 0.004, 0.008, 0.012)[pull % 4])
+        wait(lambda: False, 0.15)
+        assert at - frame - 0.001 < last(p) <= at + 0.001, (pull, at, p.pictures[-4:])
+    # Play then goes from the shot's start to its end.
+    p.show_still(CLIP, 1.0, 2.0, 1.98, "the end")
+    assert wait(lambda: abs(last(p) - 1.98) < frame + 0.001, 1) and p.slider.value() == 980
+    p.pictures.clear()
+    p.toggle()
+    assert wait(lambda: p._finished, 6), p.pictures[-3:]
+    seen = [x for x in p.pictures if x is not None and x < 1.9]
+    assert len(seen) > 15 and 1 - frame - 0.001 < min(seen) < 1.1, seen[:4]
+    # And a shot played after a still plays as always.
+    p.show_still(CLIP, 1.0, 2.0, 1.0, "again")
+    p.show_shot(CLIP, 3.0, 3.6, "another")
+    assert wait(lambda: p._finished, 6) and abs(last(p) - 3.6) < 0.12, last(p)
+    p.media.stop()
+
+
+def mouse(widget, kind, x: float, y: float = 30, held: bool = True):
+    left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+    at = QPointF(x, y)
+    QApplication.sendEvent(widget, QMouseEvent(kind, at, widget.mapToGlobal(at), none if kind == QEvent.Type.MouseMove else left,
+                                               left if held else none, Qt.KeyboardModifier.NoModifier))
+
+
+def test_pulling_a_yellow_bar_tells_where_it_is():
+    Kind = QEvent.Type
+    shot = make(1).shots[0]
+    shot.start, shot.end = 10.0, 16.0
+    bar = widgets.ClipBar()
+    bar.resize(900, 64)
+    bar.set_shot(shot, [], 1.0, shot.clip.duration)
+    pulled, let_go = [], []
+    bar.pulled.connect(lambda *x: pulled.append(x))
+    bar.changed.connect(lambda *x: let_go.append(x))
+
+    def pull(x0: float, x1: float, then=lambda: None):
+        pulled.clear(), let_go.clear()
+        mouse(bar, Kind.MouseMove, x0, held=False)
+        mouse(bar, Kind.MouseButtonPress, x0)
+        for k in range(1, 11):
+            mouse(bar, Kind.MouseMove, x0 + (x1 - x0) * k / 10)
+        then()
+        assert not let_go                                           # nothing is changed until it is let go
+        mouse(bar, Kind.MouseButtonRelease, x1, held=False)
+
+    pull(bar._x(10), bar._x(12.5))
+    assert pulled[0] == ("start", 10.0, 16.0) and pulled[-1] == ("start", 12.5, 16.0) and let_go == [(12.5, 16.0)], (pulled, let_go)
+    assert [x[1] for x in pulled] == sorted(x[1] for x in pulled)
+    pull(bar._x(16), bar._x(14))
+    assert pulled[0][0] == "end" and pulled[-1] == ("end", 12.5, 14.0) and let_go == [(12.5, 14.0)], (pulled, let_go)
+    pull(bar._x(13.25), bar._x(15.25))                              # by the middle: all of it moves
+    assert pulled[-1] == ("move", 14.5, 16.0) and let_go == [(14.5, 16.0)], (pulled, let_go)
+    # Something else is updated while a bar is held: it stays under the mouse.
+    shot.start, shot.end = 10.0, 16.0
+    bar.set_shot(shot, [], 1.0, shot.clip.duration)
+    pull(bar._x(10), bar._x(11), then=lambda: bar.set_shot(shot, [], 1.0, shot.clip.duration))
+    assert let_go == [(11.0, 16.0)], let_go
+    # A press without a pull shows the picture there, and changes nothing.
+    pulled.clear(), let_go.clear()
+    mouse(bar, Kind.MouseButtonPress, bar._x(16))
+    mouse(bar, Kind.MouseButtonRelease, bar._x(16), held=False)
+    assert pulled == [("end", 11.0, 16.0)] and not let_go, (pulled, let_go)
+    # Reelcut recuts the shot while a bar is held but not moved: let go, the bar shows the shot as it is now.
+    mouse(bar, Kind.MouseButtonPress, bar._x(16))
+    shot.end = 15.0
+    bar.set_shot(shot, [], 1.0, shot.clip.duration)
+    assert bar.b == 16.0
+    mouse(bar, Kind.MouseButtonRelease, bar._x(16), held=False)
+    assert (bar.a, bar.b) == (shot.start, shot.end) and not let_go, (bar.a, bar.b, let_go)
+    # Another shot comes up under the mouse: it isn't pulled along.
+    other = make(1).shots[0]
+    other.start, other.end = 20.0, 25.0
+    mouse(bar, Kind.MouseButtonPress, bar._x(15))
+    bar.set_shot(other, [], 1.0, other.clip.duration)
+    mouse(bar, Kind.MouseMove, bar._x(12))
+    mouse(bar, Kind.MouseButtonRelease, bar._x(12), held=False)
+    assert (bar.a, bar.b) == (20.0, 25.0) and not let_go, (bar.a, bar.b, let_go)
+
+
+def test_only_a_click_plays_a_shot():
+    e = make(5)
+    strip = widgets.ShotStrip()
+    strip.resize(1000, strip.height())
+    strip.set_shots(e.shots, {id(s): i + 1 for i, s in enumerate(e.shots)}, {})
+    strip.show()
+    chosen = []
+    strip.chosen.connect(chosen.append)
+    view = strip.viewport()
+    for i in (0, 1, 2, 1):
+        at = strip.visualItemRect(strip.item(i)).center()
+        mouse(view, QEvent.Type.MouseMove, at.x(), at.y() + 20, held=False)
+        wait(lambda: False, 0.5)
+    assert not chosen and not hasattr(strip, "hovered")             # the mouse resting on a shot does nothing
+    at = strip.visualItemRect(strip.item(2)).center()
+    at.setY(at.y() + 20)
+    QTest.mouseClick(view, Qt.MouseButton.LeftButton, pos=at)
+    assert chosen == [e.shots[2]], chosen
 
 
 def test_the_video_is_recut_only_when_the_length_is_typed():

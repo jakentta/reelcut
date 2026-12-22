@@ -22,12 +22,12 @@ os.environ.setdefault("QT_QPA_FONTDIR", os.path.join(os.environ.get("WINDIR", r"
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from PySide6.QtCore import QEvent, QEventLoop, QMimeData, QPoint, QPointF, Qt, QTime, QUrl  # noqa: E402
-from PySide6.QtGui import QDropEvent, QWheelEvent  # noqa: E402
+from PySide6.QtGui import QDropEvent, QMouseEvent, QWheelEvent  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea  # noqa: E402
 
 from reelcut import app as rapp  # noqa: E402
-from reelcut import finder, library, light, media, paths, render, sound, space, spacebox  # noqa: E402
+from reelcut import film, finder, library, light, media, paths, render, sound, space, spacebox  # noqa: E402
 from reelcut.speed import BY_HAND  # noqa: E402
 
 speed_steps = list(BY_HAND)
@@ -106,6 +106,9 @@ def main() -> int:
         print(("ok   " if cond else "FAIL ") + text)
         if not cond:
             raise AssertionError(text)
+
+    def mm(t):
+        return rapp.mmss(t, True)
 
     def drop(paths):
         md = QMimeData()
@@ -292,7 +295,7 @@ def main() -> int:
     check(all(fits) and tabs.height() > w.height() * 0.7,
           f"the options are on {tabs.count()} tabs ({', '.join(names)}), each showing all of its options "
           f"without scrolling, in a column {tabs.height()} px high: {fits}")
-    options = tab_of(w.shape_box)          # the longest one: Video
+    options = tab_of(w.colour_box)         # the longest one: Colour
     tabs.setCurrentWidget(options)
 
     # Turning the mouse wheel over the options scrolls them and never changes a choice: scrolling
@@ -301,14 +304,18 @@ def main() -> int:
     bar = options.verticalScrollBar()
     wait(lambda: bar.maximum() > 0, "the options squeezed short enough to scroll", 10)
     bar.setValue(0)
-    boxes = [w.shape_box, w.size_box, w.colour_box, w.sound_box, w.order_box, w.codec_box, w.look_box]
-    was = [b.currentIndex() for b in boxes] + [w.beat_offset_box.value()]
-    for target in boxes + [w.beat_offset_box, w.beat_offset_box.findChild(QLineEdit)]:
+    boxes = [w.shape_box, w.size_box, w.colour_box, w.sound_box, w.order_box, w.codec_box]
+    numbers = [w.beat_offset_box, *(slider for slider, _, _ in w.grade_sliders.values())]
+
+    def chosen() -> list:
+        return [b.currentIndex() for b in boxes] + [n.value() for n in numbers]
+    was = chosen()
+    for target in boxes + numbers + [w.beat_offset_box.findChild(QLineEdit)]:
         mid = QPointF(target.width() / 2, target.height() / 2)
         QApplication.sendEvent(target, QWheelEvent(mid, QPointF(target.mapToGlobal(mid.toPoint())), QPoint(0, 0),
                                                    QPoint(0, -120), Qt.MouseButton.NoButton,
                                                    Qt.KeyboardModifier.NoModifier, Qt.ScrollPhase.NoScrollPhase, False))
-    check([b.currentIndex() for b in boxes] + [w.beat_offset_box.value()] == was and bar.value() > 0,
+    check(chosen() == was and bar.value() > 0,
           f"the mouse wheel over the choices scrolls the options ({bar.value()} px) and changes none of them")
     tabs.setMaximumHeight(16777215)
     wait(lambda: bar.maximum() == 0, "the options back to their size", 10)
@@ -339,7 +346,7 @@ def main() -> int:
     w.even_box.setChecked(True)
     w._select(None)
 
-    # The colour look: shown at once on a picture of the shot, before and after
+    # The colour looks: shown at once on a picture of the shot, before and after
     from reelcut.looks import Grade
 
     def sides():
@@ -354,13 +361,44 @@ def main() -> int:
         return sum(abs(x - y) for q in pts for x, y in zip(rgb(a.pixelColor(*q)), rgb(b.pixelColor(*q)))) / len(pts)
     target = e.active()[3]
     w._select(target)
-    check(w.grade == Grade() and w.look_box.currentData() == "none" and w.adjust.isHidden(), "no look to start with")
-    w.look_box.setCurrentIndex(w.look_box.findData("cinematic"))
+    def ticked() -> list[str]:
+        return [k for k, (box, *_) in w.look_rows.items() if box.isChecked()]
+    check(w.grade == Grade() and not ticked() and not w.film_box.isChecked() and not on_tab(w.film_rows)
+          and not any(on_tab(slider) for _, slider, *_ in w.look_rows.values()), "no look to start with")
+    w.look_rows["cinematic"][0].click()
     wait(lambda: w.player.mode == "compare" and w.player.sides.after is not None, "the before/after picture", 10)
-    check(e.grade.look == "cinematic" and w.player.compare_btn.isChecked() and "Shot 4" in w.player.caption.text()
-          and differ() > 3, f"choosing Cinematic shows it at once, before and after: {w.player.caption.text()} "
-          f"(look {e.grade.look}, button {w.player.compare_btn.isChecked()}, colours differ by {differ():.1f})")
-    w._show_adjust(True)
+    check(e.grade == Grade.of("cinematic") and w.player.compare_btn.isChecked() and "Shot 4" in w.player.caption.text()
+          and differ() > 3, f"ticking Cinematic shows it at once, before and after: {w.player.caption.text()} "
+          f"(looks {ticked()}, button {w.player.compare_btn.isChecked()}, colours differ by {differ():.1f})")
+
+    def seen():
+        """The before/after picture, once it has caught up."""
+        wait(lambda: not w.compare_timer.isActive() and not w.settle_timer.isActive(), "the before/after picture", 10)
+        return w.player.sides.after.toImage()
+    one = seen()
+    w.look_rows["warm"][0].click()
+    both = seen()
+    check(e.grade == Grade.of("cinematic", "warm") and both != one and on_tab(w.look_rows["warm"][1]),
+          "Warm on top of it: both are used at the same time")
+    w.look_rows["warm"][1].setValue(40)
+    check(e.grade.strength("warm") == 0.4 and e.grade.strength("cinematic") == 1 and w.look_rows["warm"][2].text() == "40%"
+          and seen() != both, "each with its own strength")
+    w.look_rows["warm"][0].click()
+    check(e.grade == Grade.of("cinematic") and seen() == one and not on_tab(w.look_rows["warm"][1]), "unticked, it is gone")
+    w.look_rows["warm"][0].click()
+    check(e.grade.strength("warm") == 0.4, "ticked again, it is as strong as before")
+    w.look_rows["warm"][0].click()
+    w.film_box.click()
+    check(e.grade == Grade.of("cinematic", **film.USUAL) and on_tab(w.film_rows) and seen() != one,
+          f"film texture: {', '.join(f'{k} {v:.0%}' for k, v in film.USUAL.items())}")
+    w.grade_sliders["grain"][0].setValue(80)
+    shot("3-looks")
+    w.film_box.click()
+    check(e.grade == Grade.of("cinematic") and seen() == one and not on_tab(w.film_rows), "and off again")
+    w.film_box.click()
+    texture = {**film.USUAL, "grain": 0.8}
+    check(e.grade == Grade.of("cinematic", **texture), "on again, it is as it was")
+    w.film_box.click()
     w.grade_sliders["warmth"][0].setValue(60)
     was = differ()
     wait(lambda: not w.compare_timer.isActive() and not w.settle_timer.isActive(), "the slider", 10)
@@ -381,22 +419,24 @@ def main() -> int:
     wait(lambda: not w.compare_timer.isActive(), "", 10)
     check(w.selected is e.active()[4] and "Shot 5" in w.player.caption.text(), "next goes to the next shot's picture")
     w.grade_reset.click()
-    check(w.grade == Grade("cinematic") and not w.grade_reset.isEnabled(), "the sliders reset, the look stays")
+    check(w.grade == Grade.of("cinematic") and not w.grade_reset.isEnabled(), "the sliders reset, the look stays")
     cube = args.out / "Golden hour.cube"
     cube.write_text("LUT_3D_SIZE 2\n" + "\n".join(f"{r} {0.9 * g} {0.5 * b}" for b in (0, 1) for g in (0, 1) for r in (0, 1)))
     w.use_cube(cube)
-    check(w.look_box.currentText() == "Golden hour" and e.grade.look == "own"
+    own = w.look_rows["own"][0]
+    check(own.text() == "Golden hour" and ticked() == ["cinematic", "own"] and e.grade.strength("own") == 1
           and (check_dir / e.grade.lut).read_bytes() == cube.read_bytes(),
-          "your own .cube file is the look")
+          "your own .cube file is one of the looks")
     (args.out / "bad.cube").write_text("not a table")
     w.use_cube(args.out / "bad.cube")
-    check(problems and "bad.cube" in problems[-1] and w.look_box.currentText() == "Golden hour",
+    check(problems and "bad.cube" in problems[-1] and own.text() == "Golden hour" and own.isChecked(),
           f"a broken one is refused, the look stays: {problems[-1]}")
     problems.clear()
-    w.look_box.setCurrentIndex(0)
-    w._show_adjust(False)
+    own.click()
+    check(w.grade == Grade.of("cinematic") and on_tab(own), "unticked, it is still offered")
+    w.look_rows["cinematic"][0].click()
     wait(lambda: not w.compare_timer.isActive() and not w.settle_timer.isActive(), "", 10)
-    check(w.grade == Grade() and w.adjust_btn.text() == "Adjust ▾", "None: as filmed again")
+    check(w.grade == Grade() and not ticked(), "none ticked: as filmed again")
     w.player.compare_btn.setChecked(False)
     check(w.player.mode != "compare" and w.player.stack.currentWidget() is not sd, "Before / after switched off")
     w._select(None)
@@ -422,11 +462,65 @@ def main() -> int:
     w._untrim()
     check(not s.locked, "let Reelcut decide again")
 
-    # Hovering plays one shot from its preview copy
+    # A click plays one shot from its preview copy; the mouse passing over the shots doesn't
     wait(lambda: not w.is_busy("proxies"), "preview copies", timeout=1800)
-    w._play_shot(e.active()[1], force=True)
-    wait(lambda: w.player.media.position() > 300, "shot plays", timeout=30)
-    check(w.player.mode == "shot", f"hover plays the shot ({w.player.media.position() / 1000:.1f} s in)")
+    e.shots.sort(key=lambda x: not x.enabled)            # (the shots in the video first, so that they are in view)
+    w.refresh()
+    w.strip.horizontalScrollBar().setValue(0)
+
+    def mouse(widget, kind, at, held=True):
+        left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+        QApplication.sendEvent(widget, QMouseEvent(kind, QPointF(at), widget.mapToGlobal(QPointF(at)),
+                                                   none if kind == QEvent.Type.MouseMove else left, left if held else none,
+                                                   Qt.KeyboardModifier.NoModifier))
+
+    def tile(i):
+        return w.strip.visualItemRect(w.strip.item(i)).center() + QPoint(0, 20)
+    was = w.player.mode, w.player.source, w.player.media.position(), w.selected
+    for i in (0, 2, 1):
+        mouse(w.strip.viewport(), QEvent.Type.MouseMove, tile(i), held=False)
+        until = time.time() + 0.6
+        wait(lambda: time.time() > until, "")
+    check((w.player.mode, w.player.source, w.player.media.position(), w.selected) == was,
+          "the mouse resting on a shot plays nothing")
+    QTest.mouseClick(w.strip.viewport(), Qt.MouseButton.LeftButton, pos=tile(1))
+    s = w.strip.shots()[1]
+    wait(lambda: w.player.media.position() > s.start * 1000 + 300, "shot plays", timeout=30)
+    check(w.player.mode == "shot" and w.selected is s and w.player.media.isPlaying(),
+          f"a click plays it ({w.player.media.position() / 1000 - s.start:.1f} s in)")
+
+    # Pulling a yellow bar shows the picture there, and it stays when the bar is let go
+    pictures = []
+    sink = w.player.video.item.videoSink()
+
+    def came(f):
+        pictures.append(f.startTime() / 1e6 if f.isValid() else -1)
+    sink.videoFrameChanged.connect(came)
+    bar = w.clipbar
+    for which, by in (("start", 0.6), ("end", -0.7), ("end", 0.4)):
+        x = bar._x(bar.a if which == "start" else bar.b)
+        to = bar._x((bar.a if which == "start" else bar.b) + by)
+        pictures.clear()
+        mouse(bar, QEvent.Type.MouseMove, QPointF(x, 30), held=False)
+        mouse(bar, QEvent.Type.MouseButtonPress, QPointF(x, 30))
+        for k in range(1, 9):
+            mouse(bar, QEvent.Type.MouseMove, QPointF(x + (to - x) * k / 8, 30))
+            QApplication.processEvents()
+        now = bar.a if which == "start" else bar.b - rapp.LAST_PICTURE
+        wait(lambda: pictures and now - 0.04 < pictures[-1] < now + 0.01, f"the picture at the {which} bar", 5)
+        label = w.trim_label.text()
+        mouse(bar, QEvent.Type.MouseButtonRelease, QPointF(to, 30), held=False)
+        until = time.time() + 0.5
+        wait(lambda: time.time() > until, "")
+        check((s.start, s.end) == (bar.a, bar.b) and s.locked and not w.player.media.isPlaying()
+              and now - 0.04 < pictures[-1] < now + 0.01 and mm(s.start) in label and mm(s.end) in label
+              and abs(e.total() - song) < 0.06,
+              f"pulling its {which} by {by:+.1f} s shows the picture there: {w.player.caption.text()}")
+    sink.videoFrameChanged.disconnect(came)
+    shot("3-pulled")
+    w._untrim()
+    w.order_box.setCurrentIndex(w.order_box.findData("music"))          # (and the shots back in the order they had)
+    w.order_box.setCurrentIndex(w.order_box.findData("time"))
 
     # Steadying: after the preview copies, the clips are checked for shake
     check(len(w.motions) == len(all_clips) and not w.motion_progress, f"all {len(all_clips)} clips checked for shake")
@@ -757,8 +851,10 @@ def main() -> int:
     w._select(e.active()[1])
     w.bright.setValue(-3)                                                            # one darkened by hand
     w.warm.setValue(6)                                                               # and made warmer
-    w.look_box.setCurrentIndex(w.look_box.findData("vivid"))                          # a look on all of it
-    w.grade_sliders["strength"][0].setValue(70)
+    w.look_rows["vivid"][0].click()                                                  # two looks on all of it
+    w.look_rows["vivid"][1].setValue(70)
+    w.look_rows["teal_orange"][0].click()
+    w.film_box.click()                                                               # and film's texture, as above
     w.place.setValue(80)                                                             # its window moved
     w._select(e.active()[2])
     w.speed_slider.setValue(speed_steps.index(1.5))                                  # one sped up by hand
@@ -801,9 +897,9 @@ def main() -> int:
           and kept["video_shots"][2].get("speed") == e.active()[2].speed,
           f"the speeds are saved: {[v.get('speed', 1) for v in kept['video_shots']]}")
     check(kept["size"] == [1080, 1920] and kept["titles"]["title"] == "Reelcut"
-          and kept["video_shots"][1].get("at") == 0.8 and kept["look"] == {"look": "vivid", "strength": 0.7}
-          and kept["video_shots"][1].get("warmth") == 0.3,
-          "the shape, the text, the look and the shot's own window and colour are saved too")
+          and kept["video_shots"][1].get("at") == 0.8 and kept["video_shots"][1].get("warmth") == 0.3
+          and kept["look"] == {"looks": {"vivid": 0.7, "teal_orange": 1.0}, **texture},
+          "the shape, the text, the looks and the shot's own window and colour are saved too")
     w.preset_box.setCurrentIndex(w.preset_box.findData("calm"))          # change things, to see them come back
     w.size_box.setCurrentIndex(0)
     w.target_box.setTime(QTime(0, 1, 0))
@@ -811,7 +907,8 @@ def main() -> int:
     w.steady_box.setChecked(False)
     w.hold_box.setChecked(False)
     w.slow_box.setChecked(False)
-    w.look_box.setCurrentIndex(0)
+    for box in (w.look_rows["vivid"][0], w.look_rows["teal_orange"][0], w.film_box):
+        box.click()
     w.shape_box.setCurrentIndex(w.shape_box.findData("wide"))
     w.title_edit.setText("")
     w.end_edit.setText("")
@@ -827,7 +924,8 @@ def main() -> int:
              "speed": w.slow_box.isChecked() and r.slow_motion and w.fast_box.isChecked() and r.speed_up,
              "beat": w.beat_box.isChecked() and r.on_beat and r.beat is not None,
              "shape": w._video_shape() == "tall" and w._video_size() == (1080, 1920),
-             "look": r.grade == w.grade == Grade("vivid", 0.7) and w.look_box.currentData() == "vivid",
+             "look": r.grade == w.grade == Grade.of(("vivid", 0.7), "teal_orange", **texture)
+             and ticked() == ["vivid", "teal_orange"] and w.film_box.isChecked() and w.look_rows["vivid"][1].value() == 70,
              "text": w.title_edit.text() == "Reelcut" and w.end_edit.text() == "The end"}
     if not all(parts.values()):
         print("     differs:", [k for k, v in parts.items() if not v], f"length {r.total():.2f}")

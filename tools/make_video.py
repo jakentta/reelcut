@@ -9,6 +9,7 @@ saves the video in an "Output" folder next to the clips. The clips themselves ar
 from __future__ import annotations
 
 import argparse
+import re
 import subprocess
 import sys
 import time
@@ -19,6 +20,29 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from reelcut import (camera, light, looks, media, paths, pipeline, render, shape, sheet, sound, standout, steady,  # noqa: E402
                      titles, views)
+
+
+def chosen_looks(text: str, strength: float) -> dict:
+    """The looks named in `text`: "warm,cinematic:60" is all of Warm (or `strength` of it, 0-100) and
+    60 % of Cinematic; the path of a .cube file is a look too. As parts of a looks.Grade."""
+    found, own = [], {}
+    for part in filter(None, (x.strip() for x in text.split(","))):
+        name, much = re.fullmatch(r"(.*?)(?::(\d+(?:\.\d+)?))?", part).groups()
+        much = min(100.0, float(much or strength)) / 100
+        cube = Path(name)
+        if name in looks.NAMES:
+            found.append((name, much))
+        elif name == "none":
+            continue
+        elif cube.suffix.lower() != ".cube" or not cube.exists():
+            raise ValueError(f"There is no look called {name}. Choose from {', '.join(looks.NAMES)}, or give a .cube file.")
+        else:
+            try:
+                own = dict(lut=looks.add_cube(cube), lut_name=cube.stem)
+            except looks.BadCube as ex:
+                raise ValueError(f"{cube.name} can't be used as a look: {ex}.") from None
+            found.append((looks.OWN, much))
+    return dict(looks=tuple(found), **own)
 
 
 def main() -> int:
@@ -44,11 +68,15 @@ def main() -> int:
     ap.add_argument("--no-steady", action="store_true",
                     help="leave shots that shake as filmed (normally they are steadied, enlarged a few per cent)")
     ap.add_argument("--look", default="none", metavar="LOOK",
-                    help=f"a colour look: {', '.join(looks.NAMES)}, or the path of your own .cube file")
-    for name, what in (("strength", "how much of the look to use, 0 to 100 (normally 100)"),
+                    help=f"colour looks: {', '.join(looks.NAMES)}, or the path of your own .cube file; several are "
+                         "combined, each with its own strength if you like: warm,cinematic:60")
+    for name, what in (("strength", "how much of the looks to use, 0 to 100 (normally 100)"),
                        ("brightness", "the whole video, in stops (-1.5 to 1.5)"),
                        ("contrast", "-100 to 100"), ("saturation", "-100 to 100"),
-                       ("warmth", "-100 (cooler) to 100 (warmer)"), ("tint", "-100 (greener) to 100 (more magenta)")):
+                       ("warmth", "-100 (cooler) to 100 (warmer)"), ("tint", "-100 (greener) to 100 (more magenta)"),
+                       ("halation", "a red-orange glow round bright things, as on film, 0 to 100"),
+                       ("glow", "bright things shine softly into what is around them, 0 to 100"),
+                       ("grain", "film grain, 0 to 100")):
         ap.add_argument(f"--{name}", type=float, default=100 if name == "strength" else 0, help=what)
     ap.add_argument("--clip-sound", choices=list(sound.MODES), default="speech",
                     help="the clips' own sound: only where someone speaks (the music is lowered then), "
@@ -60,18 +88,13 @@ def main() -> int:
         print(f"The music file was not found: {args.music}")
         return 1
 
-    grade = looks.Grade.from_dict(dict(look=args.look, strength=args.strength / 100, exposure=args.brightness,
-                                       **{k: getattr(args, k) / 100 for k in ("contrast", "saturation", "warmth", "tint")}))
-    if args.look not in looks.NAMES:
-        cube = Path(args.look)
-        if cube.suffix.lower() != ".cube" or not cube.exists():
-            print(f"There is no look called {args.look}. Choose {', '.join(looks.NAMES)}, or give a .cube file.")
-            return 1
-        try:
-            grade = replace(grade, look=looks.OWN, lut=looks.add_cube(cube), lut_name=cube.stem)
-        except looks.BadCube as ex:
-            print(f"{cube.name} can't be used as a look: {ex}.")
-            return 1
+    try:
+        sliders = looks.Grade.from_dict(dict(exposure=args.brightness, **{
+            k: getattr(args, k) / 100 for k in ("contrast", "saturation", "warmth", "tint", "halation", "glow", "grain")}))
+        grade = replace(sliders, **chosen_looks(args.look, args.strength))
+    except ValueError as ex:
+        print(ex)
+        return 1
 
     a = pipeline.analyse_folder(args.folder, pipeline.settings_from(args), progress=pipeline.console_progress())
     a.scorer.server.stop()   # free the graphics card's memory for the video

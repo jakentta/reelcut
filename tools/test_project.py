@@ -110,7 +110,7 @@ def test_tall_video_windows_and_text_are_kept():
 def test_the_colour_look_is_kept_and_older_edits_had_none():
     from reelcut.looks import Grade
     e = make(4)
-    e.grade = Grade("cinematic", 0.6, contrast=0.2, exposure=-0.3)
+    e.grade = Grade.of(("cinematic", 0.6), "warm", contrast=0.2, exposure=-0.3, grain=0.3)
     e.active()[1].warmth = -0.35                   # one shot made cooler
     with tempfile.TemporaryDirectory() as d:
         saved = save_and_load(e, Path(d))
@@ -118,6 +118,9 @@ def test_the_colour_look_is_kept_and_older_edits_had_none():
         again, _ = project.restore(make(4), [s.clip for s in e.shots], saved, found_all(saved))
         assert again.grade == e.grade and [s.warmth for s in again.active()] == [0.0, -0.35, 0.0, 0.0]
         data = json.loads(saved.path.read_text(encoding="utf-8"))
+        data["look"] = {"look": "cinematic", "strength": 0.6, "tint": 0.1}       # saved when there was one look at a time
+        saved.path.write_text(json.dumps(data), encoding="utf-8")
+        assert project.load(saved.path).grade == Grade.of(("cinematic", 0.6), tint=0.1)
         del data["look"]                           # saved before looks existed
         saved.path.write_text(json.dumps(data), encoding="utf-8")
         assert project.load(saved.path).grade == Grade()
