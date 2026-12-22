@@ -1,7 +1,7 @@
 """Reelcut's name, version and where its updates come from: shown in the window, the installer and
 the program's file properties. Change VERSION for every release."""
 APP_NAME = "Reelcut"
-VERSION = "0.11.2"
+VERSION = "0.12.0"
 
 # Releases are published on GitHub; an installed Reelcut looks for newer versions there (update.py).
 UPDATE_REPO = "jakentta/reelcut"

@@ -10,7 +10,7 @@ the AI model has been downloaded it works without the internet.
 
 ## Download
 
-Download **Reelcut-Setup-0.11.2.exe** (1.66 GB) from the
+Download the newest **Reelcut-Setup** (an .exe file, 1.66 GB) from the
 [Releases page](https://github.com/jakentta/reelcut/releases/latest) and double-click it. It
 installs for your own Windows account; no administrator rights are needed. The first time Reelcut
 starts, it downloads the AI model (about 3 to 6 GB, once).
@@ -26,16 +26,23 @@ it is tried again later; should Reelcut not open at all after that, install it o
 page (your edits and settings are kept). Untick "Update automatically" on the first page to
 update by hand instead. **Check for updates**, next to it, looks for a new version straight away
 and downloads it; **Update now** at the bottom of the window then closes Reelcut, installs it and
-opens Reelcut again. (Version 0.10 and earlier can't update themselves: install 0.11 from this
-page once.)
+opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
+from this page once.)
 
-This is an early version (0.11.2). New in it: clips filmed at 100 or 120 frames a second play at
-half speed, as smooth slow motion, and a "Check for updates" button with "Update now". New in
-0.11.1: over 1,100 songs that need no credit, which start playing within a few seconds; a shot you
-point at plays once instead of over and over; and typing a video length no longer makes the window
-stick. New in 0.11: automatic updates, slow motion and
-speeding up, the options on tabs, and fewer good moments left out as repeats. Still to come: a cut
-list for Adobe Premiere Pro.
+This is an early version. New in 0.12:
+
+- The edit you have open is saved by itself, a few seconds after every change. After closing Reelcut,
+  an update or a crash, the first page offers to carry on with it.
+- Clips filmed with the camera on its side come out the right way up. (One such clip was enough to make
+  a 4K video fail.) And when a video can't be made, Reelcut says why.
+- Shots in which someone speaks keep their normal speed, and so their sound, also when the clip was
+  filmed at 100 or 120 frames a second.
+- A clip of several minutes gives about one good moment a minute, instead of two at most.
+- Only one Reelcut opens at a time, and an update that can't start is undone at once.
+
+New in 0.11: automatic updates and a "Check for updates" button, slow motion and speeding up, the
+options on tabs, over 1,100 songs that need no credit, and fewer good moments left out as repeats.
+Still to come: a cut list for Adobe Premiere Pro.
 
 ## What it does
 
