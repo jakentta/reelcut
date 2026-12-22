@@ -29,16 +29,18 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
-This is an early version. New in 0.12:
+This is an early version. New in 0.13:
 
-- The edit you have open is saved by itself, a few seconds after every change. After closing Reelcut,
-  an update or a crash, the first page offers to carry on with it.
-- Clips filmed with the camera on its side come out the right way up. (One such clip was enough to make
-  a 4K video fail.) And when a video can't be made, Reelcut says why.
-- Shots in which someone speaks keep their normal speed, and so their sound, also when the clip was
-  filmed at 100 or 120 frames a second.
-- A clip of several minutes gives about one good moment a minute, instead of two at most.
-- Only one Reelcut opens at a time, and an update that can't start is undone at once.
+- The colour looks are ticks now, each with its own strength, so several can be used at the same time:
+  Warm and Cinematic, for example. They have a tab of their own.
+- Four new looks: Teal and orange, Film density, Moody with a pop, and Retro neon.
+- Film texture: a red-orange edge round bright lights (halation), a soft glow, and film grain.
+- A shot plays when you click it, not when the mouse passes over it.
+- While you pull a shot's yellow bar, you see the picture it would start or end on.
+
+New in 0.12: the edit you have open is saved by itself, clips filmed on their side come out the right way
+up, shots in which someone speaks keep their normal speed, long clips give more good moments, and Reelcut
+says why when a video can't be made.
 
 New in 0.11: automatic updates and a "Check for updates" button, slow motion and speeding up, the
 options on tabs, over 1,100 songs that need no credit, and fewer good moments left out as repeats.
@@ -431,7 +433,7 @@ carried over to the HDR colours, and the highlights keep their extra brightness.
 a `.cube` file, which is made for normal (Rec.709) colour, works in an HDR video. Reelcut keeps a
 copy of your `.cube` file in its own folder, so a reopened video still finds it. However many looks
 there are, everything ends up in one colour table per shot that ffmpeg applies in 16-bit colour; a
-4K video takes about a quarter longer to make with looks than without.
+4K video takes about a tenth longer to make with looks than without.
 
 **Film texture.** A colour table changes each point of the picture by its own colour only, so what
 spreads or moves needs another way. The edge around bright lights (halation: on film, strong light
@@ -439,8 +441,10 @@ went through to the back and came back, mostly red) and the glow are worked out 
 parts of the finished picture, in a small copy of it (blurring one costs a fraction of blurring the
 4K picture), and added like light, so that they are as wide in the Preview as in 4K. The grain is new
 in every frame, as coarse in 4K as in 1080p, clearest in the mid-tones, and leaves black and white
-alone. All of it goes over the joined shots and under the titles. It adds about as much time again as
-a look, and grain makes the file larger.
+alone. All of it goes over the joined shots and under the titles. A 4K video takes about half as long
+again to make with all three. The file doesn't get larger: a 4K video takes about 4 MB a second at 60
+frames a second, whatever is in it. So part of the grain is lost in the compression: about half of it
+in scenes full of detail, like fields and trees.
 
 Why no automatic matching of the colour between shots: it was tried and guessed wrong too often.
 The colour temperature DJI drones record for every frame hardly shows in the picture, and judging
