@@ -87,10 +87,11 @@ Shots where the picture moves fast (a quick turn, a fast fly-by) play in slow mo
 speed: only clips filmed at 50 frames a second or more, so that it stays smooth. Slow, steady
 passes can play 2 or 3 times as fast instead, so they don't drag; that one is off unless you tick
 it, and the note under it names the shots it would speed up. Clips filmed at 100 or 120 frames
-a second (a GoPro's slow-motion setting) all play at half speed, whatever the picture does: in a
+a second (a GoPro's slow-motion setting) play at half speed, whatever the picture does: in a
 50 or 60 fps video that shows (nearly) every frame the camera took. That option shows only when
-there are such clips, and you can untick it. Either way a shot keeps its length in the video: it
-shows less of its clip, or more. You can set any shot's speed yourself, from a
+there are such clips, and you can untick it. Shots in which someone speaks play at normal speed, so
+that you hear them; for the 100 and 120 fps clips one more tick slows those too, without their
+sound. Either way a shot keeps its length in the video: it shows less of its clip, or more. You can set any shot's speed yourself, from a
 quarter speed to 4 times as fast. With cuts on the beat, a shot that a cut would trim a little
 plays up to 10 % faster instead, too little to notice, and keeps all of its moment.
 
@@ -469,8 +470,8 @@ out the wind and engine noise in between; "All of it, under the music" keeps eve
 and brings speech up. Either way the music eases down by 9 dB over a second while someone speaks
 (still clearly there) and back up over two seconds after; it stays down through short pauses
 rather than bobbing up and down. A cough, a grunt or a single word leaves it as it is, and a few
-words lower it only part of the way. Speech is found by Silero VAD (about a second per 30 seconds of sound,
-remembered per clip). The shots' sound crossfades over the same dissolves as the picture, and
+words lower it only part of the way. Speech is found by Silero VAD, in the background as soon as a
+clip's small preview copy is made (a fifth of a second a clip, remembered). The shots' sound crossfades over the same dissolves as the picture, and
 speech is brought to an even level, whatever the camera recorded.
 
 **Speed.** A shot's speed never changes its length in the video, only how much of its clip it
@@ -491,10 +492,12 @@ or into a view the camera only carries on to; where there isn't enough, it plays
 motion goes first, as it frees footage. By hand: a quarter, half, three quarters, as filmed, 1.5,
 2, 3 or 4 times as fast; a speed the clip hasn't the footage for becomes the fastest it has, and
 the window says so. On the beat: where moving a cut onto a beat trimmed up to 10 % off a shot, the
-shot plays that much faster and keeps its whole moment, if that footage is still free. When the
-clips' own sound is heard, Reelcut leaves the speed of clips with sound alone. Within 10 % the
+shot plays that much faster and keeps its whole moment, if that footage is still free. Within 10 % the
 clip's sound follows the picture at the same pitch (ffmpeg's `atempo`); a shot sped up or slowed
-down further is silent, since speech would sound wrong. Slow motion shows each frame twice rather
+down further is silent, since speech would sound wrong. So a shot with 0.6 seconds of speech or more
+in it keeps its speed, as long as the clips' own sound is used; with "All of it, under the music" so
+does every shot that has sound (clips filmed at 100 or 120 fps only when someone speaks). Until a clip
+has been listened to, it counts as having speech. Slow motion shows each frame twice rather
 than blending them (blended frames look smeared), so a half-speed shot from a 60 fps clip moves
 like 30 fps footage. The Preview is made from the 30 fps copies, so slow motion looks less smooth
 there than in the video. The video gets the frame rate most of its shots were filmed at, but never
@@ -529,6 +532,7 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_speed.py`, `tools\test_turned.py` (clips filmed on their side, with small made-up clips),
 `tools\test_player.py` (the player and the length box, in a window nobody sees),
 `tools\test_open_edit.py` (the open edit is never lost, with a stand-in for the AI),
+`tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
 `tools\test_start.py` (one window at a time, and a version that can't be loaded),
 `tools\test_update.py` (automatic updates, against a web server on this PC
 with a throw-away key, including the hidden install and roll-back scripts),

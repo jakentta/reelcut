@@ -182,6 +182,7 @@ def test_speeds_are_kept_and_older_edits_had_none():
         f = project.save(data, project.edit_file(video))
         saved = project.load(f)
         assert (saved.slow_motion, saved.speed_up, saved.beat_speed, saved.slow_high_rate) == (True, True, False, True)
+        assert saved.slow_speech is False
         assert sorted(v.get("speed", 1) for v in saved.video_shots) == sorted(s.speed for s in e.active())
         base = make(6)
         again, kept = project.restore(base, [s.clip for s in base.shots], saved, found_all(saved))
@@ -190,11 +191,16 @@ def test_speeds_are_kept_and_older_edits_had_none():
         edit.fit(again)
         assert state(again) == before and [s.speed for s in again.shots] == speeds
         assert [s.speed_set for s in again.shots] == [s.speed_set for s in e.shots]
+        del data["slow_speech"]                  # version 0.11.2 slowed the shots with speech in them too
+        project.save(data, f)
+        assert project.load(f).slow_speech and project.restore(make(6), [s.clip for s in base.shots], project.load(f),
+                                                               found_all(saved))[0].slow_speech
         for key in ("slow_motion", "speed_up", "beat_speed", "slow_high_rate"):
             del data[key]                        # saved before speed existed
         project.save(data, f)
         old = project.load(f)
         assert (old.slow_motion, old.speed_up, old.beat_speed, old.slow_high_rate) == (False, False, False, False)
+        assert old.slow_speech is False
 
 
 def test_changed_moments_are_kept_as_in_the_video():

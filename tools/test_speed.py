@@ -132,7 +132,7 @@ def test_set_by_hand():
     e2.motions = {s.clip.key: motion(90, across=0.4) for s in e2.shots}
     for s in e2.shots:
         s.clip.audio = True
-    e2.keep_sound = True
+    e2.clip_sound = "all"
     edit.fit(e2)
     assert all(s.speed == 1 for s in e2.active())
 
@@ -144,7 +144,8 @@ def test_clips_filmed_at_100_or_120_fps_all_play_at_half_speed():
             s.clip.fps = {"DJI_0000.MP4": 119.88, "DJI_0002.MP4": 100.0}.get(s.clip.path.name, 59.94)
             s.clip.audio = True
         e.motions = {s.clip.key: motion(90, across=0.02) for s in e.shots}      # slow passes, not fast ones
-        e.slow_high_rate, e.speed_up, e.keep_sound = on, True, True            # its own sound is heard too
+        e.slow_high_rate, e.speed_up, e.clip_sound = on, True, "all"           # its own sound is heard too
+        e.speech = {s.clip.key: [] for s in e.shots}                            # (but nobody speaks)
         return e
 
     plain, e = edit_with_fast_clips(False), edit_with_fast_clips(True)
@@ -164,6 +165,39 @@ def test_clips_filmed_at_100_or_120_fps_all_play_at_half_speed():
     edit.fit(e)
     assert fast[0].speed == 1 and fast[0].speed_why == "hand" and fast[1].speed == 0.5
     _check_room(e)
+
+
+def test_shots_in_which_someone_speaks_keep_their_speed():
+    def fitted(speech, sound="speech", fps=119.88, across=0.02, **options) -> list:
+        e = make(3)
+        for s in e.shots:
+            s.clip.fps, s.clip.audio = fps, True
+        e.motions = {s.clip.key: motion(90, across=across) for s in e.shots}
+        # What was found in each clip, given from the start of its picked moment; None = not listened to yet.
+        e.speech = {}
+        for s in e.shots if speech is not None else []:
+            e.speech.setdefault(s.clip.key, []).extend((s.pick_start + a, s.pick_start + b) for a, b in speech)
+        e.clip_sound = sound
+        for k, v in options.items():
+            setattr(e, k, v)
+        edit.fit(e)
+        _check_room(e)
+        return [s.speed for s in e.active()]
+
+    talk, word, before = [(1.0, 2.5)], [(1.0, 1.4)], [(-9.0, -2.0)]
+    # Filmed at 120 fps: half speed, except where someone is heard speaking for more than a word or so.
+    assert fitted([]) == fitted(word) == fitted(before) == [0.5] * 3
+    assert fitted(talk) == fitted([(0.5, 0.9), (2.0, 2.4)]) == [1.0] * 3
+    assert fitted(None) == [1.0] * 3                              # (not known yet: nobody is silenced)
+    assert fitted(talk, "all") == [1.0] * 3 and fitted([], "all") == [0.5] * 3
+    assert fitted(talk, "off") == fitted(None, "off") == [0.5] * 3        # (no clip sound in this video)
+    assert fitted(talk, slow_speech=True) == fitted(None, slow_speech=True) == [0.5] * 3     # asked for
+    # Reelcut's own slow motion and speeding up do the same, also in clips that have sound.
+    fast = dict(fps=59.94, across=0.4)
+    assert fitted([], **fast) == fitted(talk, "off", **fast) == [0.5] * 3
+    assert fitted(talk, **fast) == fitted(None, **fast) == fitted(talk, slow_speech=True, **fast) == [1.0] * 3
+    assert fitted([], "all", **fast) == [1.0] * 3                 # (all of its sound is heard)
+    assert set(fitted([], fps=59.94, speed_up=True)) == {3.0} and fitted(talk, fps=59.94, speed_up=True) == [1.0] * 3
 
 
 def test_a_little_faster_keeps_the_footage_on_the_beat():

@@ -84,9 +84,17 @@ class Job(QThread):
 
 
 def _numbers(ns: list[int]) -> str:
-    """3 → "3"; [3, 7, 12] → "3, 7 and 12"."""
-    ns = [str(n) for n in ns]
-    return ns[0] if len(ns) == 1 else ", ".join(ns[:-1]) + " and " + ns[-1]
+    """3 → "3"; [3, 7, 12] → "3, 7 and 12"; [1, 2, 3, 4, 9] → "1–4 and 9"."""
+    runs: list[list[int]] = []
+    for n in ns:
+        if runs and n == runs[-1][1] + 1:
+            runs[-1][1] = n
+        else:
+            runs.append([n, n])
+    words = []
+    for a, b in runs:
+        words += [f"{a}–{b}"] if b - a >= 2 else [str(n) for n in range(a, b + 1)]
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 
 def _day(when: datetime) -> str:
@@ -124,6 +132,8 @@ class MainWindow(QMainWindow):
         self.lights: dict[str, light.Light] = {}     # each clip's measured light, by clip key
         self.light_progress: tuple[int, int] | None = None
         self.motions: dict[str, steady.Motion] = {}  # how the picture moves in each clip, by clip key
+        self.speeches: dict[str, list] = {}          # where someone speaks in each clip, by clip key
+        self._listening = False                      # ... being found right now, in the clips still missing
         self.motion_progress: tuple[int, int] | None = None
         self._steadies: dict[tuple, steady.Steady] = {}
         self.cameras: dict[str, camera.Camera | None] = {}   # the camera's record of each frame (DJI), by clip key
@@ -612,7 +622,8 @@ class MainWindow(QMainWindow):
         self.beat_box.blockSignals(False)
         for box, on in ((self.slow_box, saved.slow_motion), (self.fast_box, saved.speed_up),
                         (self.beat_speed_box, saved.beat_speed),
-                        (self.rate_box, saved.slow_high_rate)):       # (and the speeds)
+                        (self.rate_box, saved.slow_high_rate),
+                        (self.rate_talk_box, saved.slow_speech)):     # (and the speeds)
             box.blockSignals(True)
             box.setChecked(on)
             box.blockSignals(False)
@@ -936,8 +947,9 @@ class MainWindow(QMainWindow):
         self.run_job("light", work, progress, done, failed=lambda msg: log.warning("light: %s", msg))
 
     def start_proxies(self, clips: list[media.Clip]):
-        """Makes the small preview copies, then follows the picture in them to find shots that
-        shake (steady.py: about a fifth of a second per second of footage, on the processor)."""
+        """Makes the small preview copies, then listens for speech in them (sound.py: a fifth of a second
+        a clip) and follows the picture in them to find shots that shake (steady.py: about a fifth of a
+        second per second of footage, on the processor)."""
         for c in clips:
             if c.key not in self.motions:
                 got = steady.cached(c)
@@ -951,14 +963,41 @@ class MainWindow(QMainWindow):
                 if got is not None:
                     self.standouts[c.key] = got
         looks = [c for c in clips if c.key not in self.standouts]
+        for c in clips:
+            if c.key not in self.speeches:
+                got = sound.known(c)
+                if got is not None:
+                    self.speeches[c.key] = got
+        listen = {c.key for c in clips if c.key not in self.speeches}
+        self._listening = bool(listen)
 
         def work(job):
+            finder = None
             for i, c in enumerate(clips):
                 if job.cancelled():
                     raise media.Cancelled
                 job.progress.emit((i, len(clips)))
-                proxies.make(c, cancel=job.cancelled)
+                try:
+                    proxies.make(c, cancel=job.cancelled)
+                except media.Cancelled:
+                    raise
+                except Exception as ex:          # (the other clips still get theirs)
+                    log.warning("copies: %s", ex)
+                    continue
+                if c.key not in listen:
+                    continue
+                try:
+                    finder = finder or sound.SpeechFinder()
+                    job.progress.emit(("speech", c.key, sound.speech(c, finder, job.cancelled)))
+                except media.Cancelled:
+                    raise
+                except Exception as ex:          # (the video still gets its sound: it listens again then)
+                    log.warning("speech: %s", ex)
+                    if finder is None:           # the speech finder can't be downloaded or opened
+                        listen.clear()
             job.progress.emit((len(clips), len(clips)))
+            if self._listening:
+                job.progress.emit(("listened", None, None))
             for i, c in enumerate(todo):
                 if job.cancelled():
                     raise media.Cancelled
@@ -993,10 +1032,22 @@ class MainWindow(QMainWindow):
         def failed(msg):
             log.warning("proxies: %s", msg)
             self.motion_progress = None
+            self._listening = False
             self.refresh()
         self.run_job("proxies", work, self._proxy_progress, done, failed)
 
     def _proxy_progress(self, p):
+        if p[0] == "speech":
+            self.speeches[p[1]] = p[2]
+            return
+        if p[0] == "listened":
+            # Shots without speech may be slowed now (but nothing changes by itself in a reopened edit).
+            self._listening = False
+            if self.edit is not None and not self.reopened:
+                self.refit()
+            else:
+                self.refresh()
+            return
         if p[0] == "standout":
             self.standouts[p[1]] = p[2]
             if self.edit is not None and shape.of(*self._video_size()) != "wide":
@@ -1663,16 +1714,26 @@ class MainWindow(QMainWindow):
         row.addWidget(self.fast_box)
         row.addStretch(1)
         lay.addLayout(row)
-        self.rate_box = QCheckBox("Half speed for every clip filmed at 100 or 120 fps")
-        self.rate_box.setToolTip("Every shot from a clip filmed at 100 or 120 frames a second plays at half speed, "
+        self.rate_box = QCheckBox("Half speed for clips filmed at 100 or 120 fps")
+        self.rate_box.setToolTip("Shots from clips filmed at 100 or 120 frames a second play at half speed, "
                                  "whether the picture moves fast or not. In a 50 or 60 fps video that shows (nearly) "
                                  "every frame the camera took, so the slow motion is smooth. A shot keeps its length "
-                                 "in the video; it shows half as much of its clip. At half speed its own sound "
-                                 "isn't heard.\nShown only when there are such clips.")
+                                 "in the video; it shows half as much of its clip.\nShown only when there are such "
+                                 "clips.")
         self.rate_box.setChecked(self.settings.value("slow_high_rate", True, type=bool))
         self.rate_box.toggled.connect(lambda on: (self.settings.setValue("slow_high_rate", on), self.refit()))
         self.rate_box.hide()
         lay.addWidget(self.rate_box)
+        self.rate_talk_box = QCheckBox("also where someone speaks (without the sound)")
+        self.rate_talk_box.setToolTip("At half speed a shot's own sound isn't heard, so shots in which someone speaks "
+                                      "play at normal speed. Tick this to slow them too.")
+        self.rate_talk_box.setChecked(self.settings.value("slow_speech", False, type=bool))
+        self.rate_talk_box.toggled.connect(lambda on: (self.settings.setValue("slow_speech", on), self.refit()))
+        self.rate_talk_box.hide()
+        row = QHBoxLayout()
+        row.addSpacing(24)
+        row.addWidget(self.rate_talk_box)
+        lay.addLayout(row)
         self.speed_note = QLabel("")
         self.speed_note.setWordWrap(True)
         self.speed_note.setStyleSheet("color:#9aa0a8;")
@@ -1896,7 +1957,9 @@ class MainWindow(QMainWindow):
         e.speed_up = self.fast_box.isChecked()
         e.beat_speed = self.beat_speed_box.isChecked()
         e.motions = self.motions
-        e.keep_sound = self._sound_mode() in ("speech", "all")
+        e.slow_speech = self.rate_talk_box.isChecked()
+        e.clip_sound = self._sound_mode()
+        e.speech = self.speeches
 
     def _after_light(self):
         """New light measurements, and perhaps new camera records: with those, Reelcut can tell
@@ -2364,9 +2427,11 @@ class MainWindow(QMainWindow):
         n = len(groups.get("beat", []))
         self.beat_speed_box.setText("Up to 10 % faster, rather than trim a shot" +
                                     (f": {n} shot{'s' if n > 1 else ''}" if n else ""))
-        quiet = e.keep_sound
         motions = self.motions
-        self.rate_box.setVisible(any(speed.high_rate(s.clip) for s in e.shots))
+        high = [s for s in e.shots if speed.high_rate(s.clip)]
+        self.rate_box.setVisible(bool(high))
+        self.rate_talk_box.setVisible(e.slow_high_rate and e.clip_sound != "off" and
+                                      (any(edits.speaks(e, s) for s in high) or bool(high) and e.slow_speech))
 
         def rates(ns):
             return " or ".join(f"{r:.0f}" for r in sorted({round(act[k - 1].clip.fps) for k in ns})) + " fps"
@@ -2374,7 +2439,8 @@ class MainWindow(QMainWindow):
         def could(slow_motion, speed_up):
             """Shots Reelcut would play at another speed with that option on."""
             return [i + 1 for i, s in enumerate(act) if not s.locked and s.speed_set is None
-                    and not (quiet and s.clip.audio) and not (e.slow_high_rate and speed.high_rate(s.clip))
+                    and edits.speaks(e, s) is False and not (e.clip_sound == "all" and s.clip.audio)
+                    and not (e.slow_high_rate and speed.high_rate(s.clip))
                     and speed.choose(s.clip, motions.get(s.clip.key), s.start, s.end, slow_motion, speed_up)[1]]
 
         def which(ns):
@@ -2387,10 +2453,19 @@ class MainWindow(QMainWindow):
             ns = groups["rate"]
             parts.append(f"{which(ns)} {'were' if len(ns) > 1 else 'was'} filmed at {rates(ns)}, so "
                          f"{'they play' if len(ns) > 1 else 'it plays'} at half speed.")
+        talking = [i + 1 for i, s in enumerate(act) if speed.high_rate(s.clip) and s.speed == 1
+                   and not s.locked and s.speed_set is None and edits.speaks(e, s) is not False]
+        if e.slow_high_rate and (ns := talking):
+            it, plays = ("them", "they play") if len(ns) > 1 else ("it", "it plays")
+            if self._listening:
+                parts.append("Listening for speech in the clips…")
+            else:
+                parts.append(f"{which(ns)} {'were' if len(ns) > 1 else 'was'} filmed at {rates(ns)}, but someone speaks in "
+                             f"{it}, so {plays} at normal speed. Tick “also where someone speaks” to slow {it} too.")
         elif not e.slow_high_rate and (ns := [i + 1 for i, s in enumerate(act) if speed.high_rate(s.clip)
                                               and not s.locked and s.speed_set is None]):
             parts.append(f"{which(ns)} {'were' if len(ns) > 1 else 'was'} filmed at {rates(ns)}: tick “Half speed "
-                         f"for every clip…” to play {'them' if len(ns) > 1 else 'it'} at half speed.")
+                         f"for clips…” to play {'them' if len(ns) > 1 else 'it'} at half speed.")
         if "fast" in groups:
             ns = groups["fast"]
             parts.append(f"{which(ns)} move{'s' if len(ns) == 1 else ''} fast, so "
@@ -2413,9 +2488,11 @@ class MainWindow(QMainWindow):
                 parts.append("Slow motion needs clips filmed at 50 frames a second or more.")
             else:
                 parts.append("Every shot plays as filmed.")
-        if quiet and any(s.clip.audio for s in act) and (e.slow_motion or e.speed_up):
+        if e.clip_sound == "all" and any(s.clip.audio for s in act) and (e.slow_motion or e.speed_up):
             parts.append(("Other shots" if "rate" in groups else "Shots") + " whose own sound is heard keep their speed.")
-        if quiet and any(act[k - 1].clip.audio for k in groups.get("rate", [])):
+        elif (e.slow_motion or e.speed_up) and not talking and not e.slow_speech and any(edits.speaks(e, s) for s in act):
+            parts.append("Shots in which someone speaks keep their speed.")
+        if e.clip_sound != "off" and e.slow_speech and any(act[k - 1].clip.audio for k in groups.get("rate", [])):
             parts.append("At half speed a shot's own sound isn't heard.")
         self.speed_note.setText(" ".join(parts))
 

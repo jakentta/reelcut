@@ -71,7 +71,8 @@ class Saved:
     slow_motion: bool = False      # Reelcut's slow motion and speeding up, and a little faster on the beat
     speed_up: bool = False         # (see speed.py); videos before them had none
     beat_speed: bool = False
-    slow_high_rate: bool = False   # every clip filmed at 100 or 120 fps at half speed (videos before it: no)
+    slow_high_rate: bool = False   # clips filmed at 100 or 120 fps at half speed (videos before it: no)
+    slow_speech: bool = False      # ... also where someone speaks (version 0.11.2 slowed those without asking)
 
 
 def edit_file(video: Path) -> Path:
@@ -157,7 +158,7 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
         "steady": edit.steady,
         "hold_exposure": edit.hold_exposure,
         "slow_motion": edit.slow_motion, "speed_up": edit.speed_up, "beat_speed": edit.beat_speed,
-        "slow_high_rate": edit.slow_high_rate,
+        "slow_high_rate": edit.slow_high_rate, "slow_speech": edit.slow_speech,
         "on_beat": edit.beat is not None,
         **({"beat_offset": int(beat_offset), "bar_shift": int(bar_shift) % 4,
             "tempo": round(edit.beats.tempo, 3)} if edit.beat is not None else {}),
@@ -222,7 +223,8 @@ def load(path: Path) -> Saved:
             grade=Grade.from_dict(d.get("look")),
             converted={int(i): (str(v[0]), str(v[1])) for i, v in (d.get("converted") or {}).items()},
             slow_motion=bool(d.get("slow_motion", False)), speed_up=bool(d.get("speed_up", False)),
-            beat_speed=bool(d.get("beat_speed", False)), slow_high_rate=bool(d.get("slow_high_rate", False)))
+            beat_speed=bool(d.get("beat_speed", False)), slow_high_rate=bool(d.get("slow_high_rate", False)),
+            slow_speech=bool(d.get("slow_speech", d.get("slow_high_rate", False))))
     except (KeyError, TypeError, ValueError, IndexError, AttributeError) as ex:
         raise NotAnEdit(f"{f.name} is damaged and can't be opened ({ex}).") from None
 
@@ -339,7 +341,8 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
                    target=saved.target, music_end=saved.music_end, even_light=saved.even_light,
                    steady=saved.steady, hold_exposure=saved.hold_exposure, on_beat=saved.on_beat,
                    grade=saved.grade, slow_motion=saved.slow_motion, speed_up=saved.speed_up,
-                   beat_speed=saved.beat_speed, slow_high_rate=saved.slow_high_rate)
+                   beat_speed=saved.beat_speed, slow_high_rate=saved.slow_high_rate,
+                   slow_speech=saved.slow_speech)
     if e.order in ("time", "buildup"):
         edits.apply_order(e)
     return e, kept

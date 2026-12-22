@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import threading
 from fractions import Fraction
 from pathlib import Path
 
@@ -103,6 +104,22 @@ def test_stills_and_copies_are_upright(files):
         assert (w, h) == ((540, 960) if c.height > c.width else (960, 540))
         assert corners(picture(copy, w, h, 1.0)) == want, (r, "copy")
         assert media.probe(copy).turned == 0, "the copy must not be turned once more by a player"
+
+
+def test_a_copy_is_made_however_much_ffmpeg_says(files):
+    """About a clip with damaged frames ffmpeg says a lot; it once waited for ever for someone to read it."""
+    c = media.probe(files[180])
+    proxies.proxy_path(c).unlink(missing_ok=True)
+    real = proxies._command
+    proxies._command = lambda *a: [{"error": "debug"}.get(x, x) for x in real(*a)]
+    try:
+        job = threading.Thread(target=proxies.make, args=(c,), daemon=True)
+        job.start()
+        job.join(30)
+        assert not job.is_alive(), "stuck"
+        assert proxies.ready(c)
+    finally:
+        proxies._command = real
 
 
 def test_a_turned_shot_fits_among_the_others(files):

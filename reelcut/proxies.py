@@ -9,8 +9,10 @@ so the Preview shows it as the video will.
 """
 from __future__ import annotations
 
+import logging
 import re
 import subprocess
+import tempfile
 import threading
 from collections import defaultdict
 from pathlib import Path
@@ -18,6 +20,8 @@ from pathlib import Path
 from . import paths
 from .media import NO_WINDOW, Cancelled, Clip
 from .stills import colour_filter
+
+log = logging.getLogger(__name__)
 
 WIDTH, HEIGHT = 960, 540
 FPS = "30000/1001"
@@ -87,20 +91,26 @@ def _make(clip: Clip, out: Path, progress, cancel) -> Path:
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_suffix(".part.mp4")
     for gpu in (True, False):
-        proc = subprocess.Popen(_command(clip, tmp, gpu), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                text=True, creationflags=NO_WINDOW, cwd=paths.luts_dir())
-        for line in proc.stdout:
-            m = _TIME.match(line.strip())
-            if m and progress:
-                progress(min(1.0, int(m.group(1)) / 1e6 / max(clip.duration, 0.1)))
-            if cancel and cancel():
-                proc.kill()
-                proc.wait()
-                tmp.unlink(missing_ok=True)
-                raise Cancelled
-        proc.wait()
-        if proc.returncode == 0 and tmp.exists():
-            tmp.replace(out)
-            return out
+        # What ffmpeg has to say goes to a file: about a clip with damaged frames it says a lot, and in a
+        # pipe that nobody reads it would get stuck for ever.
+        with tempfile.TemporaryFile() as said:
+            proc = subprocess.Popen(_command(clip, tmp, gpu), stdout=subprocess.PIPE, stderr=said,
+                                    text=True, creationflags=NO_WINDOW, cwd=paths.luts_dir())
+            for line in proc.stdout:
+                m = _TIME.match(line.strip())
+                if m and progress:
+                    progress(min(1.0, int(m.group(1)) / 1e6 / max(clip.duration, 0.1)))
+                if cancel and cancel():
+                    proc.kill()
+                    proc.wait()
+                    tmp.unlink(missing_ok=True)
+                    raise Cancelled
+            proc.wait()
+            if proc.returncode == 0 and tmp.exists():
+                tmp.replace(out)
+                return out
+            said.seek(0)
+            log.warning("the copy of %s on the %s: %s", clip.name, "graphics card" if gpu else "processor",
+                        said.read(2000).decode("utf-8", "replace").strip() or f"code {proc.returncode}")
         tmp.unlink(missing_ok=True)
     raise RuntimeError(f"Could not make the preview copy of {clip.name}.")

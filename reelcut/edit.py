@@ -35,7 +35,7 @@ Speed comes last (speed.py): a shot's speed doesn't change its length in the vid
 its clip it shows, so the edit is fitted at the clips' own speed, and then shots where the picture
 moves fast are slowed down, slow steady passes are sped up (when chosen), and a shot that a cut
 on the beat would trim a little plays up to 10 % faster instead, each as far as its clip has the
-footage.
+footage. At another speed a shot's own sound isn't heard, so shots in which someone speaks keep theirs.
 """
 from __future__ import annotations
 
@@ -52,6 +52,7 @@ from . import speed as speedmod
 from . import views as viewmod
 from .looks import Grade
 from .media import Clip
+from .sound import BRIEF
 from .styles import Join, Style
 
 MARGIN = 0.3        # keep this far from the very start and end of a clip
@@ -158,13 +159,16 @@ class Edit:
     stretch: float = field(default=1.0, compare=False, repr=False)
                                     # shots may run this x the style's longest (set by fit, see STRETCH)
     slow_motion: bool = True        # slow down shots where the picture moves fast (speed.py)
-    slow_high_rate: bool = True     # every shot from a clip filmed at 100 or 120 fps plays at half speed
+    slow_high_rate: bool = True     # shots from clips filmed at 100 or 120 fps play at half speed
+    slow_speech: bool = False       # ... also those in which someone speaks (without their sound then)
     speed_up: bool = False          # speed up slow, steady passes (an option: off unless chosen)
     beat_speed: bool = True         # a little faster, rather than trim a shot to put its cut on a beat
     motions: dict | None = field(default=None, compare=False, repr=False)
                                     # how the picture moves in each clip, by clip key (steady.Motion)
-    keep_sound: bool = field(default=False, compare=False)
-                                    # the clips' own sound is heard: Reelcut changes their speed at most 10 %
+    clip_sound: str = field(default="off", compare=False)
+                                    # what is heard of the clips' own sound: "speech", "all" or "off" (sound.py)
+    speech: dict | None = field(default=None, compare=False, repr=False)
+                                    # where someone speaks in each clip listened to so far, by clip key
 
     @property
     def beat(self) -> float | None:
@@ -787,11 +791,24 @@ def _set_speed(s: EditShot, v: float, act: list[EditShot], views: viewmod.Views)
     return True
 
 
+def speaks(edit: Edit, s: EditShot) -> bool | None:
+    """Whether someone is heard speaking in this part of the clip (a cough or a single word doesn't count).
+    None when the clip hasn't been listened to yet."""
+    if edit.clip_sound not in ("speech", "all") or not s.clip.audio:
+        return False
+    spans = (edit.speech or {}).get(s.clip.key)
+    if spans is None:
+        return None
+    return sum(max(0.0, min(s.end, b) - max(s.start, a)) for a, b in spans) >= BRIEF
+
+
 def _speeds(edit: Edit) -> None:
     """Each shot's speed, for the length the edit gave it (see speed.py): set by hand, or Reelcut's
     slow motion and speeding up when they are on. Slow motion goes first, as it frees footage.
-    Clips filmed at 100 or 120 fps are all slowed when that is chosen, whatever the picture does and
-    even when their own sound is heard (at half speed it isn't: whoever films at 120 wants the slow motion)."""
+    Shots from clips filmed at 100 or 120 fps are slowed when that is chosen, whatever the picture does.
+
+    A shot in which someone speaks keeps its own speed, as at any other its sound isn't heard; so does one
+    whose clip hasn't been listened to yet. (The user can choose to slow the 100 and 120 fps ones all the same.)"""
     act = edit.active()
     views = edit.views or viewmod.Views()
     motions = edit.motions or {}
@@ -802,12 +819,15 @@ def _speeds(edit: Edit) -> None:
         if s.speed_set is not None:
             plans.append((s, s.speed_set, "hand"))
             continue
+        silent = speaks(edit, s) is False
         if edit.slow_high_rate and speedmod.high_rate(s.clip):
-            plans.append((s, speedmod.SLOW, "rate"))
+            if silent or edit.slow_speech:
+                plans.append((s, speedmod.SLOW, "rate"))
             continue
-        quiet = edit.keep_sound and s.clip.audio          # its sound is heard: no big speed changes
+        if edit.clip_sound == "all" and s.clip.audio:     # all of its sound is heard, not only speech
+            silent = False
         v, why = speedmod.choose(s.clip, motions.get(s.clip.key), s.start, s.end,
-                                 edit.slow_motion and not quiet, edit.speed_up and not quiet)
+                                 edit.slow_motion and silent, edit.speed_up and silent)
         if why:
             plans.append((s, v, why))
     for s, v, why in sorted(plans, key=lambda p: (p[1] > 1, -p[0].priority)):
