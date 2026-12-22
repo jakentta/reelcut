@@ -131,7 +131,7 @@ case("...and the button hears it is the newest", (None, f"Reelcut {version.VERSI
 
 # 3. a release from before automatic updates (no manifest): nothing, and no error
 for f in FEED.iterdir():
-    f.unlink()
+    gone(f)
 case("a release without a manifest is left alone", None, update.check_and_download)
 
 # 4. signed with another key: refused

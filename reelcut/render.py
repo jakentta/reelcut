@@ -142,6 +142,19 @@ def _frame_rate(shots: list[Shot], opts: RenderOptions) -> Fraction:
     return max(weight, key=lambda f: (weight[f], f))
 
 
+def _most_data(opts: RenderOptions, fps: Fraction) -> list[str]:
+    """How much data a second the finished video may take, where the graphics card's own limit is too low.
+
+    With no limit given, H.265 stops at one of the card's own: about 31 Mbit/s for 4K at 60 frames a second and
+    20 at 30, whatever the picture needs. Fields and trees lost detail to it, and half of the film grain. These
+    are what YouTube asks for in 4K. HDR gets no more: 75 instead of 60 could hardly be measured. 1080p and
+    square videos already get as much for each point of the picture, and H.264's own limit is far higher."""
+    if opts.preview or (opts.codec == "h264" and not opts.hdr) or opts.width * opts.height < 3840 * 2160:
+        return []
+    rate = "60M" if fps > 31 else "40M"
+    return ["-maxrate", rate, "-bufsize", rate]
+
+
 def _joins(shots: list[Shot], opts: RenderOptions) -> list[Join]:
     n = max(0, len(shots) - 1)
     if opts.joins is not None:
@@ -432,7 +445,7 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
         cmd += ["-preset", "p1", "-rc", "vbr", "-cq", str(opts.quality), "-b:v", "0", "-g", "15", "-bf", "0"]
     else:
         cmd += ["-preset", "p5", "-tune", "hq", "-rc", "vbr", "-cq", str(opts.quality), "-b:v", "0",
-                "-spatial-aq", "1", "-temporal-aq", "1"]
+                *_most_data(opts, fps), "-spatial-aq", "1", "-temporal-aq", "1"]
     if opts.hdr:
         cmd += ["-color_primaries", "bt2020", "-color_trc", "arib-std-b67", "-colorspace", "bt2020nc"]
     else:

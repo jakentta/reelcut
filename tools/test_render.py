@@ -92,6 +92,20 @@ def test_never_more_than_60_frames_a_second():
     assert rate(render.Shot(fast, 0, 4), render.Shot(clip(), 0, 4), render.Shot(normal, 0, 6)) == Fraction(60000, 1001)
 
 
+def test_4k_gets_the_data_it_needs():
+    def most(fps=60000 / 1001, **kw):
+        cmd, _ = render.build_command([render.Shot(clip(fps=fps), 0, 9)], Path("out.mp4"), render.RenderOptions(**kw))
+        return (cmd[cmd.index("-maxrate") + 1], cmd[cmd.index("-bufsize") + 1]) if "-maxrate" in cmd else None
+    assert most() == most(hdr=True) == most(width=2160, height=3840) == most(fps=50.0) == ("60M", "60M")
+    assert most(hdr=True, codec="h264") == ("60M", "60M")               # HDR is H.265 whatever was chosen
+    assert most(fps=30000 / 1001) == most(fps=24.0) == most(fps=30.0) == ("40M", "40M")
+    assert most(fps=120000 / 1001) == ("60M", "60M")                    # made at 60
+    # The card's own limit is high enough for these: a lower one would make them worse.
+    assert most(codec="h264") is most(width=1920, height=1080) is most(width=2160, height=2160) is None
+    cmd, _ = render.build_command([render.Shot(clip(), 0, 9)], Path("out.mp4"), render.preview_options())
+    assert "-maxrate" not in cmd
+
+
 def test_music_is_cut_and_faded():
     shots = [render.Shot(clip(), 0, 10), render.Shot(clip(), 20, 30)]
     cmd, length = render.build_command(shots, Path("out.mp4"), render.RenderOptions(music=Path("song.mp3")))

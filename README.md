@@ -442,9 +442,8 @@ parts of the finished picture, in a small copy of it (blurring one costs a fract
 4K picture), and added like light, so that they are as wide in the Preview as in 4K. The grain is new
 in every frame, as coarse in 4K as in 1080p, clearest in the mid-tones, and leaves black and white
 alone. All of it goes over the joined shots and under the titles. A 4K video takes about half as long
-again to make with all three. The file doesn't get larger: a 4K video takes about 4 MB a second at 60
-frames a second, whatever is in it. So part of the grain is lost in the compression: about half of it
-in scenes full of detail, like fields and trees.
+again to make with all three. In scenes full of detail, like fields and trees, the file is as large as it
+gets without grain too, and part of the grain is lost in the compression.
 
 Why no automatic matching of the colour between shots: it was tried and guessed wrong too often.
 The colour temperature DJI drones record for every frame hardly shows in the picture, and judging
@@ -458,6 +457,12 @@ the first page, once for each camera, or say that you want the clips as filmed. 
 first, in 16-bit colour, so the AI, the brightness correction, the Preview and the looks all work on
 normal colour. This was tested with made-up flat footage, not yet with clips from a drone. For flat
 footage of other makers, choose its `.cube` file as the look instead.
+
+**How large the file is.** An H.265 video in 4K takes up to about 60 Mbit/s at 60 frames a second and 40 at
+30, which is what YouTube recommends: about 650 MB for a minute and a half at 60. Scenes with little
+detail take less. In H.264 the same video is about twice as large. (Up to version 0.13.0 the graphics card's
+own limit of about 31 Mbit/s held 4K back, and fields and trees lost some of their detail. The higher limit
+takes no longer to make.)
 
 **Clips on their side.** A camera held upright or upside down records the picture as always and
 only marks the file, and players turn it by that mark. Reelcut reads the mark too: the stills the AI
