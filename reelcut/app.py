@@ -45,14 +45,16 @@ ORDERS = [("time", "In the order they were filmed"), ("music", "Best shot on the
 REMEMBERED = ("preset", "custom_style", "order", "length_mode", "target_seconds", "pin_length", "music", "music_end",
               "on_beat", "beat_speed", "clip_sound", "shape", "size", "size_tall", "size_square", "codec", "colour",
               "even_light", "hold_exposure", "steady", "slow_motion", "speed_up", "slow_high_rate", "slow_speech",
-              "look_file", "look_file_name")     # the choices the next video starts with: Undo takes them back too
+              "talking", "look_file", "look_file_name")
+                             # the choices the next video starts with: Undo takes them back too
 LAST_PICTURE = 0.02          # a shot's last picture is this long before its end (at 60 frames a second)
 STAGES = {
     "stills": (0.00, 0.06, "Pulling stills from the clips"),
     "checks": (0.06, 0.10, "Checking sharpness and camera movement"),
     "download": (0.10, 0.10, "Downloading the AI model (only the first time)"),
     "ai": (0.10, 0.95, "The AI is looking at the footage"),
-    "repeats": (0.95, 1.00, "Checking which moments show the same thing"),
+    "listen": (0.95, 0.96, "Listening to what is said to the camera"),
+    "repeats": (0.96, 1.00, "Checking which moments show the same thing"),
 }
 
 
@@ -601,6 +603,9 @@ class MainWindow(QMainWindow):
         self.pin_box.blockSignals(True)
         self.pin_box.setChecked(saved.pinned)
         self.pin_box.blockSignals(False)
+        self.talk_box.blockSignals(True)
+        self.talk_box.setChecked(saved.talking)
+        self.talk_box.blockSignals(False)
         self._show_song(song)
         self.settings.setValue("music", str(song.path) if song else "")
         mode = saved.length_mode
@@ -682,6 +687,9 @@ class MainWindow(QMainWindow):
         if kept:
             text.append(f"{kept} shot{'s' if kept != 1 else ''} kept just as {'you left them' if mine else 'in the video'} "
                         f"(the AI's moments have changed since)")
+        if saved.before_talking and not a.scorer.ground and any(c.audio and not c.is_drone for c in a.clips):
+            text.append("an older Reelcut chose its moments, without the parts where someone talks to the camera: to have "
+                        "them chosen anew, go back to the clips and start again")
         self.reopen_note = "; ".join(text)
         # What is saved of it already stays as it is until something is changed: with a clip not found
         # (its disk is off, say), saving at once would drop that clip's shots for good.
@@ -902,7 +910,12 @@ class MainWindow(QMainWindow):
             return
         interests = self._interests()
         self.settings.setValue("interests", interests)
-        s = pipeline.Settings(interests=interests, shot_lengths=self.style.lengths)
+        if self._restore is None:              # (a reopened edit may have shown it otherwise)
+            self.talk_box.blockSignals(True)
+            self.talk_box.setChecked(self.settings.value("talking", True, type=bool))
+            self.talk_box.blockSignals(False)
+        s = pipeline.Settings(interests=interests, shot_lengths=self.style.lengths, talking=self.talk_box.isChecked(),
+                              as_before=self._restore is not None and self._restore[0].before_talking)
         self.work_title.setText("Reading the clips…")
         self.work_detail.setText("")
         self.work_proxies.setText("")
@@ -1106,7 +1119,8 @@ class MainWindow(QMainWindow):
         else:
             frac = lo + (hi - lo) * (done / total if total else 1)
             count = done if stage in ("ai", "repeats") else done + 1
-            unit = {"stills": "clip", "checks": "clip", "ai": "look", "repeats": "pair"}.get(stage, "")
+            unit = {"stills": "clip", "checks": "clip", "listen": "clip", "ai": "look",
+                    "repeats": "pair"}.get(stage, "")
             text = f"{count:,} of {total:,}" + (f" {unit}s" if unit else "")
             if left is not None:
                 text += f"  ·  about {pipeline.minutes(left)} left"
@@ -1440,6 +1454,12 @@ class MainWindow(QMainWindow):
         self.order_box.currentIndexChanged.connect(lambda _: self._order_changed())
         row.addWidget(self.order_box, 1)
         lay.addLayout(row)
+        self.talk_box = QCheckBox("Keep the parts where someone talks to the camera")
+        self.talk_box.setToolTip("Whole sentences, however long they are. With a set length they take up half the video\n"
+                                 "at most, when there is enough else to show. Off: they are judged like any other footage.")
+        self.talk_box.setChecked(self.settings.value("talking", True, type=bool))
+        self.talk_box.toggled.connect(self._talking_changed)
+        lay.addWidget(self.talk_box)
         self._repick_timer = QTimer(self, singleShot=True, interval=700)
         self._repick_timer.timeout.connect(self._repick)
         self._show_style()
@@ -2025,10 +2045,24 @@ class MainWindow(QMainWindow):
         self._show_style()
         if self.analysis is None or self.edit is None:
             return
-        if tuple(st.lengths) != tuple(self.analysis.settings.shot_lengths):
+        if not self._picks_are_right():
             self._repick_timer.start()         # waits a moment, in case more changes follow
         else:
             self.recut()
+
+    def _picks_are_right(self) -> bool:
+        """Whether the moments were picked for what the controls say now."""
+        s = self.analysis.settings
+        return tuple(self.style.lengths) == tuple(s.shot_lengths) and self.talk_box.isChecked() == s.talking
+
+    def _talking_changed(self, on):
+        self.settings.setValue("talking", on)
+        if self.analysis is None or self.edit is None:
+            return
+        if self._picks_are_right():
+            self.recut()                       # (ticked and unticked again at once)
+        else:
+            self._repick_timer.start()
 
     def _length_mode(self) -> str:
         return ("target", "song")[self.len_group.checkedId() - 1] if self.len_group.checkedId() > 0 else "picks"
@@ -2136,6 +2170,8 @@ class MainWindow(QMainWindow):
         if self._exact is not None and max(1, int(round(self._exact))) == e.target:
             e.target = self._exact             # (the box shows whole seconds)
         e.pinned = self.pin_box.isChecked()
+        # (None: its moments are still those an older Reelcut chose, and stay so when it is opened again.)
+        e.talking = self.talk_box.isChecked() if self.analysis.scorer.ground else None
         e.music_length = self.song.duration if self.song else None
         e.music_end = "cut" if self.end_cut.isChecked() else "fade"
         e.hdr_only = self._picks_hdr() and self.settings.value("colour", "hdr") == "hdr"
@@ -2188,6 +2224,10 @@ class MainWindow(QMainWindow):
                 tags[id(s)] = "Start and end set by you"
             elif s.user is True:
                 tags[id(s)] = "Kept in by you"
+            elif s.talk is not None and s.carries_on is None:
+                hidden = e.hdr_only and s.clip.colour != "hlg"
+                tags[id(s)] = ("Talking to the camera" if s.enabled or hidden else
+                               "Left out: no room for more talking in a video this long")
             elif s.carries_on is not None:
                 n = numbers.get(id(s.carries_on))
                 tags[id(s)] = (f"Left out: the camera just carries on from shot {n}" if n else
@@ -2216,6 +2256,9 @@ class MainWindow(QMainWindow):
         n_extra = sum(1 for s in active if s.kind == "extra")
         n_rep = sum(1 for s in active if s.kind == "repeat")
         text = f"<b>Video: {mmss(total)}</b>  ·  {len(active)} shots"
+        talks = sum(s.talk is not None for s in active)
+        if talks:
+            text += f"  ·  {talks} of someone talking to the camera"
         more = []
         if n_extra:
             more.append(f"{n_extra} from further good footage")
@@ -2224,7 +2267,7 @@ class MainWindow(QMainWindow):
         if more:
             text += f"<br><span style='color:#9aa0a8'>To fill the length: {', '.join(more)}.</span>"
         longest = e.style.lengths[1]
-        if e.stretch > 1 and any(s.length > longest + 0.05 for s in active if not s.locked):
+        if e.stretch > 1 and any(s.length > longest + 0.05 for s in active if not s.fixed):
             text += (f"<br><span style='color:#9aa0a8'>Some shots are longer than {longest:g} s: the rest of "
                      f"the footage only carries on from shots already in, so longer shots fill the "
                      f"length instead of bits that skip ahead.</span>")
@@ -2233,6 +2276,7 @@ class MainWindow(QMainWindow):
                      f"{mmss(e.wanted_length())}; the video will be {mmss(total)}.</span>")
         elif e.unfit:
             why = ("With the shots you chose yourself" if any(s.user is True for s in active) else
+                   "With only whole sentences" if any(s.talk is not None for s in e.shots) else
                    "With shots as long as this style's")
             text += (f"<br><span style='color:#e0a35f'>{why}, it can't be just {mmss(e.wanted_length())}; "
                      f"the video will be {mmss(total)}.</span>")
@@ -2241,6 +2285,9 @@ class MainWindow(QMainWindow):
             text += ("<br><span style='color:#9aa0a8'>It follows the shots you change. Tick “Keep this length” "
                      "to have the others make up for it.</span>")
         self.length_info.setText(text)
+
+        # Only when someone does; ticked or not, what was found stays known.
+        self.talk_box.setVisible(any(r.talks_found for r in self.analysis.results))
 
         # Each choice shows its length before it is chosen.
         picks = total if e.held and e.length_mode == "picks" else edits.picks_length(e)
@@ -2283,7 +2330,7 @@ class MainWindow(QMainWindow):
     # ------------------------------------------------------------------ undo
     def _boxes(self) -> dict:
         """The controls Undo puts back as they are; the others (_controls) take more than a box."""
-        return {"pin": self.pin_box, "on_beat": self.beat_box, "beat_speed": self.beat_speed_box,
+        return {"pin": self.pin_box, "talking": self.talk_box, "on_beat": self.beat_box, "beat_speed": self.beat_speed_box,
                 "beats": self.beat_offset_box, "sound": self.sound_box, "even": self.even_box, "hold": self.hold_box,
                 "steady": self.steady_box, "slow": self.slow_box, "fast": self.fast_box, "rate": self.rate_box,
                 "rate_talk": self.rate_talk_box, "shape": self.shape_box, "size": self.size_box,
@@ -2320,7 +2367,7 @@ class MainWindow(QMainWindow):
                 "grade": "the colours", "sound": "the sound from the clips", "music_end": "how the music ends",
                 "beats": "moving the beats", "bars": "where the bars start",
                 "title": "the title", "subtitle": "the text under the title", "end_text": "the text at the end",
-                **quoted("pin", "on_beat", "beat_speed", "even", "hold", "steady", "slow", "fast", "rate"),
+                **quoted("pin", "talking", "on_beat", "beat_speed", "even", "hold", "steady", "slow", "fast", "rate"),
                 "rate_talk": "half speed where someone speaks",
                 "order": "the order of the shots", "length": "the length of the video"}
 
@@ -2383,9 +2430,11 @@ class MainWindow(QMainWindow):
         if self._picking or self._repick_timer.isActive():
             # Other shot lengths were chosen and the moments aren't picked yet: that is the step to take back.
             if step < 0 and self.history.states:
+                said = self.talk_box.isChecked()
                 self._drop_repick()
                 self._put_back(self.history.states[self.history.at])
-                self._say("Undone: the style")
+                self._say("Undone: " + ("the style" if said == self.talk_box.isChecked() else
+                                        self._option_names()["talking"]))
             return
         self._note()                            # (what a slider has just changed)
         ends = self.history.back() if step < 0 else self.history.forth()
@@ -2624,19 +2673,22 @@ class MainWindow(QMainWindow):
                                      f"colour, go back to the clips and choose their conversion file.")
 
     def _repick(self):
-        """Picks the moments again for new shot lengths (no AI needed, about a second)."""
+        """Picks the moments again for new shot lengths, or with or without all the talking to the camera (no AI
+        needed, about a second)."""
         if self.analysis is None or self.is_busy("repick"):
             return
-        lengths = self.style.lengths
-        if tuple(lengths) == tuple(self.analysis.settings.shot_lengths):
+        if self._picks_are_right():
             self.recut()
             return
-        self._busy(f"Picking the moments again for {lengths[0]:g}–{lengths[1]:g} s shots…", stop=False)
+        lengths, talking = self.style.lengths, self.talk_box.isChecked()
+        self._busy("Picking the moments again" + (f" for {lengths[0]:g}–{lengths[1]:g} s shots…" if tuple(lengths) !=
+                   tuple(self.analysis.settings.shot_lengths) else "…"), stop=False)
         self._picking = True
         a = self.analysis
 
         def work(job):
-            b = pipeline.repick(a, lengths, progress=lambda *p: job.progress.emit(p), cancel=job.cancelled)
+            b = pipeline.repick(a, lengths, progress=lambda *p: job.progress.emit(p), cancel=job.cancelled,
+                                talking=talking)
             self.server.stop()
             return b
 
@@ -2654,7 +2706,7 @@ class MainWindow(QMainWindow):
             self.analysis = b
             self.selected = None
             self._new_edit(self.edit)
-            if tuple(self.style.lengths) != tuple(b.settings.shot_lengths):
+            if not self._picks_are_right():
                 self._repick_timer.start()     # changed again while picking
 
         def failed(msg):
@@ -2810,7 +2862,7 @@ class MainWindow(QMainWindow):
         if s.speed_short:
             why = f"the clip only has footage for {speed.describe(s.speed)}" if s.speed > 1 else \
                 "the clip hasn't the footage for it"
-        elif not why and s.speed_set is None and not s.locked:
+        elif not why and s.speed_set is None and not s.fixed:
             why = "Reelcut's choice"
         if s.speed < 1 and not speed.smooth_enough(s.clip, s.speed):
             why += (f"; filmed at {s.clip.fps:.0f} frames a second, so it won't be smooth"
@@ -2857,7 +2909,7 @@ class MainWindow(QMainWindow):
 
         def could(slow_motion, speed_up):
             """Shots Reelcut would play at another speed with that option on."""
-            return [i + 1 for i, s in enumerate(act) if not s.locked and s.speed_set is None
+            return [i + 1 for i, s in enumerate(act) if not s.fixed and s.speed_set is None
                     and edits.speaks(e, s) is False and not (e.clip_sound == "all" and s.clip.audio)
                     and not (e.slow_high_rate and speed.high_rate(s.clip))
                     and speed.choose(s.clip, motions.get(s.clip.key), s.start, s.end, slow_motion, speed_up)[1]]
@@ -2874,7 +2926,7 @@ class MainWindow(QMainWindow):
                          f"{'they play' if len(ns) > 1 else 'it plays'} at half speed.")
         # (Not slowed, though perhaps a few percent faster to end on a beat.)
         talking = [i + 1 for i, s in enumerate(act) if speed.high_rate(s.clip) and s.speed >= 1
-                   and not s.locked and s.speed_set is None and edits.speaks(e, s) is not False]
+                   and not s.fixed and s.speed_set is None and edits.speaks(e, s) is not False]
         if e.slow_high_rate and talking:
             if self._listening:
                 parts.append("Listening for speech in the clips…")
@@ -2888,7 +2940,7 @@ class MainWindow(QMainWindow):
                                      f"so {isnt} slowed down.")
                 parts.append(f"Tick “also where someone speaks” to slow {'them' if len(talking) > 1 else 'it'} too.")
         elif not e.slow_high_rate and (ns := [i + 1 for i, s in enumerate(act) if speed.high_rate(s.clip)
-                                              and not s.locked and s.speed_set is None]):
+                                              and not s.fixed and s.speed_set is None]):
             parts.append(f"{which(ns)} {'were' if len(ns) > 1 else 'was'} filmed at {rates(ns)}: tick “Half speed "
                          f"for clips…” to play {'them' if len(ns) > 1 else 'it'} at half speed.")
         if "fast" in groups:
@@ -3597,6 +3649,8 @@ class MainWindow(QMainWindow):
             text = "The clips' sound plays under the music, which dips while someone speaks."
         else:
             text = "Only the music is heard."
+            if e is not None and any(s.talk is not None for s in e.active()):
+                text = "Only the music is heard: nobody hears what is said to the camera."
         if on and mode != "off" and len(with_sound) < len(a.clips):
             names = ", ".join(short_name(c) for c in with_sound[:4]) + (" …" if len(with_sound) > 4 else "")
             text += f" Clips with sound: {names}."

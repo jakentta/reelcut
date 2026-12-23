@@ -113,8 +113,12 @@ class TechVerdict:
     notes: list[str]     # plain-English reasons
 
 
-def judge(checks: list[StillCheck]) -> list[TechVerdict]:
+def judge(checks: list[StillCheck], drone: bool = True, faces: list[bool] | None = None) -> list[TechVerdict]:
     """Turns the raw measurements into a quality factor per still.
+
+    The rules for movement are made for a drone. A camera that isn't on a `drone` doesn't hover, nor is a push
+    forward anything special there. And where someone near has their `faces` to the camera (for each still), they
+    hold it themselves or it follows them: only what is behind them moves, so it isn't held against the still.
 
     Sharpness depends on what is in the picture (plain sky is never "sharp"), so blur is a
     sudden drop compared with the stills around it, not a fixed number. HLG stills are converted
@@ -139,7 +143,7 @@ def judge(checks: list[StillCheck]) -> list[TechVerdict]:
             f *= 0.85; notes.append("too bright in places")
         if c.clipped_lo > 0.20 or c.bright < 35:
             f *= 0.85; notes.append("too dark")
-        if i > 0:
+        if i > 0 and not (faces and faces[i]):
             sideways, updown = abs(c.dx), abs(c.dy)
             if c.matched == 0.0:
                 f *= 0.6; notes.append("picture changing too fast")
@@ -157,7 +161,9 @@ def judge(checks: list[StillCheck]) -> list[TechVerdict]:
                 if jerk > 0.15:
                     f *= 0.8; notes.append("jerky")
             moving = math.hypot(c.dx, c.dy) + abs(c.zoom)
-            if moving < 0.006 and c.change < 0.02:
+            if not drone:
+                pass
+            elif moving < 0.006 and c.change < 0.02:
                 f *= 0.8; notes.append("hovering, nothing changing")
             elif 0.008 < c.zoom < 0.15 and math.hypot(c.dx, c.dy) < 0.12 and "jerky" not in notes:
                 f *= 1.05; notes.append("smooth move forward")

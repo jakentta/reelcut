@@ -9,12 +9,15 @@ from __future__ import annotations
 import dataclasses
 import functools
 import json
+import logging
 import subprocess
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import ai, looks, media, paths, picker, stills, styles, technical
+from . import ai, looks, media, paths, picker, sound, stills, styles, technical
+
+log = logging.getLogger("reelcut")
 
 # What the first page starts with, for any footage: the user's own words take its place.
 DEFAULT_INTERESTS = ("beautiful wide views, a lone tree or building that stands out, water, sunsets, animals, "
@@ -31,6 +34,9 @@ class Settings:
     model: str = "auto"
     subfolders: bool = False
     only: str = ""              # only clips whose name contains this (for testing)
+    talking: bool = True        # the parts where someone talks to the camera go in, whole (to_camera.py)
+    as_before: bool = False     # for an edit saved by version 0.15 or older: the same moments as then, if the AI's
+                                # answers from then are all there (footage from a drone is judged the same way anyway)
     log_lut: str = ""           # a .cube file for clips filmed in D-Log M (the window sets it per camera itself)
 
 
@@ -95,6 +101,8 @@ def add_arguments(ap) -> None:
     ap.add_argument("--model", default="auto", help="auto, or a model name such as qwen3-vl:4b-instruct")
     ap.add_argument("--subfolders", action="store_true")
     ap.add_argument("--only", default="", help="only clips whose name contains this (for testing)")
+    ap.add_argument("--no-talking", action="store_true",
+                    help="don't keep all the parts where someone talks to the camera")
     ap.add_argument("--log-lut", default="", metavar="FILE",
                     help="for clips filmed in D-Log M: the .cube file that turns them into normal colour (DJI's own, "
                          "from dji.com/lut)")
@@ -102,14 +110,15 @@ def add_arguments(ap) -> None:
 
 def settings_from(args) -> Settings:
     return Settings(args.interests, args.every, args.group, styles.PRESETS[args.style].lengths, args.target, args.model,
-                    args.subfolders, args.only, log_lut=args.log_lut)
+                    args.subfolders, args.only, talking=not args.no_talking, log_lut=args.log_lut)
 
 
 def console_progress():
     """A progress printer for the command line."""
     names = {"stills": "Pulling stills", "checks": "Checking sharpness and movement",
              "download": "Downloading the AI model (MB)",
-             "ai": "The AI is looking at the stills", "repeats": "Asking the AI which picks show the same thing"}
+             "ai": "The AI is looking at the stills", "listen": "Listening for speech",
+             "repeats": "Asking the AI which picks show the same thing"}
     state = {"stage": None}
 
     def show(stage, done, total, left):
@@ -201,13 +210,15 @@ def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = No
     plans = {c.key: picker.plan_groups(c, all_stills[c.key], s.every, s.group) for c in clips}
     keys = {c.key: [f"{all_stills[c.key].times[g.indices[0]]:.3f}" for g in plans[c.key]] for c in clips}
 
-    def all_cached(model: str) -> bool:
-        sc = ai.Scorer(server, model, s.interests, s.every, s.group)
+    def all_cached(model: str, ground: bool = True) -> bool:
+        sc = ai.Scorer(server, model, s.interests, s.every, s.group, ground=ground)
         return all(k in sc.load(c) for c in clips for k in keys[c.key])
 
-    choice = None
+    choice, ground = None, True
     remembered = _remembered_model(gpu) if s.model == "auto" else None
-    if remembered and all_cached(remembered):
+    if remembered and s.as_before and all_cached(remembered, ground=False):
+        choice, ground = ai.ModelChoice(remembered, 1.0, note="(answers from the last run)"), False
+    elif remembered and all_cached(remembered):
         # Done before with the model that suits this graphics card: no need to start the AI.
         choice = ai.ModelChoice(remembered, 1.0, note="(answers from the last run)")
     elif remembered:
@@ -225,7 +236,7 @@ def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = No
         _remember_model(gpu, choice.model)
     else:
         choice = ai.ModelChoice(s.model, 1.0)
-    scorer = ai.Scorer(server, choice.model, s.interests, s.every, s.group)
+    scorer = ai.Scorer(server, choice.model, s.interests, s.every, s.group, ground=ground)
     todo = sum(1 for c in clips for k in keys[c.key] if k not in scorer.load(c))
     done, t0 = 0, time.time()
     for c in clips:
@@ -240,18 +251,51 @@ def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = No
                 if progress:
                     progress("ai", done, todo, (time.time() - t0) / done * (todo - done))
 
-    # 4. Picking
-    results = [picker.score_clip(c, all_stills[c.key], checks[c.key], verdicts[c.key], plans[c.key])
+    # 4. Listening where someone has their face to the camera: are they talking? (Mostly known by now: the window
+    # listens to its small copies meanwhile. Otherwise the clip itself is read, a few seconds from a slow disk.)
+    listen = [c for c in clips if c.audio and any(any(g.verdict.faces) and g.verdict.speaking for g in plans[c.key])]
+    said = _listen(listen, progress, check_cancel, cancel, say)
+
+    # 5. Picking
+    results = [picker.score_clip(c, all_stills[c.key], checks[c.key], verdicts[c.key], plans[c.key], said.get(c.key))
                for c in clips]
     a = Analysis(folder, s, clips, skipped, all_stills, results, [], [], choice, scorer, gpu)
     _pick(a, progress, check_cancel)
     return a
 
 
+def _listen(clips: list[media.Clip], progress, check_cancel, cancel, say) -> dict[str, list]:
+    """Where a voice is heard in these clips, by clip key; without those that can't be listened to."""
+    said, finder, deaf = {}, None, []
+    for n, c in enumerate(clips):
+        check_cancel()
+        if progress:
+            progress("listen", n, len(clips), None)
+        if finder is None and sound.known(c) is None:
+            try:
+                finder = sound.SpeechFinder()
+            except Exception as ex:             # (it couldn't be downloaded: no internet, say)
+                log.warning("speech finder: %s", ex)
+                finder = False
+        if finder is False and sound.known(c) is None:
+            deaf.append(c.path.name)
+            continue
+        try:
+            said[c.key] = sound.speech(c, finder or None, cancel)
+        except media.Cancelled:
+            raise
+        except Exception as ex:                 # (a damaged clip)
+            log.warning("speech in %s: %s", c.path.name, ex)
+            deaf.append(c.path.name)
+    if deaf:
+        say(f"Reelcut couldn't listen for speech in {', '.join(deaf)}, so it can't tell where someone talks to the camera there.")
+    return said
+
+
 def _pick(a: Analysis, progress=None, check_cancel=lambda: None) -> None:
     for res in a.results:
         res.moments, res.skipped = [], ""
-        picker.pick_moments(res, a.stills[res.clip.key], a.settings.shot_lengths)
+        picker.pick_moments(res, a.stills[res.clip.key], a.settings.shot_lengths, a.settings.talking)
     a.moments = [m for r in a.results for m in r.moments]
 
     def same(x, y):
@@ -265,14 +309,16 @@ def _pick(a: Analysis, progress=None, check_cancel=lambda: None) -> None:
     a.chosen.sort(key=lambda m: (m.clip.recorded, m.start))
 
 
-def repick(a: Analysis, lengths: tuple[float, float], progress=None, cancel=None) -> Analysis:
-    """The same analysis picked again for other shot lengths. Needs no AI apart
-    from, perhaps, a few "is this the same thing?" questions about new pairs of picks."""
+def repick(a: Analysis, lengths: tuple[float, float], progress=None, cancel=None,
+           talking: bool | None = None) -> Analysis:
+    """The same analysis picked again for other shot lengths, or with or without all the `talking` to the camera.
+    Needs no AI apart from, perhaps, a few "is this the same thing?" questions about new pairs of picks."""
     def check_cancel():
         if cancel and cancel():
             raise media.Cancelled
     results = [dataclasses.replace(r, moments=[], skipped="") for r in a.results]
-    b = dataclasses.replace(a, settings=dataclasses.replace(a.settings, shot_lengths=tuple(lengths)), results=results,
-                            moments=[], chosen=[])
+    settings = dataclasses.replace(a.settings, shot_lengths=tuple(lengths),
+                                   talking=a.settings.talking if talking is None else talking)
+    b = dataclasses.replace(a, settings=settings, results=results, moments=[], chosen=[])
     _pick(b, progress, check_cancel)
     return b

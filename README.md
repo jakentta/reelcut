@@ -60,7 +60,8 @@ options on tabs, over 1,100 songs that need no credit, and fewer good moments le
    description. Sharpness, exposure and camera movement are checked too.
 4. It picks the best moment from each clip, two from a longer one and up to one a minute from a
    clip of several minutes, leaves out repeats, and fits them to your music: every cut lands on a
-   beat, and the best shot lands on the song's big moment.
+   beat, and the best shot lands on the song's big moment. Where someone talks to the camera, as in
+   a video blog, it keeps all of it, in whole sentences.
 5. You check the picks (click a shot to watch it; pull its yellow bars to change where it starts and
    ends, and you see the picture there as you pull), watch a quick low-resolution preview of the whole
    video, and only then make the final 4K video. Your original clips are never changed or moved.
@@ -89,6 +90,13 @@ videos that earn money. You choose from:
   their music away on the Free Music Archive, all public domain, or
 - about 800 songs from Kevin MacLeod's library (incompetech.com), which need a credit in the video's
   description. Reelcut saves the credit next to the video.
+
+Talking to the camera is what a video blog is made of, so those parts go in however the picture
+scores: from just before the first word to just after the last one, longer than the style's shots if
+need be. With a set length they take up about half the video at most, unless there is little else to
+show, and only whole sentences are left out. The shots say "Talking to the camera", and you change
+them like any other. Untick "Keep the parts where someone talks to the camera" to have them judged
+like the rest of the footage.
 
 Drones record no sound, so with drone clips you hear only the music. Clips from a phone or an
 action camera have their own sound: Reelcut keeps what people say (or all of it, under the music)
@@ -330,6 +338,26 @@ shots are cut again only when you ask for something that needs it: another lengt
 the best shot on the song's big moment. Another song moves each cut to its nearest beat. When the
 shots you chose can't add up to a length you ask for, the video comes as near to it as they allow, and
 Reelcut says so.
+
+**Talking to the camera.** Footage from a drone and footage of people need different questions.
+Asked what it asks about a drone's clips, the AI described a man speaking to the camera quite
+rightly, and gave him 3 of 10, less than an empty swimming pool. So for every clip that isn't from a
+drone it answers another set: who is there and what they are doing, whether a face near the camera
+is turned to it in each still, whether that person seems to be speaking to it, and whether something
+covers the lens. A hand-held camera isn't marked down for moving while a face stays in the picture,
+and one that only looks around, with nobody there, is.
+
+The picture alone can't tell talking from smiling, nor the sound whose voice it is, so it takes
+both: a sentence that the speech finder hears (the same one that lowers the music) while the AI sees
+someone speak to the camera. What is said just before and after, with the face still there, belongs
+to it, and so does a look away of up to 10 seconds to what is being talked about. Two seconds of
+silence end it. On 23 clips filmed at a swimming pool it found the talking in seven of the eight
+clips with some, and none in the others. Such a shot is as long as what is said, so it doesn't take
+the style's length or move to a beat; the shots around it do. It is longer by the transitions at its
+ends, so that nothing is said under a dissolve, and two of them from one clip follow each other with
+a hard cut. An edit made with version 0.15 or older opens with the moments it had; go back to the
+clips and start again to have them chosen the new way (the AI then looks at the clips that aren't
+from a drone once more: about a second for every second of footage).
 
 **No skipping ahead along one camera move.** Two bits of one long, steady drone flight, a few
 seconds apart, look like the video skipped ahead when they follow each other, and a dissolve

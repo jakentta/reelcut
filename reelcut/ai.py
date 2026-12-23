@@ -5,6 +5,9 @@
 - Uses the 8B model when it fits completely in the graphics card's memory, otherwise the 4B one.
 - Asks for JSON answers at temperature 0, and caches every answer, keyed by clip + time +
   prompt + model, so changing only the edit options never runs the AI again.
+- Asks one question about footage from a drone, and another about everything else, which is mostly
+  about people: a video blog, a day out, sports. Asked the drone question, the AI wrote "man speaking
+  indoors, looking at camera" and gave it 3 of 10, below a still view of an empty swimming pool.
 """
 from __future__ import annotations
 
@@ -91,6 +94,66 @@ SCHEMA = {
         "interest": {"type": "integer", "minimum": 0, "maximum": 10},
     },
     "required": ["bottom_edge", "taken_from", "blocked", "description", "problems", "camera", "interest"],
+}
+
+
+# --- the same for footage not filmed from a drone -----------------------------------------------------
+GROUND_VERSION = 1
+LENS_COVERED = "lens covered"
+GROUND_PROBLEMS = [
+    LENS_COVERED,
+    "blurry",
+    "too dark",
+    "too bright",
+    "camera swinging round or pointing at nothing",
+    "nobody there and nothing happening",
+]
+TO_CAMERA, AWAY, NOBODY = "to camera", "away", "none"
+
+SYSTEM_GROUND = (
+    "You help pick the best moments from someone's own videos (video blogs, family and travel videos, sports), filmed with "
+    "a phone, a camera or an action camera, for a short video. You are shown a few stills taken one second apart from one "
+    "clip, in order. Judge the moment they show together. Be strict and use the whole scale: most moments score 3 to 6, and "
+    "only a few score 8 or more."
+)
+
+# Tried on moments filmed with an action camera at a swimming pool. "speaking" was right about nearly all of them;
+# "face" alone also means swimmers under water and children playing, who aren't talking to anybody. Named first among
+# the 7-8s, "someone speaking to the camera" made everything else a 6.
+USER_GROUND = """What the viewer finds interesting: {interests}
+
+These stills are from {where}.
+
+Answer in this order:
+- "who": who or what is in the pictures, and what they are doing, in at most 12 words.
+- "face": for each still in order, "to camera" when someone close to the camera has their face turned to it, clearly seen; "away" when the people in it are further off, turned away, or their face is hidden; "none" when nobody is in it.
+- "speaking": does someone close to the camera seem to be speaking to it, as in a video blog? Never under water.
+- "covered": is most of the picture hidden by something touching the lens (a finger, a hand, cloth)? A hand beside someone's face is not that.
+- "description": one short sentence (at most 15 words) naming the main subject.
+- "problems": any of these that you can see, or an empty list: {problems}.
+- "interest": the score for the video, 0 to 10:
+  9-10: exactly what the viewer described, clear, well framed and striking. A shot to open or end the video with.
+  7-8: clearly shows something the viewer described; or people or animals having fun, doing or feeling something, well seen; or someone talking or reacting to the camera with a clear face.
+  5-6: people or animals are there, but far off, turned away or doing little; or a pleasant view.
+  2-4: dull: nobody there, nothing happening and nothing the viewer described, only a place, water, a wall or the ground, or the camera just looking around.
+  0-1: unusable: the lens covered, badly blurred, or filmed by accident.
+  Any problem lowers the score.
+
+Answer only with JSON."""
+
+SCHEMA_GROUND = {
+    "type": "object",
+    "properties": {
+        "who": {"type": "string"},
+        "face": {"type": "array", "items": {"type": "string", "enum": [TO_CAMERA, AWAY, NOBODY]},
+                 "minItems": 1, "maxItems": 3},
+        "speaking": {"type": "boolean"},
+        "covered": {"type": "boolean"},
+        "description": {"type": "string"},
+        "problems": {"type": "array", "items": {"type": "string", "enum": GROUND_PROBLEMS}},
+        "interest": {"type": "integer", "minimum": 0, "maximum": 10},
+    },
+    "required": ["who", "face", "speaking", "covered", "description", "problems", "interest"],
 }
 
 
@@ -320,6 +383,9 @@ class Verdict:
     taken_from: str = ""
     blocked: bool = False
     seconds: float = 0.0
+    # Footage not filmed from a drone (the drone question doesn't ask these):
+    faces: list[bool] = field(default_factory=list)   # for each still: someone near has their face to the camera
+    speaking: bool = False                            # ... and seems to be speaking to it
 
 
 def prompt_id(interests: str, model: str, every: float, group: int, width: int) -> str:
@@ -327,21 +393,32 @@ def prompt_id(interests: str, model: str, every: float, group: int, width: int) 
     return hashlib.sha1(raw.encode()).hexdigest()[:12]
 
 
+def ground_id(interests: str, model: str, every: float, group: int, width: int) -> str:
+    raw = json.dumps([GROUND_VERSION, SYSTEM_GROUND, USER_GROUND, GROUND_PROBLEMS, interests.strip(), model, every,
+                      group, width])
+    return hashlib.sha1(raw.encode()).hexdigest()[:12]
+
+
 class Scorer:
-    """Scores groups of stills against the user's description, caching every answer on disk."""
+    """Scores groups of stills against the user's description, caching every answer on disk.
+    `ground`: footage that isn't from a drone gets the question made for it. Without it, it gets the drone
+    question, as up to version 0.15: only to open an edit from then with the same moments."""
 
     def __init__(self, server: OllamaServer, model: str, interests: str, every: float = 1.0,
-                 group: int = 3, width: int = 768):
+                 group: int = 3, width: int = 768, ground: bool = True):
         self.server, self.model, self.interests = server, model, interests.strip()
         self.every, self.group, self.width = every, group, width
         self.pid = prompt_id(interests, model, every, group, width)
+        self.ground_pid = ground_id(interests, model, every, group, width) if ground else self.pid
+        self.ground = ground
 
-    def text(self, where: str) -> str:
-        return USER.format(interests=self.interests, where=where,
-                           problems=", ".join(f'"{p}"' for p in PROBLEMS))
+    def text(self, where: str, ground: bool = False) -> str:
+        return (USER_GROUND if ground else USER).format(
+            interests=self.interests, where=where,
+            problems=", ".join(f'"{p}"' for p in (GROUND_PROBLEMS if ground else PROBLEMS)))
 
     def _cache_file(self, clip: Clip) -> Path:
-        return paths.cache_dir() / clip.key / f"ai-{self.pid}.json"
+        return paths.cache_dir() / clip.key / f"ai-{self.pid if clip.is_drone else self.ground_pid}.json"
 
     def load(self, clip: Clip) -> dict[str, dict]:
         return _load(self._cache_file(clip))
@@ -363,12 +440,35 @@ class Scorer:
             return Verdict(**cache[key])
         t = time.time()
         self.server.start()   # does nothing when it is already running
+        ground = self.ground and not clip.is_drone
         r = self.server.chat(self.model, [self._image(f) for f in files],
-                             self.text(where_text(start, end, clip.duration)))
+                             self.text(where_text(start, end, clip.duration), ground),
+                             **({"schema": SCHEMA_GROUND, "system": SYSTEM_GROUND} if ground else {}))
         try:
             ans = json.loads(r["message"]["content"])
         except (KeyError, json.JSONDecodeError):
             ans = {"interest": 0, "description": "(the AI gave no readable answer)", "problems": []}
+        v = self._ground_verdict(ans, len(files)) if ground else self._verdict(ans, clip)
+        v.seconds = round(time.time() - t, 2)
+        # (For a drone clip just what earlier versions know: after going back to one, it reads this file.)
+        cache[key] = {k: x for k, x in v.__dict__.items() if ground or k not in ("faces", "speaking")}
+        _save(self._cache_file(clip), cache)
+        return v
+
+    @staticmethod
+    def _ground_verdict(ans: dict, stills: int) -> Verdict:
+        raw = max(0, min(10, int(ans.get("interest", 0))))
+        problems = [p for p in ans.get("problems", []) if p in GROUND_PROBLEMS]
+        if ans.get("covered") and LENS_COVERED not in problems:
+            problems.insert(0, LENS_COVERED)
+        faces = [f == TO_CAMERA for f in ans.get("face", [])][:stills]
+        return Verdict(interest=min(raw, 1) if LENS_COVERED in problems else raw, raw_interest=raw,
+                       description=str(ans.get("description", "")).strip(), problems=list(dict.fromkeys(problems)),
+                       blocked=bool(ans.get("covered", False)), faces=faces + [False] * (stills - len(faces)),
+                       speaking=bool(ans.get("speaking", False)))
+
+    @staticmethod
+    def _verdict(ans: dict, clip: Clip) -> Verdict:
         raw = max(0, min(10, int(ans.get("interest", 0))))
         problems = [p for p in ans.get("problems", []) if p in PROBLEMS]
         interest = raw
@@ -379,15 +479,11 @@ class Scorer:
             problems.insert(0, "something blocking the view")
         if {"take-off or landing", "propeller or drone in view", "something blocking the view"} & set(problems):
             interest = min(interest, 1)
-        v = Verdict(interest=interest, raw_interest=raw,
-                    description=str(ans.get("description", "")).strip(),
-                    problems=list(dict.fromkeys(problems)), camera=str(ans.get("camera", "")),
-                    bottom_edge=str(ans.get("bottom_edge", "")).strip(),
-                    taken_from=str(ans.get("taken_from", "")), blocked=bool(ans.get("blocked", False)),
-                    seconds=round(time.time() - t, 2))
-        cache[key] = v.__dict__
-        _save(self._cache_file(clip), cache)
-        return v
+        return Verdict(interest=interest, raw_interest=raw,
+                       description=str(ans.get("description", "")).strip(),
+                       problems=list(dict.fromkeys(problems)), camera=str(ans.get("camera", "")),
+                       bottom_edge=str(ans.get("bottom_edge", "")).strip(),
+                       taken_from=str(ans.get("taken_from", "")), blocked=bool(ans.get("blocked", False)))
 
     def same_subject(self, a: Path, b: Path, drone: bool = True) -> bool:
         """Do two stills show the same tree, building or place (both from a drone), or the same

@@ -265,6 +265,8 @@ def in_the_window():
     a = w.analysis
     step("a style that picks again", combo(w.preset_box, w.preset_box.findData("calm")), "the style")
     assert w.analysis is not a
+    step("talking to the camera", lambda: w.talk_box.setChecked(not w.talk_box.isChecked()),
+         "“Keep the parts where someone talks")               # (only there when someone does)
     step("shortest shot", lambda: w.shortest_box.setValue(w.shortest_box.value() + 1), "the style")
     for name in ("even", "hold", "steady", "slow", "fast"):
         box = w._boxes()[name]
@@ -292,7 +294,7 @@ def in_the_window():
     step("title", lambda: w.title_edit.setText("One"), "the title")
     step("under it", lambda: w.subtitle_edit.setText("Two"), "the text under the title")
     step("end", lambda: w.end_edit.setText("Three"), "the text at the end")
-    missing = {"pin", "on_beat", "beat_speed", "beats", "sound", "even", "hold", "steady", "slow", "fast", "rate",
+    missing = {"pin", "talking", "on_beat", "beat_speed", "beats", "sound", "even", "hold", "steady", "slow", "fast", "rate",
                "shape", "size", "codec", "title", "subtitle", "end_text"} ^ (w._boxes().keys() - {"rate_talk"})
     assert not missing, missing
     print(f"ok   every option ({len(done)} steps in all, each back and forth)")
