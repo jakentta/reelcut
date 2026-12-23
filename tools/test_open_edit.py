@@ -154,9 +154,11 @@ def main():
     print("ok   after a crash the edit comes back as it was")
 
     # 4. A change just before closing is kept too.
-    w.edit.active()[0].user = False
-    w.refit()
+    others = [(s.start, s.end) for s in w.edit.active()[1:]]
+    w._toggle_shot(w.edit.active()[0])
     before = state(w)
+    assert [(s.start, s.end) for s in w.edit.active()] == others       # (the others stay, and the length follows)
+    assert before[1] < 13 and before[2] == round(w.edit.total()), before
     assert w.close()
     w = window()
     w.last_btn.click()

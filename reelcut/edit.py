@@ -14,6 +14,13 @@ transitions between shots overlap them, and a hard cut doesn't, so the style's j
 A shot grows towards whichever side scores better, so it takes in the better footage.
 Shots the user ticked, unticked or trimmed by hand are left as they are.
 
+Once the user changes a shot by hand (its start or end, its tick, its place, its speed), the others stay
+as they are too, and the video gets longer or shorter (by_hand): cutting all of them again at every pull
+felt as if Reelcut undid one's work. From then on the edit is `held`: options and new measurements change
+the shots' speed or light, not their lengths (keep), until the user asks for something that needs a new
+cut, such as another length or style. Only when the length is pinned ("Keep this length", or a video that
+matches the song) do the other shots make up for a change, as they did before.
+
 No two shots join where the camera simply carried on (views.py): a further bit of a clip, or of a
 clip filmed straight after, is used only where it shows a new view, and shots never grow towards
 each other until they would. Otherwise one slow drone flight came out as three bits a few
@@ -98,6 +105,7 @@ class EditShot:
                                     # 120 fps, all slowed), "slow" (sped up), "beat"
                                     # (a little faster, to keep its footage on the beat), "hand", "" (as filmed)
     speed_short: bool = False       # the speed set by hand was more than the clip had footage for
+    unpulled: tuple | None = None   # start, end, speed and speed_why before it was set by hand, to go back to
 
     def __post_init__(self):
         if self.start < 0:
@@ -154,6 +162,7 @@ class Edit:
                                     # the song's beats (moved by the user's nudge), if any
     grade: Grade = field(default_factory=Grade)   # the colour looks and sliders (looks.py)
     shortfall: float = 0.0          # seconds short of the wanted length (not enough good footage)
+    unfit: bool = False             # the shots the user chose can't add up to the wanted length
     views: "viewmod.Views | None" = field(default=None, compare=False, repr=False)
                                     # the same-view test, with the camera records known (views.py)
     stretch: float = field(default=1.0, compare=False, repr=False)
@@ -169,6 +178,9 @@ class Edit:
                                     # what is heard of the clips' own sound: "speech", "all" or "off" (sound.py)
     speech: dict | None = field(default=None, compare=False, repr=False)
                                     # where someone speaks in each clip listened to so far, by clip key
+    pinned: bool = False            # a set length stays when a shot is changed by hand: the others make up for it
+    held: bool = field(default=False, compare=False, repr=False)
+                                    # a shot was changed by hand, so all the shots stay as they are (by_hand)
 
     @property
     def beat(self) -> float | None:
@@ -446,6 +458,7 @@ def _distribute(chosen: list[EditShot], need: float, lo: float, hi: float,
 
 def fit(edit: Edit) -> None:
     """Chooses the shots and their lengths for the edit's length setting, then their speeds."""
+    edit.held = False
     _reset_speeds(edit)
     _fit(edit)
     _speeds(edit)
@@ -478,7 +491,7 @@ def _fit(edit: Edit) -> None:
             if s.clip.colour != "hlg":
                 s.auto = False
         free = [s for s in free if s.clip.colour == "hlg"]
-    edit.shortfall = 0.0
+    edit.shortfall, edit.unfit = 0.0, False
     edit.stretch = 1.0
     for s in edit.shots:
         s.carries_on = None
@@ -496,17 +509,22 @@ def _fit(edit: Edit) -> None:
     # where the camera only carries on from a better shot.
     ranked = _different(edit, sorted(free, key=lambda s: (s.kind != "pick", -s.priority)), must)
 
+    def reach(chosen: list[EditShot], lo: float, hi: float) -> tuple[float, float, float]:
+        """The length these shots need together, and the least and the most they can be."""
+        locked = sum(s.length for s in chosen if s.locked)
+        most = [s.most_possible() for s in chosen if not s.locked]
+        return (L + edit.total_overlap(len(chosen)), locked + sum(min(lo, m) for m in most),
+                locked + sum(min(hi, m) for m in most))
+
     def choose(lo: float, hi: float, spare: float = 0.0, extra_cost: float = EXTRA_COST) -> list[EditShot] | None:
         best, best_cost = None, None
         for k in range(len(ranked) + 1):
             chosen = must + ranked[:k]
             if not chosen:
                 continue
-            need = L + edit.total_overlap(len(chosen))
+            need, low, high = reach(chosen, lo, hi)
             locked = sum(s.length for s in chosen if s.locked)
             unlocked = [s for s in chosen if not s.locked]
-            low = locked + sum(min(lo, s.most_possible()) for s in unlocked)
-            high = locked + sum(min(hi, s.most_possible()) for s in unlocked)
             if not (low + spare - 1e-6 <= need <= high - spare + 1e-6):
                 continue
             avg = (need - locked) / len(unlocked) if unlocked else ideal
@@ -542,22 +560,40 @@ def _fit(edit: Edit) -> None:
         edit.stretch = f
         _distribute(best, L + edit.total_overlap(len(best)), a, b, views)
 
+    nearest = None
     for how, a, b, spare, f in tries:
         best = choose(a, b, spare, 0.0) if how == "stretch" else choose(a, b, spare)
         if best:
             use(best, a, b, f)
-            if abs(edit.total() - L) < 0.05:
+            off_by = abs(edit.total() - L)
+            if off_by < 0.05:
                 break
+            if nearest is None or off_by < nearest[0]:
+                nearest = off_by, (best, a, b, f)
     else:
         # Not enough usable footage for this length: use all of it, each shot as long as it can be.
         f = tries[-1][-1]
-        use(must + ranked, lo, hi * f, f)
+        best = must + ranked
+        # Or no number of shots gives this length, as those ticked or set by hand are too long for it, or leave
+        # less over than another shot needs: then as near to it as they come.
+        off = {}
+        for k in range(len(ranked) + 1):
+            if must or k:
+                need, low, high = reach(must + ranked[:k], lo, hi * f)
+                off[k] = low - need if low > need else min(0.0, high - need)
+        if off and max(off.values()) > 1e-6 and not any(abs(v) <= 1e-6 for v in off.values()):
+            best = must + ranked[:min(off, key=lambda k: abs(off[k]))]
+            edit.unfit = True
+        use(best, lo, hi * f, f)
+        if nearest and nearest[0] < abs(edit.total() - L):
+            use(*nearest[1])
     apply_order(edit)
     # When there is too little footage for the length, the video is shorter: it then ends on a
     # beat too, rather than at the length it couldn't reach.
     on_the_music(edit, L if abs(edit.total() - L) < 0.05 else None)
     missing = L - edit.total()
-    edit.shortfall = missing if missing > 0.05 else 0.0
+    edit.unfit = edit.unfit and abs(missing) > 0.05
+    edit.shortfall = missing if missing > 0.05 and not edit.unfit else 0.0
 
 
 def _lengths_on_the_music(edit: Edit, lo: float, hi: float, n: int) -> tuple[float, float, float] | None:
@@ -802,9 +838,9 @@ def speaks(edit: Edit, s: EditShot) -> bool | None:
     return sum(max(0.0, min(s.end, b) - max(s.start, a)) for a, b in spans) >= BRIEF
 
 
-def _speeds(edit: Edit) -> None:
-    """Each shot's speed, for the length the edit gave it (see speed.py): set by hand, or Reelcut's
-    slow motion and speeding up when they are on. Slow motion goes first, as it frees footage.
+def _speeds(edit: Edit, shots: list[EditShot] | None = None) -> None:
+    """Each shot's speed (or only that of `shots`), for the length the edit gave it (see speed.py): set by hand,
+    or Reelcut's slow motion and speeding up when they are on. Slow motion goes first, as it frees footage.
     Shots from clips filmed at 100 or 120 fps are slowed when that is chosen, whatever the picture does.
 
     A shot in which someone speaks keeps its own speed, as at any other its sound isn't heard; so does one
@@ -813,7 +849,7 @@ def _speeds(edit: Edit) -> None:
     views = edit.views or viewmod.Views()
     motions = edit.motions or {}
     plans = []
-    for s in act:
+    for s in act if shots is None else shots:
         if s.locked:
             continue
         if s.speed_set is not None:
@@ -854,3 +890,218 @@ def _speeds(edit: Edit) -> None:
                     s.speed_why = "slow"
                     break
                 s.start, s.end, s.speed = was     # faster stretches came in: too fast at this speed
+
+
+# --- changes made by hand --------------------------------------------------------------------------
+NEAR = 0.04          # a cut this near its beat (seconds) can't be told from one on it, so no shot is changed for it:
+                     # a song's beats are never quite even, and the cuts move along them when a shot is pulled
+ON_IT = 0.05         # ... and a cut this near one was meant to be on it
+
+
+def by_hand(edit: Edit, shot: EditShot | None, change, afresh: bool = False) -> None:
+    """Makes a change the user asked for (`change()`), to `shot` or to the order, and leaves every other shot
+    as it is: the video gets longer or shorter. A shot ticked in comes in as long as it was picked; so does
+    `shot` with `afresh` (handed back to Reelcut).
+
+    With the cuts on the beat, the shots are whole beats long and so is what a yellow bar changes
+    (beat_lengths), so the later cuts move from beat to beat. Where something is left over all the same
+    (another shot comes first now, or the song's beats aren't even), the next shot Reelcut may change takes it
+    up, half a beat at most."""
+    on_beat = _on_a_beat(edit)
+    there = {id(s) for s in edit.active()}
+    speed = shot.speed if shot is not None else 1.0
+    change()
+    if afresh and shot is not None:
+        there.discard(id(shot))
+    if edit.order in ("time", "buildup"):
+        apply_order(edit)
+    act = edit.active()
+    new = [s for s in act if id(s) not in there and not s.locked]
+    for s in new:
+        _move_clear(s, act)
+    if shot is not None and shot.enabled:
+        for o in act:                       # (a neighbour shows the footage next to it instead, for as long)
+            if o is not shot and not o.locked:
+                _move_clear(o, act, shot)
+    _speeds(edit, [s for s in new if not s.speed_why])
+    own = {id(shot)} if shot is not None and shot.locked and abs(shot.speed - speed) > 1e-6 else set()
+    _settle(edit, on_beat | {id(s) for s in new}, own)
+    _follow(edit)
+
+
+def keep(edit: Edit, beats_moved: bool = False) -> None:
+    """A held edit after an option changed, or something about the clips became known: every shot keeps its
+    length in the video, and only the speeds are decided again. A shot whose speed comes out as it was goes on
+    showing just the same part of its clip. When the beats aren't where they were (another song, a nudge), each
+    cut goes to the beat nearest to it."""
+    act = edit.active()
+    views = edit.views or viewmod.Views()
+    was = {id(s): (s.start, s.end, s.speed) for s in act}
+    for s in act:
+        if not s.locked and s.speed_why and not (s.speed_why == "beat" and edit.beat_speed):
+            if _set_speed(s, 1.0, act, views):
+                s.speed_why = ""
+        s.speed_short = False
+    _speeds(edit)
+    same = [s for s in act if s.speed == was[id(s)][2]]
+    while True:                             # (not where a shot with a new speed shows that footage now)
+        ids = {id(s) for s in same}
+        clear = [s for s in same if not any(o.clip is s.clip and o.start < was[id(s)][1] and was[id(s)][0] < o.end
+                                            for o in act if id(o) not in ids)]
+        if len(clear) == len(same):
+            break
+        same = clear
+    for s in same:
+        s.start, s.end, s.speed = was[id(s)]
+    if beats_moved:
+        _settle(edit, set(map(id, act)), near=0.0)
+    _follow(edit)
+
+
+def set_speed_by_hand(edit: Edit, s: EditShot, v: float | None) -> None:
+    """The speed the user chose for a shot, or None for Reelcut's own choice. A shot set by hand goes on showing
+    the same part of its clip, so it gets longer or shorter; any other keeps its length in the video."""
+    s.speed_set, s.speed_short = v, False
+    if s.locked:
+        s.speed, s.speed_why = (v, "hand") if v is not None else (1.0, "")
+    elif s.enabled:
+        act = edit.active()
+        if abs(s.speed - 1) < 1e-6 or _set_speed(s, 1.0, act, edit.views or viewmod.Views()):
+            s.speed_why = ""
+        _speeds(edit, [s])
+
+
+def pull(s: EditShot, start: float, end: float) -> None:
+    """Sets a shot's start and end by hand (and so puts it in the video)."""
+    if not s.locked:
+        s.unpulled = (s.start, s.end, s.speed, s.speed_why)
+    s.start, s.end, s.locked = start, end, True
+    if s.user is None:
+        s.user = True
+
+
+def let_go(s: EditShot) -> None:
+    """Hands a shot's start and end back to Reelcut: as they were before they were set by hand."""
+    s.locked = False
+    if s.unpulled is not None:
+        (s.start, s.end, s.speed, s.speed_why), s.unpulled = s.unpulled, None
+    else:
+        s.start, s.end, s.speed, s.speed_why = s.pick_start, s.pick_end, 1.0, ""
+
+
+def beat_lengths(edit: Edit, s: EditShot) -> np.ndarray | None:
+    """How long a shot can be in the video for the cut after it to land on a beat; None when the cuts aren't
+    on the music."""
+    beat = edit.beat
+    if beat is None:
+        return None
+    most = s.clip.duration / s.speed
+    act = edit.active()
+    if s not in act:
+        return beat * np.arange(1, int(most / beat) + 1)
+    start = edit.starts()[act.index(s)]
+    grid = edit.beats.grid("beat", start + most)
+    return grid[grid > start + 0.1] - start
+
+
+def carry_over(edit: Edit, old: Edit) -> None:
+    """What the user set by hand in `old`, put on `edit`: the same clips, picked again for other shot lengths.
+    A shot ticked or trimmed by hand stays in just as it was; one left out stays out."""
+    used: set[int] = set()
+    for o in old.shots:
+        settings = (o.exposure, o.window_at, o.speed_set) != (None, None, None) or o.warmth
+        if o.user is None and not o.locked and not settings:
+            continue
+
+        def shared(s):
+            return min(s.pick_end, o.end) - max(s.pick_start, o.start)
+        near = max((s for s in edit.shots if s.clip is o.clip and id(s) not in used), key=shared, default=None)
+        if near is not None and shared(near) < 0.5 * min(o.source_length, near.pick_end - near.pick_start):
+            near = None
+        if near is None and o.user is not True:
+            continue
+        if near is None or o.locked:
+            # As it was, start and end included. (Another moment picked from the same footage is then left
+            # out by itself, as one that only carries on from it.)
+            at = edit.shots.index(near) if near is not None else len(edit.shots)
+            edit.shots[at:at + (near is not None)] = [o]
+            o.repeat_of = o.carries_on = o.unpulled = None      # (they are about the shots before)
+            for s in edit.shots:
+                if near is not None and s.repeat_of is near:
+                    s.repeat_of = o
+            used.add(id(o))
+            continue
+        near.user, near.exposure, near.window_at, near.warmth, near.speed_set = (
+            o.user, o.exposure, o.window_at, o.warmth, o.speed_set)
+        used.add(id(near))
+    apply_order(edit)
+
+
+def _follow(edit: Edit) -> None:
+    edit.held = True
+    edit.shortfall, edit.unfit = 0.0, False
+    if edit.length_mode == "target" and edit.active():
+        edit.target = edit.total()
+
+
+def _on_a_beat(edit: Edit) -> set[int]:
+    """The shots (ids) whose end is on a beat of the music."""
+    if edit.beat is None:
+        return set()
+    act = edit.active()
+    grid = edit.beats.grid("beat", edit.total() + 2 * edit.beat)
+    if not len(grid):
+        return set()
+    return {id(s) for s, start in zip(act, edit.starts()) if np.abs(grid - (start + s.length)).min() <= ON_IT}
+
+
+def _move_clear(s: EditShot, act: list[EditShot], of: EditShot | None = None) -> None:
+    """When a shot shows footage that another one (or just `of`) shows too, it moves along its clip to the nearest
+    footage that is free, as long as before. It stays where it is when there is none within its own length."""
+    near = [o for o in act if o is not s and o.clip is s.clip]
+    if not any(o.start < s.end and s.start < o.end for o in (near if of is None else [of]) if o in near):
+        return
+    need, edge, free = s.source_length, MARGIN, []
+    for o in sorted(near, key=lambda o: o.start):
+        free.append((edge, o.start - GAP))
+        edge = max(edge, o.end + GAP)
+    free.append((edge, s.clip.duration - MARGIN))
+    starts = [min(max(s.start, a), b - need) for a, b in free if b - a >= need]
+    best = min(starts, key=lambda a: abs(a - s.start), default=None)
+    if best is not None and abs(best - s.start) < need:
+        s.start, s.end = best, best + need
+
+
+def _settle(edit: Edit, which: set[int], own: set[int] = frozenset(), near: float = NEAR) -> None:
+    """Puts the cuts back on the beat after a change, by as little as it takes: going through the video, each shot
+    in `which` (ids) ends on the beat nearest to where it would end, if that is further off than `near`. Shots set
+    by hand keep their length, except those in `own`."""
+    if edit.beat is None:
+        return
+    act = edit.active()
+    D = [j.duration for j in edit.joins()] + [0.0]
+    grid = edit.beats.grid("beat", edit.total() + (len(act) + 2) * edit.beat)
+    start = 0.0
+    for k, s in enumerate(act):
+        if len(grid) and (id(s) in own or id(s) in which and not s.locked):
+            least = max(0.5, (D[k - 1] if k else 0.0) + D[k] + 0.2)      # room for the transitions at both ends
+            off = np.abs(grid - (start + s.length))
+            for end in grid[np.argsort(off)[:3]] if off.min() > near else ():
+                if end - start >= least - 1e-6 and _set_length(s, float(end - start), act):
+                    break
+        start += s.length - D[k]
+
+
+def _set_length(s: EditShot, length: float, act: list[EditShot]) -> bool:
+    """Gives a shot this length in the video by moving its end, and its start where the end can't go further.
+    False (and nothing changed) when its clip has no footage for it."""
+    more = length * s.speed - s.source_length
+    if more > 0:
+        near = [o for o in act if o is not s and o.clip is s.clip]
+        after = max(0.0, min([o.start - GAP for o in near if o.start >= s.end] + [s.clip.duration - MARGIN]) - s.end)
+        before = max(0.0, s.start - max([o.end + GAP for o in near if o.end <= s.start] + [MARGIN]))
+        if more > after + before + 1e-9 and more > ON_IT:
+            return False
+        s.start = max(0.0, s.start - min(before, max(0.0, more - after)))
+    s.end = s.start + length * s.speed
+    return True

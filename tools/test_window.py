@@ -441,7 +441,7 @@ def main() -> int:
     check(w.player.mode != "compare" and w.player.stack.currentWidget() is not sd, "Before / after switched off")
     w._select(None)
 
-    # Hand changes keep the length
+    # Matching a song, changes made by hand keep the length: the other shots make up for them
     first = e.active()[0]
     w._toggle_shot(first)
     check(not first.enabled and abs(e.total() - song) < 0.06, f"untick a shot -> still {e.total():.2f} s")
@@ -461,6 +461,68 @@ def main() -> int:
     shot("3-trimmed")
     w._untrim()
     check(not s.locked, "let Reelcut decide again")
+
+    # With a set length it's the length that follows: the other shots stay as they are, cuts on the beat ...
+    def others(but):
+        return {id(x): (round(x.start, 3), round(x.end, 3), x.speed) for x in e.active() if x is not but}
+
+    def off_beat():
+        grid = w.song.beats.grid("beat", e.total() + 5)
+        return max(min(abs(grid - t)) for t in cut_times(e))
+
+    def box_shows():
+        return w._target_seconds() == int(round(e.total())) and e.target == e.total() == w._exact
+    w.len_target.setChecked(True)
+    w.target_box.setTime(QTime(0, 1, 30))
+    wait(lambda: w.target_box.settled, "the new length")
+    w.target_box.setTime(QTime(0, 2, 0))
+    wait(lambda: w.target_box.settled, "the new length")
+    was, s, n = e.total(), e.active()[2], len(e.active())
+    w._select(s)
+    before, longer = others(s), [v for v in w.clipbar.lengths if v > s.source_length + 1][0]
+    w._trimmed(s.start, s.start + longer)
+    moved = [i for i, v in others(s).items() if v != before[i]]
+    check(s.locked and e.total() > was + 0.9 and len(moved) <= n // 3 and off_beat() <= 0.041 and box_shows(),
+          f"a shot made longer: the video goes from {was:.2f} to {e.total():.2f} s, and {n - 1 - len(moved)} of the "
+          f"{n - 1} others stay just as they were")
+    check("Keep this length" in w.length_info.text() and w.settings.value("target_seconds", 0, type=int) == 120,
+          "it says so, and the next video doesn't start from that length")
+    shot("3-follows")
+    mine, was, o = (s.start, s.end), e.total(), e.active()[5]
+    w._toggle_shot(o)
+    check(not o.enabled and len(e.active()) == n - 1 and (s.start, s.end) == mine and e.total() < was - 1 and box_shows(),
+          f"a shot unticked: {e.total():.2f} s")
+    w._toggle_shot(o)
+    lengths, was = [x.length for x in e.active()], e.total()
+    for box in (w.slow_box, w.beat_speed_box, w.hold_box):
+        box.click()
+        box.click()
+    now = [x.length for x in e.active()]
+    check(len(now) == len(lengths) and max(abs(a - b) for a, b in zip(now, lengths)) < 1e-6 and abs(e.total() - was) < 1e-6,
+          f"options leave the lengths alone (still {e.total():.2f} s)")
+    # ... unless "Keep this length" is ticked. A new length cuts the others again, but not the one set by hand.
+    w.pin_box.click()
+    o = e.active()[4]
+    w._select(o)
+    w._trimmed(o.start, o.start + [v for v in w.clipbar.lengths if v < o.source_length][-1])
+    check(abs(e.total() - was) < 0.06 and (s.start, s.end) == mine and o.locked,
+          f"with 'Keep this length' the others make up for it: {was:.2f} -> {e.total():.2f} s")
+    w.pin_box.click()
+    w.target_box.setTime(QTime(0, 1, 40))
+    wait(lambda: w.target_box.settled, "the new length")
+    check(abs(e.total() - 100) < 0.06 and (s.start, s.end) == mine and s.enabled,
+          f"a new length, {e.total():.2f} s, keeps the shot set by hand")
+    for x in (s, o):
+        w._select(x)
+        w._untrim()
+        x.user = None
+    w.target_box.setTime(QTime(0, 2, 0))
+    wait(lambda: w.target_box.settled, "the new length")
+    w.len_song.setChecked(True)
+    wait(lambda: True, "")
+    check(not w.pin_box.isEnabled() and abs(e.total() - song) < 0.06, "as long as the song again")
+    e.shots.sort(key=lambda x: (x.clip.recorded is None, x.clip.recorded, x.pick_start))
+    w._select(None)
 
     # A click plays one shot from its preview copy; the mouse passing over the shots doesn't
     wait(lambda: not w.is_busy("proxies"), "preview copies", timeout=1800)
@@ -860,6 +922,9 @@ def main() -> int:
     w.speed_slider.setValue(speed_steps.index(1.5))                                  # one sped up by hand
     w._select(None)
 
+    long = e.total()
+    check(long > 21 and w._target_seconds() == int(round(long)), f"the shot ticked in made it longer: {long:.2f} s")
+
     def state(ed):
         return [(x.clip.key, x.kind, round(x.start, 3), round(x.end, 3), x.enabled, x.locked, x.exposure,
                  x.window_at, x.warmth, round(x.speed, 4), x.speed_set) for x in ed.shots]
@@ -917,8 +982,8 @@ def main() -> int:
     w.open_edit(render_out)
     wait(lambda: w.reopened and w.pages.currentIndex() == 2 and not w.is_busy("analysis"), "reopening")
     r = w.edit
-    parts = {"shots": state(r) == before, "style": w.style == before_style, "length": abs(r.total() - 20) < 0.01,
-             "size": w.size_box.currentIndex() == 1, "target": w._target_seconds() == 20,
+    parts = {"shots": state(r) == before, "style": w.style == before_style, "length": abs(r.total() - long) < 0.01,
+             "size": w.size_box.currentIndex() == 1, "target": w._target_seconds() == int(round(long)),
              "label": "Reopened" in w.folder_label.text(), "steady": w.steady_box.isChecked() and r.steady,
              "hold": w.hold_box.isChecked() and r.hold_exposure,
              "speed": w.slow_box.isChecked() and r.slow_motion and w.fast_box.isChecked() and r.speed_up,
@@ -933,8 +998,8 @@ def main() -> int:
             for a, b in zip(state(r), before):
                 if a != b:
                     print("       now", a, "\n       was", b)
-    check(state(r) == before and w.style == before_style and abs(r.total() - 20) < 0.01
-          and w.size_box.currentIndex() == 1 and w._target_seconds() == 20 and "Reopened" in w.folder_label.text()
+    check(state(r) == before and w.style == before_style and parts["length"] and r.held
+          and w.size_box.currentIndex() == 1 and parts["target"] and "Reopened" in w.folder_label.text()
           and parts["steady"] and parts["hold"] and parts["speed"] and parts["beat"] and parts["shape"] and parts["text"] and parts["look"],
           f"reopened in {time.time() - t:.1f} s: the same {len(r.active())} shots, trims, ticks, brightness, "
           f"windows, text and settings")
@@ -946,6 +1011,8 @@ def main() -> int:
     w.target_box.setTime(QTime(0, 0, 8))
     wait(lambda: w.target_box.settled, "the new length")
     w.len_target.setChecked(True)
+    check(w.edit.total() < 20 and len(w.edit.active()) <= 5 and (abs(w.edit.total() - 10) < 0.06 or w.edit.unfit),
+          f"0:10 asked for, with {sum(x.user is True for x in w.edit.active())} shots ticked by hand: {w.edit.total():.2f} s")
     w.shape_box.setCurrentIndex(w.shape_box.findData("wide"))
     for box in (w.title_edit, w.subtitle_edit, w.end_edit):
         box.setText("")

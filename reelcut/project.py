@@ -73,6 +73,7 @@ class Saved:
     beat_speed: bool = False
     slow_high_rate: bool = False   # clips filmed at 100 or 120 fps at half speed (videos before it: no)
     slow_speech: bool = False      # ... also where someone speaks (version 0.11.2 slowed those without asking)
+    pinned: bool = False           # "Keep this length": the other shots make up for one changed by hand
 
 
 def edit_file(video: Path) -> Path:
@@ -150,7 +151,8 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
         "style": edit.style.to_dict(),
         "order": edit.order,
         "length_mode": edit.length_mode,
-        "target": edit.target,
+        "target": round(edit.target, 3),
+        **({"pinned": True} if edit.pinned else {}),
         "music": str(music) if music else None,
         "music_end": edit.music_end,
         "size": list(size), "codec": codec, "colour": colour,
@@ -224,7 +226,8 @@ def load(path: Path) -> Saved:
             converted={int(i): (str(v[0]), str(v[1])) for i, v in (d.get("converted") or {}).items()},
             slow_motion=bool(d.get("slow_motion", False)), speed_up=bool(d.get("speed_up", False)),
             beat_speed=bool(d.get("beat_speed", False)), slow_high_rate=bool(d.get("slow_high_rate", False)),
-            slow_speech=bool(d.get("slow_speech", d.get("slow_high_rate", False))))
+            slow_speech=bool(d.get("slow_speech", d.get("slow_high_rate", False))),
+            pinned=bool(d.get("pinned", False)))
     except (KeyError, TypeError, ValueError, IndexError, AttributeError) as ex:
         raise NotAnEdit(f"{f.name} is damaged and can't be opened ({ex}).") from None
 
@@ -342,7 +345,8 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
                    steady=saved.steady, hold_exposure=saved.hold_exposure, on_beat=saved.on_beat,
                    grade=saved.grade, slow_motion=saved.slow_motion, speed_up=saved.speed_up,
                    beat_speed=saved.beat_speed, slow_high_rate=saved.slow_high_rate,
-                   slow_speech=saved.slow_speech)
+                   slow_speech=saved.slow_speech, pinned=saved.pinned,
+                   held=True)                  # as it was made: a change to one shot leaves the others alone
     if e.order in ("time", "buildup"):
         edits.apply_order(e)
     return e, kept

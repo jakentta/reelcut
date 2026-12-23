@@ -619,7 +619,8 @@ class Timeline(QWidget):
 # --- nudging a shot's start and end ---------------------------------------------------------------
 class ClipBar(QWidget):
     """One clip from start to end, with the AI's score along it. The chosen shot is the yellow
-    stretch: drag its edges to change where it starts and ends, or drag the middle to move it."""
+    stretch: drag its edges to change where it starts and ends, or drag the middle to move it.
+    With the cuts on the beat an edge goes from beat to beat (`lengths`: how long the stretch can be)."""
     pulled = Signal(str, float, float)      # while it is dragged: "start", "end" or "move", and both ends
     changed = Signal(float, float)          # let go: the shot's new start and end
 
@@ -629,15 +630,17 @@ class ClipBar(QWidget):
         self.others: list[tuple[float, float]] = []
         self.min_len = 1.0
         self.max_len = 30.0
+        self.lengths = None             # the lengths an edge can be pulled to; None = any
         self.a = self.b = 0.0
         self.drag = None
         self.setMinimumHeight(64)
         self.setMouseTracking(True)
 
-    def set_shot(self, shot, others, min_len, max_len):
+    def set_shot(self, shot, others, min_len, max_len, lengths=None):
         if shot is not self.shot:
             self.drag = None                    # (another shot came up under the mouse: the pull was not for it)
         self.shot, self.others, self.min_len, self.max_len = shot, others, min_len, max_len
+        self.lengths = lengths
         if shot and not (self.drag and self.drag[0]):       # (while a bar is held, it stays under the mouse)
             self.a, self.b = shot.start, shot.end
         self.update()
@@ -730,16 +733,28 @@ class ClipBar(QWidget):
         before = (self.a, self.b)
         t, dur = self._t(x), self.shot.clip.duration
         if kind == "start":
-            self.a = min(max(0.0, t, b0 - self.max_len), b0 - self.min_len)
+            room = min(self.max_len, b0)
+            on_beat = self._on_beat(b0 - t, room)
+            self.a = round(b0 - min(max(b0 - t, self.min_len), room), 1) if on_beat is None else b0 - on_beat
         elif kind == "end":
-            self.b = max(min(dur, t, a0 + self.max_len), a0 + self.min_len)
+            room = min(self.max_len, dur - a0)
+            on_beat = self._on_beat(t - a0, room)
+            self.b = round(a0 + min(max(t - a0, self.min_len), room), 1) if on_beat is None else a0 + on_beat
+            self.b = min(self.b, dur)
         else:
-            d = min(max(t - t0, -a0), dur - b0)
+            d = round(min(max(t - t0, -a0), dur - b0), 1)       # (moved as it is, just as long)
+            d = min(max(d, -a0), dur - b0)
             self.a, self.b = a0 + d, b0 + d
-        self.a, self.b = round(self.a, 1), round(self.b, 1)
         self.update()
         if (self.a, self.b) != before:
             self.pulled.emit(kind, self.a, self.b)
+
+    def _on_beat(self, length: float, room: float) -> float | None:
+        """The length nearest to `length` that ends the shot on a beat. None: any length will do."""
+        if self.lengths is None:
+            return None
+        fits = [v for v in self.lengths if self.min_len - 1e-6 <= v <= room + 1e-6]
+        return float(min(fits, key=lambda v: abs(v - length))) if fits else None
 
     def mouseReleaseEvent(self, e):
         drag, self.drag = self.drag, None

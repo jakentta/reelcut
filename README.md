@@ -68,6 +68,11 @@ You choose how long the video is: all the good moments, a set length (for exampl
 or exactly as long as your song. Shots are added, dropped, lengthened or shortened to fit, and
 when the song is longer than the video it fades out or stops at the end, as you prefer.
 
+Once you change a shot yourself (make it longer or shorter, take it out, put one in, move it), the
+other shots stay as they are, and the video gets longer or shorter instead; the set length follows.
+If the length matters more, tick "Keep this length" next to it: then the other shots make up for
+your changes, as they always do with "Match the song". (Up to version 0.13.1 they did every time.)
+
 The video is 4K when there is 4K footage, and 1080p when the clips are smaller (you can still
 choose 4K; Reelcut then says it only enlarges them). It can be wide (16:9), tall (9:16, for
 YouTube Shorts, Instagram Reels and TikTok) or square (1:1): a tall or square video is cut from
@@ -294,7 +299,19 @@ cut, dissolve, fade through black or white, blur dissolve, wipe, soft wipe, push
 zoom, circle, pixelate; tick one to use it throughout or several to take turns), how long they
 last, and where in the music the cuts may go (any beat, the first beat of a bar, every 2 bars or
 every 4 bars). Changing any of them makes the style "Custom". New shot lengths pick the moments again in
-about a second, without the AI.
+about a second, without the AI. Shots whose start or end you set yourself stay in the video just as
+you set them.
+
+**Changing shots by hand.** A change to one shot leaves the lengths of the others alone. With the
+cuts on the beat, a yellow bar moves from beat to beat, so every later cut still lands on one; to
+place a shot exactly, drag the middle of the yellow part, or untick "Cut on the beat". A song's
+beats are never quite even, so another shot may still get a few hundredths of a second longer or
+shorter, and when a different shot comes first, up to half a beat. A shot you set yourself never
+does. Options (sound, speed, colour and so on) don't change the lengths after that either. The other
+shots are cut again only when you ask for something that needs it: another length, another style, or
+the best shot on the song's big moment. Another song moves each cut to its nearest beat. When the
+shots you chose can't add up to a length you ask for, the video comes as near to it as they allow, and
+Reelcut says so.
 
 **No skipping ahead along one camera move.** Two bits of one long, steady drone flight, a few
 seconds apart, look like the video skipped ahead when they follow each other, and a dissolve
@@ -370,7 +387,7 @@ there; only when the footage runs short does a shot go a little over). Dissolves
 and finish on their beat.
 Shots are up to 20 % longer where the music is quiet and 20 % shorter where it is loud, and with
 "Match the song" the last shot is a long one. When the bars are too far apart for the style's
-shot lengths, closer beats are used. Shots you trimmed by hand keep their exact start and end.
+shot lengths, closer beats are used. Shots you trimmed by hand keep the start and end you gave them.
 The beats are drawn under the shots (taller marks where a bar starts) with the big moment marked.
 If the beats sound a little early or late, "Move them" shifts them by a few thousandths of a
 second, and "Bars start a beat later" fixes bars that were found a beat off. "Cut on the beat"
@@ -578,6 +595,7 @@ clips' own sound), plus the same options as
 `proof_of_picks.py`.
 
 Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
+`tools\test_by_hand.py` (changing shots by hand, and what the others do),
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
 `tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`, `tools\test_space.py`,
 `tools\test_hold.py`, `tools\test_shape.py`, `tools\test_colour.py`, `tools\test_looks.py`,

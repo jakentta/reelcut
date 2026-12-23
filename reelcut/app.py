@@ -581,9 +581,10 @@ class MainWindow(QMainWindow):
         self._set_style(saved.style)
         self._set_order_box(saved.order)
         self.settings.setValue("order", saved.order)
-        self.target_box.blockSignals(True)
-        self.target_box.setTime(QTime(0, 0).addSecs(int(round(saved.target))))
-        self.target_box.blockSignals(False)
+        self._set_target(saved.target)
+        self.pin_box.blockSignals(True)
+        self.pin_box.setChecked(saved.pinned)
+        self.pin_box.blockSignals(False)
         self.song = song
         self.settings.setValue("music", str(song.path) if song else "")
         if song:
@@ -659,6 +660,7 @@ class MainWindow(QMainWindow):
         L = self.edit.wanted_length()
         missing = (L - self.edit.total()) if L else 0
         self.edit.shortfall = missing if missing > 0.05 else 0.0
+        self.edit.unfit = missing < -0.05
         edits.correct_light(self.edit, self.lights)
         self._show_size()
         self.refresh()
@@ -1442,12 +1444,23 @@ class MainWindow(QMainWindow):
         self.target_box.typing.connect(lambda: self.length_info.setText("Press Enter when the length is right."))
         self.target_box.left.connect(self.refresh)
         row.addWidget(self.target_box)
+        self._exact: float | None = None              # the length to the hundredth, when it followed a change by hand
+        row.addSpacing(10)
+        self.pin_box = QCheckBox("Keep this length")
+        self.pin_box.setToolTip("Off: when you change a shot by hand, the other shots stay as they are and the video\n"
+                                "gets longer or shorter. On: the other shots make up for the change, so the video\n"
+                                "keeps this length.")
+        self.pin_box.setChecked(self.settings.value("pin_length", False, type=bool))
+        self.pin_box.toggled.connect(self._pin_changed)
+        row.addWidget(self.pin_box)
         row.addStretch(1)
         for i, b in enumerate((self.len_picks, self.len_target, self.len_song)):
             self.len_group.addButton(b, i)
         lay.addWidget(self.len_picks)
         lay.addLayout(row)
         lay.addWidget(self.len_song)
+        self.len_song.setToolTip("The video stays as long as the song: when you change a shot by hand, the other\n"
+                                 "shots make up for it")
         mode = self.settings.value("length_mode", "picks")
         {"picks": self.len_picks, "target": self.len_target, "song": self.len_song}.get(mode, self.len_picks).setChecked(True)
         self.len_group.idToggled.connect(lambda i, on: on and self._length_changed())
@@ -1987,14 +2000,21 @@ class MainWindow(QMainWindow):
         if tuple(st.lengths) != tuple(self.analysis.settings.shot_lengths):
             self._repick_timer.start()         # waits a moment, in case more changes follow
         else:
-            self.refit()
+            self.recut()
 
     def _length_mode(self) -> str:
         return ("target", "song")[self.len_group.checkedId() - 1] if self.len_group.checkedId() > 0 else "picks"
 
-    def _new_edit(self):
+    def _new_edit(self, before: edits.Edit | None = None):
+        """An edit of the moments picked. `before`: the edit until now, when only the shot lengths changed: what
+        was set by hand in it stays."""
         a = self.analysis
         self.edit = edits.from_analysis(a, style=self.style)
+        if before is not None:
+            edits.carry_over(self.edit, before)
+        elif self._exact is not None:          # (the last video's length had followed the changes made in it)
+            self._set_target(int(self.settings.value("target_seconds", 120)))
+            self._exact = None
         self.edit.order = self.order_box.currentData()
         if self.edit.order == "custom":
             self.edit.order = "time"
@@ -2004,9 +2024,10 @@ class MainWindow(QMainWindow):
             if p.exists():
                 self._load_song(p)
         self._suggest_size()
-        self.refit()
+        self.recut()
 
-    def refit(self):
+    def recut(self):
+        """Chooses the shots and their lengths anew, for the settings in the controls. (Shots set by hand stay.)"""
         e = self.edit
         if e is None:
             return
@@ -2015,12 +2036,75 @@ class MainWindow(QMainWindow):
         edits.correct_light(e, self.lights)
         self.refresh()
 
+    def refit(self):
+        """After an option changed, or something about the clips became known. Once a shot was changed by hand, all
+        of them keep their lengths, and only what the option is about changes (edit.keep)."""
+        e = self.edit
+        if e is None:
+            return
+        before = e.beats if e.beat else None
+        self._sync_edit()
+        now = e.beats if e.beat else None
+        same = before is now or before is not None and now is not None and np.array_equal(before.times, now.times)
+        if not e.held or not same and self._pinned():
+            self.recut()
+            return
+        edits.keep(e, beats_moved=not same and now is not None)
+        edits.correct_light(e, self.lights)
+        self._show_length()
+        self.refresh()
+
+    def _by_hand(self, shot, change, afresh=False):
+        """A change made by hand to a shot (or to their order): the others stay as they are, and the video gets
+        longer or shorter - unless its length is pinned: then the others make up for it."""
+        e = self.edit
+        if e is None:
+            return
+        self._sync_edit()
+        if self._pinned():
+            change()
+            self.recut()
+            return
+        edits.by_hand(e, shot, change, afresh)
+        edits.correct_light(e, self.lights)
+        self._show_length()
+        self.refresh()
+
+    def _pinned(self) -> bool:
+        """Whether the video keeps its length when a shot is changed by hand."""
+        mode = self._length_mode()
+        return mode == "song" and self.song is not None or mode == "target" and self.pin_box.isChecked()
+
+    def _pin_changed(self, on):
+        self.settings.setValue("pin_length", on)
+        if self.edit is not None:
+            self.edit.pinned = on
+            self.refresh()
+
+    def _show_length(self):
+        """The set length follows the changes made by hand. (It isn't remembered for the next video.)"""
+        e = self.edit
+        if e.length_mode == "target" and e.active():
+            self._set_target(e.target)
+
+    def _set_target(self, seconds: float):
+        """Shows a length in the box, without cutting the video to it."""
+        self._exact = seconds
+        whole = max(1, int(round(seconds)))
+        self.target_box.blockSignals(True)
+        self.target_box.setMinimumTime(QTime(0, 0, min(10, whole)))
+        self.target_box.setTime(QTime(0, 0).addSecs(whole))
+        self.target_box.blockSignals(False)
+
     def _sync_edit(self):
         """Copies the settings in the controls to the edit."""
         e = self.edit
         e.style = self.style
         e.length_mode = self._length_mode()
         e.target = self._target_seconds()
+        if self._exact is not None and max(1, int(round(self._exact))) == e.target:
+            e.target = self._exact             # (the box shows whole seconds)
+        e.pinned = self.pin_box.isChecked()
         e.music_length = self.song.duration if self.song else None
         e.music_end = "cut" if self.end_cut.isChecked() else "fade"
         e.hdr_only = self._picks_hdr() and self.settings.value("colour", "hdr") == "hdr"
@@ -2115,10 +2199,20 @@ class MainWindow(QMainWindow):
         if e.shortfall:
             text += (f"<br><span style='color:#e0a35f'>There is not enough good footage for "
                      f"{mmss(e.wanted_length())}; the video will be {mmss(total)}.</span>")
+        elif e.unfit:
+            why = ("With the shots you chose yourself" if any(s.user is True for s in active) else
+                   "With shots as long as this style's")
+            text += (f"<br><span style='color:#e0a35f'>{why}, it can't be just {mmss(e.wanted_length())}; "
+                     f"the video will be {mmss(total)}.</span>")
+        self.pin_box.setEnabled(e.length_mode == "target")
+        if e.held and e.length_mode == "target" and self._exact is not None and not e.pinned:
+            text += ("<br><span style='color:#9aa0a8'>It follows the shots you change. Tick “Keep this length” "
+                     "to have the others make up for it.</span>")
         self.length_info.setText(text)
 
         # Each choice shows its length before it is chosen.
-        self.len_picks.setText(f"All the good moments ({mmss(edits.picks_length(e))})")
+        picks = total if e.held and e.length_mode == "picks" else edits.picks_length(e)
+        self.len_picks.setText(f"All the good moments ({mmss(picks)})")
 
         # Music lines
         self.len_song.setEnabled(self.song is not None)
@@ -2131,7 +2225,9 @@ class MainWindow(QMainWindow):
         note = ""
         if self.song and self.song.duration < total - 0.05:
             note = (f"The song is shorter than the video, so it starts again from the beginning at "
-                    f"{mmss(self.song.duration)}. Choose “Match the song” to fit the video to it.")
+                    f"{mmss(self.song.duration)}.")
+            if e.length_mode != "song":
+                note += " Choose “Match the song” to fit the video to it."
         elif self.song and e.length_mode == "song" and not e.shortfall:
             note = ""
         self.music_note.setText(note)
@@ -2160,6 +2256,7 @@ class MainWindow(QMainWindow):
         return QTime(0, 0).secsTo(self.target_box.time())
 
     def _target_edited(self):
+        self._exact = None
         self.settings.setValue("target_seconds", self._target_seconds())
         if not self.len_target.isChecked():
             self.len_target.setChecked(True)      # typing a length means "use this length"
@@ -2168,7 +2265,7 @@ class MainWindow(QMainWindow):
 
     def _length_changed(self):
         self.settings.setValue("length_mode", self._length_mode())
-        self.refit()
+        self.recut()
 
     def _music_end_changed(self):
         self.settings.setValue("music_end", "cut" if self.end_cut.isChecked() else "fade")
@@ -2177,11 +2274,16 @@ class MainWindow(QMainWindow):
     def _order_changed(self):
         key = self.order_box.currentData()
         self.settings.setValue("order", key)
-        if self.edit:
-            self.edit.order = key
-            if key in ("time", "music"):
-                edits.apply_order(self.edit)
-            self.refit()
+        e = self.edit
+        if e is None:
+            return
+        if e.held and key != "music":
+            self._by_hand(None, lambda: setattr(e, "order", key))
+            return
+        e.order = key                          # (the best shot on the big moment: that needs a new cut)
+        if key in ("time", "music"):
+            edits.apply_order(e)
+        self.recut()
 
     def _video_shape(self) -> str:
         return self.shape_box.currentData() or "wide"
@@ -2267,7 +2369,14 @@ class MainWindow(QMainWindow):
 
     def _colour_changed(self, *_):
         self.settings.setValue("colour", self.colour_box.currentData())
-        self.refit()
+        e = self.edit
+        if e is None:
+            return
+        self._sync_edit()
+        if e.hdr_only and any(s.user is None and s.clip.colour != "hlg" for s in e.active()):
+            self.recut()                       # footage in normal colour has to go
+        else:
+            self.refit()
 
     def _colour_state(self):
         e = self.edit
@@ -2309,7 +2418,7 @@ class MainWindow(QMainWindow):
             return
         lengths = self.style.lengths
         if tuple(lengths) == tuple(self.analysis.settings.shot_lengths):
-            self.refit()
+            self.recut()
             return
         self._busy(f"Picking the moments again for {lengths[0]:g}–{lengths[1]:g} s shots…", stop=False)
         a = self.analysis
@@ -2331,7 +2440,7 @@ class MainWindow(QMainWindow):
                 return
             self.analysis = b
             self.selected = None
-            self._new_edit()
+            self._new_edit(self.edit)
             if tuple(self.style.lengths) != tuple(b.settings.shot_lengths):
                 self._repick_timer.start()     # changed again while picking
 
@@ -2342,17 +2451,18 @@ class MainWindow(QMainWindow):
         self.run_job("repick", work, progress, done, failed)
 
     def _toggle_shot(self, shot):
-        shot.user = not shot.enabled
-        self.refit()
+        self._by_hand(shot, lambda: setattr(shot, "user", not shot.enabled))
 
     def _reordered(self, shown):
         e = self.edit
         ids = {id(s) for s in shown}
-        e.shots = list(shown) + [s for s in e.shots if id(s) not in ids]
-        e.order = "custom"
         self._set_order_box("custom")
         self.settings.setValue("order", "custom")
-        self.refit()
+
+        def change():
+            e.shots = list(shown) + [s for s in e.shots if id(s) not in ids]
+            e.order = "custom"
+        self._by_hand(None, change)
 
     def _select(self, shot, play=False):
         self.selected = shot
@@ -2376,7 +2486,9 @@ class MainWindow(QMainWindow):
             self._show_place()
             return
         others = [(o.start, o.end) for o in e.active() if o.clip is s.clip and o is not s]
-        self.clipbar.set_shot(s, others, max(1.0, 2 * e.style.overlap() + 0.1), s.clip.duration)
+        lengths = edits.beat_lengths(e, s)          # (with the cuts on the beat, a bar goes from beat to beat)
+        self.clipbar.set_shot(s, others, max(1.0, 2 * e.style.overlap(e.beat) + 0.1) * s.speed, s.clip.duration,
+                              None if lengths is None else lengths * s.speed)
         self._trim_text(s, s.start, s.end)
         self.untrim.setEnabled(s.locked)
         self._show_bright()
@@ -2487,15 +2599,13 @@ class MainWindow(QMainWindow):
         s = self.selected
         if s is None:
             return
-        s.speed_set = speed.BY_HAND[v]
-        self.refit()
+        self._by_hand(s, lambda: edits.set_speed_by_hand(self.edit, s, speed.BY_HAND[v]))
         self._play_shot(s)
 
     def _speed_reset(self):
         s = self.selected
         if s is not None:
-            s.speed_set = None
-            self.refit()
+            self._by_hand(s, lambda: edits.set_speed_by_hand(self.edit, s, None))
             self._play_shot(s)
 
     def _speed_note(self):
@@ -2765,7 +2875,9 @@ class MainWindow(QMainWindow):
 
     def _even_changed(self, on):
         self.settings.setValue("even_light", on)
-        self.refit()
+        if self.edit is not None:
+            self._sync_edit()
+            self._relight()
 
     def _light_note(self):
         e = self.edit
@@ -3025,17 +3137,14 @@ class MainWindow(QMainWindow):
         s = self.selected
         if s is None:
             return
-        s.start, s.end, s.locked = a, b, True
-        if s.user is None:
-            s.user = True
-        self.refit()
+        self._by_hand(s, lambda: edits.pull(s, a, b))
 
     def _untrim(self):
-        if self.selected:
-            self.selected.locked = False
-            if self.selected.note in (project.KEPT_NOTE, project.LEFT_NOTE):   # a reopened shot: now Reelcut's to trim
-                self.selected.note = ""
-            self.refit()
+        s = self.selected
+        if s:
+            if s.note in (project.KEPT_NOTE, project.LEFT_NOTE):   # a reopened shot: now Reelcut's to trim
+                s.note = ""
+            self._by_hand(s, lambda: edits.let_go(s), afresh=True)
 
     def _play_shot(self, shot):
         if self.player.mode == "compare":      # comparing goes on with the shot clicked
@@ -3170,7 +3279,10 @@ class MainWindow(QMainWindow):
             self.music_label.setText("No music")
             if self.len_song.isChecked():
                 self.len_picks.setChecked(True)
-        self.refit()
+        if self._length_mode() == "song":
+            self.recut()                       # as long as this song now
+        else:
+            self.refit()
 
     def _set_nudge(self, offset_ms: int, bar_shift: int):
         self.beat_offset_box.blockSignals(True)
@@ -3180,7 +3292,10 @@ class MainWindow(QMainWindow):
 
     def _shift_bars(self):
         self.bar_shift = (self.bar_shift + 1) % 4
-        self.refit()
+        if self.style.cut_on == "beat":
+            self.refit()
+        else:
+            self.recut()                       # the cuts move to the new bars
 
     def _on_beat_changed(self, on):
         self.settings.setValue("on_beat", on)
@@ -3260,7 +3375,7 @@ class MainWindow(QMainWindow):
         e = self.edit
         if not self.song:
             return {"music": None}
-        if e.length_mode == "song" and not e.shortfall:
+        if e.length_mode == "song" and not (e.shortfall or e.unfit):
             return {"music": self.song.path, "music_fade_in": 0.0, "music_fade_out": 0.0}
         cut = e.music_end == "cut" and self.song.duration > e.total()
         return {"music": self.song.path, "music_fade_in": 0.5, "music_fade_out": 0.15 if cut else 3.0}

@@ -337,6 +337,37 @@ def test_clips_filmed_back_to_back_count_as_one_flight():
     assert shots[1].enabled
 
 
+def test_a_length_the_chosen_shots_cannot_give():
+    """Then the video comes as near to it as they allow. (It was filled with all the footage there is: 73 s for 20.)"""
+    def made(n_mine, seconds, own=None, style=DISSOLVES, beats=None):
+        e = make(10, style)
+        e.length_mode, e.target, e.beats = "target", float(seconds), beats
+        for s in [s for s in e.shots if s.kind == "pick"][:n_mine]:
+            s.user = True
+            if own:
+                s.locked, s.end = True, s.start + own
+        edit.fit(e)
+        return e
+    # Four shots set to 7 s make 25 s: too long for 20, and one more shot would be too much for 26.
+    for seconds in (20, 26):
+        e = made(4, seconds, 7.0)
+        assert len(e.active()) == 4 and abs(e.total() - 25) < 1e-6 and e.unfit and not e.shortfall
+    assert abs(made(4, 25, 7.0).total() - 25) < 1e-6 and not made(4, 25, 7.0).unfit
+    e = made(4, 40, 7.0)
+    assert abs(e.total() - 40) < 0.01 and not e.unfit
+    # Three shots ticked, too many for 8 s: as short as the style lets them be, on the beat as well.
+    e = made(3, 8)
+    assert len(e.active()) == 3 and abs(e.total() - 10) < 0.01 and e.unfit
+    e = made(3, 10, style=styles.PRESETS["balanced"], beats=made_up_beats())
+    assert len(e.active()) == 3 and e.total() < 13 and e.unfit
+    # A style with long shots, for a very short video.
+    e = made(0, 10, style=styles.Style(12.0, 20.0, (("cut", 1),), 1.0))
+    assert len(e.active()) == 1 and abs(e.total() - 12) < 0.01 and e.unfit
+    # Too little footage is still told apart from that.
+    e = made(4, 400, 7.0)
+    assert e.shortfall > 200 and not e.unfit and len(e.active()) == 20
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for t in tests:
