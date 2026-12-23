@@ -257,6 +257,32 @@ def wanted(shots, mode: str) -> bool:
     return mode in ("speech", "all") and any(s.clip.audio for s in shots)
 
 
+def spoken(p: Piece, speech_in_clip) -> list[tuple[float, float]]:
+    """The speech in the shot, from the clip's time to the shot's own (seconds into it)."""
+    return [(max(0.0, (a - p.start) / p.speed), min(p.length, (b - p.start) / p.speed))
+            for a, b in speech_in_clip if b > p.start and a < p.start + p.length * p.speed]
+
+
+def ducking(shots: list[Piece], said: dict[int, list | None]) -> list[tuple[float, float, float]]:
+    """Where the music goes down: (from, to, how far: 0 = not at all, 1 = all the way), in the video's time.
+    `said`: the speech in each shot that is heard (spoken), by its number."""
+    heard = []
+    for i, local in said.items():
+        p = shots[i]
+        # Speech the viewer actually hears: not what is faded away under a transition.
+        for a, b in local or []:
+            a2, b2 = max(a, p.fade_in * 0.5), min(b, p.length - p.fade_out * 0.5)
+            if b2 - a2 > 0.1:
+                heard.append((p.at + a2, p.at + b2))
+    words = _merge(heard, 0.0)
+    out = []
+    for A, B in _merge(heard, JOIN_SPEECH):
+        # By how much speech there is in the stretch
+        amount = sum(min(b, B) - max(a, A) for a, b in words if b > A and a < B)
+        out.append((A, B, min(1.0, max(0.0, (amount - BRIEF) / (FULL - BRIEF)))))
+    return out
+
+
 def _bump(n: int, rate: int, spans, rise: float, fall: float, heights=None) -> np.ndarray:
     """0 outside the spans and 1 inside (or each span's height), rising smoothly over `rise`
     seconds before each span and falling over `fall` seconds after it."""
@@ -351,17 +377,15 @@ def mix(shots, joins, length: float, mode: str, music: Path | None = None, music
     speech_of = speech_of or speech
     n = int(round(length * rate))
     clip_bus = np.zeros((n, 2), np.float32)
-    heard: list[tuple[float, float]] = []
-    for p in pieces(shots, joins):
+    parts, said = pieces(shots, joins), {}
+    for i, p in enumerate(parts):
         if cancel and cancel():
             raise Cancelled
         if mode not in ("speech", "all") or not p.clip.audio or not p.heard:
             continue
         x = decode(p.clip.path, p.start, p.length * p.speed, rate, tempo=p.speed)
         m = len(x)
-        # The speech, from the clip's time to the video's.
-        local = [(max(0.0, (a - p.start) / p.speed), min(p.length, (b - p.start) / p.speed))
-                 for a, b in speech_of(p.clip) if b > p.start and a < p.start + p.length * p.speed]
+        local = said[i] = spoken(p, speech_of(p.clip))
         inside = _bump(m, rate, local, 0, 0) > 0.5
         if local and inside.any():
             gain = SPEECH_LEVEL / max(_level(x, inside), 1e-4)
@@ -378,20 +402,12 @@ def mix(shots, joins, length: float, mode: str, music: Path | None = None, music
         i0 = int(round(p.at * rate))
         i1 = min(n, i0 + m)
         clip_bus[i0:i1] += (x[: i1 - i0] * (gain * env[: i1 - i0])[:, None]).astype(np.float32)
-        # Speech the viewer actually hears: not what is faded away under a transition.
-        for a, b in local:
-            a2, b2 = max(a, p.fade_in * 0.5), min(b, p.length - p.fade_out * 0.5)
-            if b2 - a2 > 0.1:
-                heard.append((p.at + a2, p.at + b2))
 
     # The video fades in from black and out to black; the clips' sound does the same.
     _fade_ends(clip_bus, rate, fade_in, fade_out, length)
 
-    said = _merge(heard, 0.0)
-    heard = _merge(heard, JOIN_SPEECH)
-    # How far the music goes down in each stretch: by how much speech there is in it.
-    amount = [sum(min(b, B) - max(a, A) for a, b in said if b > A and a < B) for A, B in heard]
-    depth = [min(1.0, max(0.0, (x - BRIEF) / (FULL - BRIEF))) for x in amount]
+    ducks = ducking(parts, said)
+    heard, depth = [d[:2] for d in ducks], [d[2] for d in ducks]
     out = clip_bus
     level = None
     if music:
@@ -421,6 +437,18 @@ def sound_dir() -> Path:
     return d
 
 
+def listen(shots, progress=None, cancel=None) -> None:
+    """Finds the speech in the shots' clips, in those where it hasn't been looked for yet.
+    progress(("speech", i, n)) says which clip it is at."""
+    clips = {s.clip.key: s.clip for s in shots if s.clip.audio}.values()
+    todo = [c for c in clips if known(c) is None]
+    finder = SpeechFinder() if todo else None
+    for i, c in enumerate(todo):
+        if progress:
+            progress(("speech", i, len(todo)))
+        speech(c, finder, cancel)
+
+
 def soundtrack(shots, opts, mode: str, progress=None, cancel=None) -> Path | None:
     """When the clips' own sound is wanted: finds the speech in them (once per clip), mixes it with
     the music in `opts` and writes the soundtrack for render.py. None when only music is heard.
@@ -428,13 +456,7 @@ def soundtrack(shots, opts, mode: str, progress=None, cancel=None) -> Path | Non
     if not wanted(shots, mode):
         return None
     from . import render
-    clips = list({s.clip.key: s.clip for s in shots if s.clip.audio}.values())
-    todo = [c for c in clips if known(c) is None]
-    finder = SpeechFinder() if todo else None
-    for i, c in enumerate(todo):
-        if progress:
-            progress(("speech", i, len(todo)))
-        speech(c, finder, cancel)
+    listen(shots, progress, cancel)
     if progress:
         progress(("mix", 0, 1))
     joins = render._joins(shots, opts)

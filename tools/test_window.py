@@ -559,6 +559,10 @@ def main() -> int:
         pictures.append(f.startTime() / 1e6 if f.isValid() else -1)
     sink.videoFrameChanged.connect(came)
     bar = w.clipbar
+
+    def stands():
+        return [(id(x), x.start, x.end, x.speed, x.enabled, x.locked) for x in e.shots]
+    stood = [stands()]
     for which, by in (("start", 0.6), ("end", -0.7), ("end", 0.4)):
         x = bar._x(bar.a if which == "start" else bar.b)
         to = bar._x((bar.a if which == "start" else bar.b) + by)
@@ -578,6 +582,25 @@ def main() -> int:
               and now - 0.04 < pictures[-1] < now + 0.01 and mm(s.start) in label and mm(s.end) in label
               and abs(e.total() - song) < 0.06,
               f"pulling its {which} by {by:+.1f} s shows the picture there: {w.player.caption.text()}")
+        stood.append(stands())
+
+    # Undo takes the pulls back one by one, and the picture follows; Redo brings them again
+    def key(k):
+        pictures.clear()
+        QTest.keyClick(w, k, Qt.KeyboardModifier.ControlModifier)
+        until = time.time() + 0.7
+        wait(lambda: time.time() > until, "")
+
+    def shown(at):
+        return bool(pictures) and at - 0.04 < pictures[-1] < at + 0.01 and not w.player.media.isPlaying()
+    seen = []
+    for k, back, at in ((Qt.Key.Key_Z, 2, "end"), (Qt.Key.Key_Z, 1, "end"), (Qt.Key.Key_Z, 0, "start"),
+                        (Qt.Key.Key_Y, 1, "start"), (Qt.Key.Key_Y, 2, "end"), (Qt.Key.Key_Y, 3, "end")):
+        key(k)
+        seen.append(stands() == stood[back] and w.selected is s and w.player.window_ == (s.start, s.end)
+                    and shown(s.start if at == "start" else s.end - rapp.LAST_PICTURE))
+    check(all(seen) and w.undo_btn.isEnabled() and not w.redo_btn.isEnabled(),
+          f"Ctrl+Z takes the three pulls back one by one and Ctrl+Y brings them again, each with its picture {seen}")
     sink.videoFrameChanged.disconnect(came)
     shot("3-pulled")
     w._untrim()

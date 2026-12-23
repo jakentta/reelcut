@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
@@ -21,28 +22,30 @@ import numpy as np
 from PIL import Image
 from PySide6.QtCore import QSettings, Qt, QThread, QTime, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPalette, QPixmap, QShortcut
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog,
-                               QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow, QMessageBox,
-                               QPlainTextEdit,
-                               QProgressBar, QPushButton, QRadioButton, QScrollArea, QSlider, QSpinBox, QSplitter,
-                               QTabWidget,
-                               QStackedWidget, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
+                               QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
+                               QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QScrollArea,
+                               QSlider, QSpinBox, QSplitter, QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 from . import (ai, camera, film, library, light, looks, media, music, paths, pipeline, project, proxies, render,
                shape, sound, space, standout, steady, styles, titles, update)
 from . import edit as edits
 from . import views as viewmod
 from . import finder, spacebox
-from . import speed
+from . import cutlist, speed, undo
 from .start import setup_logging                 # noqa: F401 - (the window test starts here)
 from .version import VERSION
-from .widgets import (ACCENT, ClipBar, ClipList, LengthBox, Player, ShotStrip, Timeline, guard_wheel, mmss, picture_text,
-                      short_name)
+from .widgets import (ACCENT, ClipBar, ClipList, LengthBox, Player, ShotStrip, Timeline, UndoKeys, guard_wheel, mmss,
+                      picture_text, short_name)
 
 log = logging.getLogger("reelcut")
 
 ORDERS = [("time", "In the order they were filmed"), ("music", "Best shot on the song's big moment"),
           ("buildup", "Build up to the best shot"), ("custom", "My own order (drag the shots)")]
+REMEMBERED = ("preset", "custom_style", "order", "length_mode", "target_seconds", "pin_length", "music", "music_end",
+              "on_beat", "beat_speed", "clip_sound", "shape", "size", "size_tall", "size_square", "codec", "colour",
+              "even_light", "hold_exposure", "steady", "slow_motion", "speed_up", "slow_high_rate", "slow_speech",
+              "look_file", "look_file_name")     # the choices the next video starts with: Undo takes them back too
 LAST_PICTURE = 0.02          # a shot's last picture is this long before its end (at 60 frames a second)
 STAGES = {
     "stills": (0.00, 0.06, "Pulling stills from the clips"),
@@ -95,7 +98,11 @@ def _numbers(ns: list[int]) -> str:
     words = []
     for a, b in runs:
         words += [f"{a}–{b}"] if b - a >= 2 else [str(n) for n in range(a, b + 1)]
-    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
+    return listed(words)
+
+
+def listed(words: list[str], last: str = "and") -> str:
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + f" {last} " + words[-1]
 
 
 def _day(when: datetime) -> str:
@@ -150,6 +157,10 @@ class MainWindow(QMainWindow):
         self.reopen_note: str = ""
         self.from_video: str = ""                    # the video whose edit is open, if it is one's
         self._kept: dict | None = None               # the open edit as it was last saved by itself
+        self.history = undo.History()                # the steps Undo goes back over
+        self._itself = False                         # what happens now is Reelcut's own doing: no step to undo
+        self._hush = 0                               # several changes on their way that make one step
+        self._picking = False                        # the moments are being picked again for other shot lengths
         self.preview_dir = paths.cache_dir() / "preview"
         self.preview_dir.mkdir(parents=True, exist_ok=True)
         for old in self.preview_dir.glob("*.mp4"):
@@ -174,7 +185,11 @@ class MainWindow(QMainWindow):
         self.keep_timer = QTimer(self, interval=3000)                       # the open edit is saved by itself
         self.keep_timer.timeout.connect(self._keep_edit)
         self.keep_timer.start()
+        self.note_timer = QTimer(self, singleShot=True, interval=100)       # a step ends when the mouse is let go
+        self.note_timer.timeout.connect(self._note)
         QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._space)
+        for keys, slot in (("Ctrl+Z", self._undo), ("Ctrl+Y", self._redo), ("Ctrl+Shift+Z", self._redo)):
+            QShortcut(QKeySequence(keys), self, activated=slot)
         self.resize(1500, 950)
 
         # Automatic updates: only in a copy installed by the setup program (see update.py).
@@ -568,7 +583,8 @@ class MainWindow(QMainWindow):
     def _apply_saved(self, saved: project.Saved, clips: dict, notes: list[str], song):
         """Puts the saved settings in the controls, then has the clips read (seconds, when the AI
         has seen them before); _analysis_done then puts the shots back."""
-        self._repick_timer.stop()              # a re-pick still waiting or running is for the old edit
+        self._drop_repick()                    # (it is for the old edit)
+        self.history.clear()
         self.edit = None                       # nothing reacts to the controls while they are set
         self.analysis = None
         self.selected = None
@@ -585,12 +601,8 @@ class MainWindow(QMainWindow):
         self.pin_box.blockSignals(True)
         self.pin_box.setChecked(saved.pinned)
         self.pin_box.blockSignals(False)
-        self.song = song
+        self._show_song(song)
         self.settings.setValue("music", str(song.path) if song else "")
-        if song:
-            self.music_label.setText(f"<b>{song.name}</b>  ·  {mmss(song.duration)}")
-        else:
-            self.music_label.setText("No music")
         mode = saved.length_mode
         if mode == "song" and song is None:    # the music is missing: keep the video's length
             mode = "target"
@@ -1029,10 +1041,11 @@ class MainWindow(QMainWindow):
             self.motion_progress = None
             # How the picture moves in each clip decides the speeds: Reelcut's choice is made again
             # (but not in a reopened edit, which shows the video as it was made until something changes).
-            if todo and self.edit is not None and not self.reopened:
-                self.refit()
-            else:
-                self.refresh()
+            with self._by_itself():
+                if todo and self.edit is not None and not self.reopened:
+                    self.refit()
+                else:
+                    self.refresh()
 
         def failed(msg):
             log.warning("proxies: %s", msg)
@@ -1048,10 +1061,11 @@ class MainWindow(QMainWindow):
         if p[0] == "listened":
             # Shots without speech may be slowed now (but nothing changes by itself in a reopened edit).
             self._listening = False
-            if self.edit is not None and not self.reopened:
-                self.refit()
-            else:
-                self.refresh()
+            with self._by_itself():
+                if self.edit is not None and not self.reopened:
+                    self.refit()
+                else:
+                    self.refresh()
             return
         if p[0] == "standout":
             self.standouts[p[1]] = p[2]
@@ -1157,6 +1171,11 @@ class MainWindow(QMainWindow):
         top.addWidget(back)
         self.folder_label = QLabel("")
         top.addWidget(self.folder_label, 1)
+        self.undo_btn, self.redo_btn = QPushButton("Undo"), QPushButton("Redo")
+        for b, slot in ((self.undo_btn, self._undo), (self.redo_btn, self._redo)):
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)     # (what is being typed somewhere stays so until then)
+            b.clicked.connect(slot)
+            top.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
         lay.addLayout(top)
 
         self.player = Player()
@@ -1315,6 +1334,10 @@ class MainWindow(QMainWindow):
         split.setCollapsible(1, False)
         split.setSizes([1100, 400])
         outer.addWidget(split)
+        self._undo_keys = UndoKeys(self)
+        for box in page.findChildren(QLineEdit) + page.findChildren(QAbstractSpinBox):
+            box.installEventFilter(self._undo_keys)
+        self._show_undo()
         return page
 
     def _options_panel(self) -> QWidget:
@@ -1605,6 +1628,11 @@ class MainWindow(QMainWindow):
         self.codec_box.currentIndexChanged.connect(self._output_changed)
         row.addWidget(self.codec_box, 1)
         lay.addLayout(row)
+        self.premiere_btn = QPushButton("Save as a timeline for Premiere Pro")
+        self.premiere_btn.setToolTip("For going on with the edit in Adobe Premiere Pro: every shot, transition and speed "
+                                     "in its place, with your original clips and the music. Nothing is copied.")
+        self.premiere_btn.clicked.connect(self.make_timeline)
+        lay.addWidget(self.premiere_btn)
         self.even_box = QCheckBox("Even out the brightness of the shots")
         self.even_box.setToolTip("Measured from the clips. Each shot is brought part of the way to the middle "
                                  "brightness, so a dark or bright moment doesn't stand out.")
@@ -2009,6 +2037,9 @@ class MainWindow(QMainWindow):
         """An edit of the moments picked. `before`: the edit until now, when only the shot lengths changed: what
         was set by hand in it stays."""
         a = self.analysis
+        if before is None:
+            self._drop_repick()                # (it is for the edit until now)
+            self.history.clear()
         self.edit = edits.from_analysis(a, style=self.style)
         if before is not None:
             edits.carry_over(self.edit, before)
@@ -2022,7 +2053,7 @@ class MainWindow(QMainWindow):
         if self.song is None and self.settings.value("music", ""):
             p = Path(self.settings.value("music"))
             if p.exists():
-                self._load_song(p)
+                self._load_song(p, by_itself=True)
         self._suggest_size()
         self.recut()
 
@@ -2129,10 +2160,11 @@ class MainWindow(QMainWindow):
         where the camera only carries on (views.py), so its own choice of shots is made again -
         but not in a reopened edit, which shows the video as it was made until something changes."""
         changed, self._views_changed = self._views_changed, False
-        if changed and self.edit is not None and not self.reopened:
-            self.refit()
-        else:
-            self._relight()
+        with self._by_itself():
+            if changed and self.edit is not None and not self.reopened:
+                self.refit()
+            else:
+                self._relight()
 
     def _relight(self):
         """New light measurements: only the brightness corrections change, not the shots."""
@@ -2246,6 +2278,184 @@ class MainWindow(QMainWindow):
             self.preview_timer.start()          # keep the Preview up to date
         if self.player.mode == "compare":
             self.compare_timer.start()
+        self._note()
+
+    # ------------------------------------------------------------------ undo
+    def _boxes(self) -> dict:
+        """The controls Undo puts back as they are; the others (_controls) take more than a box."""
+        return {"pin": self.pin_box, "on_beat": self.beat_box, "beat_speed": self.beat_speed_box,
+                "beats": self.beat_offset_box, "sound": self.sound_box, "even": self.even_box, "hold": self.hold_box,
+                "steady": self.steady_box, "slow": self.slow_box, "fast": self.fast_box, "rate": self.rate_box,
+                "rate_talk": self.rate_talk_box, "shape": self.shape_box, "size": self.size_box,
+                "codec": self.codec_box, "title": self.title_edit, "subtitle": self.subtitle_edit,
+                "end_text": self.end_edit}
+
+    def _controls(self) -> dict:
+        """What every control on this page shows, and the settings they are remembered in."""
+        def shown(box):
+            return (box.isChecked() if isinstance(box, QCheckBox) else box.currentIndex() if isinstance(box, QComboBox)
+                    else box.text() if isinstance(box, QLineEdit) else box.value())
+        return {"analysis": self.analysis, "style": self.style, "grade": self.grade, "cube": self._cube,
+                "film": self._film_last, "song": self.song, "bar_shift": self.bar_shift,
+                "order": self.order_box.currentIndex(), "length": self.len_group.checkedId(),
+                "seconds": self._target_seconds(), "exact": self._exact, "end": self.end_group.checkedId(),
+                "boxes": {name: shown(box) for name, box in self._boxes().items()},
+                "settings": {key: self.settings.value(key) for key in REMEMBERED}}
+
+    def _options(self, now: dict) -> dict:
+        """Of those (`now`), what the user chooses: a difference here is a step."""
+        mode = self._length_mode()
+        # (A length that followed the shots is none that was asked for.)
+        asked = None if mode != "target" else "it follows" if now["exact"] is not None else now["seconds"]
+        return {**now["boxes"], "style": now["style"], "grade": now["grade"], "bars": now["bar_shift"],
+                "song": now["song"].path if now["song"] else None, "music_end": now["end"],
+                "colour": now["settings"]["colour"], "length": (mode, asked)}
+
+    def _option_names(self) -> dict[str, str]:
+        """What the options are called when they are taken back. The ones that bring others along come first."""
+        def quoted(*names):
+            return {name: f"“{self._boxes()[name].text()}”" for name in names}
+        return {"style": "the style", "song": "the music", "shape": "the shape of the video",
+                "size": "the size of the video", "codec": "the kind of file", "colour": "HDR or normal colour",
+                "grade": "the colours", "sound": "the sound from the clips", "music_end": "how the music ends",
+                "beats": "moving the beats", "bars": "where the bars start",
+                "title": "the title", "subtitle": "the text under the title", "end_text": "the text at the end",
+                **quoted("pin", "on_beat", "beat_speed", "even", "hold", "steady", "slow", "fast", "rate"),
+                "rate_talk": "half speed where someone speaks",
+                "order": "the order of the shots", "length": "the length of the video"}
+
+    def _note(self):
+        """Something may have changed: if the user changed it, it is now a step for Undo (see undo.py)."""
+        if self.edit is None or self._hush or self._picking or self._repick_timer.isActive():
+            return
+        if QApplication.mouseButtons() != Qt.MouseButton.NoButton:      # a slider or a window on its way
+            self.note_timer.start()
+            return
+        now = self._controls()
+        self.history.note(undo.state(self.edit, now, self._options(now)), self._itself)
+        self._show_undo()
+
+    @contextmanager
+    def _by_itself(self):
+        """What happens in here is Reelcut's own doing (something about the clips became known)."""
+        self._note()                            # (what the user changed just before it is a step all the same)
+        self._itself = True
+        try:
+            yield
+        finally:
+            self._itself = False
+
+    @contextmanager
+    def _one_step(self):
+        """What changes in here is one step to undo."""
+        self._hush += 1
+        try:
+            yield
+        finally:
+            self._hush -= 1
+        self._note()
+
+    def _show_undo(self):
+        for b, word, keys, step in ((self.undo_btn, "Undo", "Ctrl+Z", self.history.back()),
+                                    (self.redo_btn, "Redo", "Ctrl+Y", self.history.forth())):
+            b.setEnabled(step is not None)
+            what = undo.describe(*step, self._option_names())[0] if step else "nothing yet"
+            b.setToolTip(f"{word}: {what}  ({keys})")
+
+    def _undo(self):
+        self._go(-1)
+
+    def _redo(self):
+        self._go(1)
+
+    def _go(self, step: int):
+        """One step back (-1), or forth again (1)."""
+        if self.edit is None or self.pages.currentIndex() != 2 or \
+                QApplication.mouseButtons() != Qt.MouseButton.NoButton:
+            return
+        if self.target_box.drop_typing():       # a length half typed: that is what is taken back
+            return
+        box = QApplication.focusWidget()
+        if isinstance(box, (QSpinBox, QDoubleSpinBox)) and \
+                box.text() != f"{box.prefix()}{box.textFromValue(box.value())}{box.suffix()}":
+            box.setValue(box.value())           # (and so is any other number)
+            return
+        if self._picking or self._repick_timer.isActive():
+            # Other shot lengths were chosen and the moments aren't picked yet: that is the step to take back.
+            if step < 0 and self.history.states:
+                self._drop_repick()
+                self._put_back(self.history.states[self.history.at])
+                self._say("Undone: the style")
+            return
+        self._note()                            # (what a slider has just changed)
+        ends = self.history.back() if step < 0 else self.history.forth()
+        if ends is None:
+            self._say("Nothing more to undo" if step < 0 else "Nothing to redo")
+            return
+        what, shot = undo.describe(*ends, self._option_names())
+        self._put_back(self.history.go(step), shot)
+        self._say(f"{'Undone' if step < 0 else 'Redone'}: {what}")
+
+    def _say(self, text: str):
+        self.statusBar().showMessage(text, 6000)
+
+    def _put_back(self, st: undo.State, shot: edits.EditShot | None = None):
+        """Everything as it stood then. `shot`: the one that changes, to show it."""
+        now, shows = st.window, self.selected
+        self.settle_timer.stop()
+        self.edit = None                        # nothing reacts to the controls while they are set
+        self.analysis = now["analysis"]
+        for key, v in now["settings"].items():
+            if v is None:
+                self.settings.remove(key)
+            else:
+                self.settings.setValue(key, v)
+        self.style = now["style"]
+        self._show_style()
+        if now["cube"] != self._cube:
+            self._offer_cube(*now["cube"])
+        self._film_last = now["film"]
+        self._set_grade(now["grade"])
+        self._show_song(now["song"])
+        self.bar_shift = now["bar_shift"]
+        for name, box in self._boxes().items():
+            v = now["boxes"][name]
+            box.blockSignals(True)
+            (box.setChecked if isinstance(box, QCheckBox) else box.setCurrentIndex if isinstance(box, QComboBox)
+             else box.setText if isinstance(box, QLineEdit) else box.setValue)(v)
+            box.blockSignals(False)
+            if name == "shape":
+                self._size_labels()
+        self.order_box.blockSignals(True)
+        self.order_box.setCurrentIndex(now["order"])
+        self.order_box.blockSignals(False)
+        self._set_target(now["seconds"])
+        self._exact = now["exact"]
+        for group, i in ((self.len_group, now["length"]), (self.end_group, now["end"])):
+            group.blockSignals(True)
+            group.button(i).setChecked(True)
+            group.blockSignals(False)
+        self.edit = st.put_back()
+        self._sync_edit()                       # (with what has become known since)
+        edits.correct_light(self.edit, self.lights)
+        self._show_size()
+        there = {id(s) for s in self.edit.shots}
+        self.selected = s = next((s for s in (shot, shows) if s is not None and id(s) in there), None)
+        self._itself = True                     # (going back is no new step)
+        try:
+            self.refresh()
+        finally:
+            self._itself = False
+        if s is not None:
+            self.strip.select(s)
+        if self.player.mode == "shot":
+            if s is None:
+                self.player.release()
+            elif s is not shows or self.player.window_ != (s.start, s.end):
+                end = s is shows and abs(self.player.window_[0] - s.start) < 1e-3       # (only its end moved)
+                self._show_shot(s, still="end" if end else "start")
+            else:
+                self._show_window(s)
 
     def _set_order_box(self, key):
         self.order_box.blockSignals(True)
@@ -2317,6 +2527,7 @@ class MainWindow(QMainWindow):
         self.settings.setValue("codec", self.codec_box.currentIndex())
         self._show_size()
         self._colour_state()
+        self._note()
 
     def _clips_4k(self) -> bool:
         a = self.analysis
@@ -2421,6 +2632,7 @@ class MainWindow(QMainWindow):
             self.recut()
             return
         self._busy(f"Picking the moments again for {lengths[0]:g}–{lengths[1]:g} s shots…", stop=False)
+        self._picking = True
         a = self.analysis
 
         def work(job):
@@ -2435,9 +2647,10 @@ class MainWindow(QMainWindow):
                 self.busy_bar.setValue(int(1000 * done / total))
 
         def done(b):
-            self._busy(None)
-            if self.analysis is not a:         # an edit was reopened meanwhile: this is for the old one
+            if job.cancelled():                # taken back, or another edit was opened meanwhile
                 return
+            self._picking = False
+            self._busy(None)
             self.analysis = b
             self.selected = None
             self._new_edit(self.edit)
@@ -2445,10 +2658,21 @@ class MainWindow(QMainWindow):
                 self._repick_timer.start()     # changed again while picking
 
         def failed(msg):
+            if job.cancelled():
+                return
+            self._picking = False
             self._busy(None)
             if msg:
                 self.problem(msg)
-        self.run_job("repick", work, progress, done, failed)
+        job = self.run_job("repick", work, progress, done, failed)
+
+    def _drop_repick(self):
+        """Picking the moments again, waiting or on its way, isn't wanted any more."""
+        self._repick_timer.stop()
+        if self._picking:
+            self._picking = False
+            self.jobs["repick"].cancel()
+            self._busy(None)
 
     def _toggle_shot(self, shot):
         self._by_hand(shot, lambda: setattr(shot, "user", not shot.enabled))
@@ -3113,6 +3337,7 @@ class MainWindow(QMainWindow):
     def _titles_changed(self, *_):
         if self.edit is not None and (self.player.mode == "preview" or self.preview_wanted):
             self.preview_timer.start(1200)      # once the typing stops
+        self._note()
 
     def _pulled(self, bar, a, b):
         """A yellow bar is being pulled (or the stretch between them): shows the shot's first picture, or
@@ -3150,6 +3375,11 @@ class MainWindow(QMainWindow):
         if self.player.mode == "compare":      # comparing goes on with the shot clicked
             self._compare(shot)
             return
+        self._show_shot(shot)
+
+    def _show_shot(self, shot, still: str = ""):
+        """Plays the shot from its clip's preview copy, or shows its first or last picture (`still`: "start"
+        or "end"); the play button then plays it."""
         if not proxies.ready(shot.clip):
             self.player.caption.setText(f"The preview copy of {short_name(shot.clip)} is still being made…")
             return
@@ -3160,9 +3390,14 @@ class MainWindow(QMainWindow):
         drag = (f"  ·  the {self._video_shape()} video keeps the bright window: drag it to move it"
                 if crop is not None else "")
         played = "" if abs(shot.speed - 1) < 1e-3 else f", {speed.describe(shot.speed)}"
-        self.player.show_shot(proxies.proxy_path(shot.clip), shot.start, shot.end,
-                              f"Shot from {short_name(shot.clip)}, {mmss(shot.start, True)} – "
-                              f"{mmss(shot.end, True)} ({state}{played}){drag}", rate=shot.speed)
+        caption = (f"Shot from {short_name(shot.clip)}, {mmss(shot.start, True)} – "
+                   f"{mmss(shot.end, True)} ({state}{played}){drag}")
+        file, a, b = proxies.proxy_path(shot.clip), shot.start, shot.end
+        if still:
+            self.player.show_still(file, a, b, a if still == "start" else max(a, b - LAST_PICTURE), caption,
+                                   rate=shot.speed)
+        else:
+            self.player.show_shot(file, a, b, caption, rate=shot.speed)
         self._show_window(shot)
 
     # ------------------------------------------------------------------ music
@@ -3173,13 +3408,20 @@ class MainWindow(QMainWindow):
         if f:
             self._load_song(Path(f), switch_to_song=self.song is None)
 
-    def _load_song(self, path: Path, switch_to_song=False):
+    def _load_song(self, path: Path, switch_to_song=False, by_itself=False):
+        """`by_itself`: the song of last time, for a new edit (nothing to undo)."""
         self.music_label.setText(f"Reading {path.name}…")
 
         def done(song):
-            self._set_song(song)
-            if switch_to_song and not self.len_target.isChecked():
-                self.len_song.setChecked(True)
+            if by_itself:
+                with self._by_itself():
+                    self.history.everywhere({"song": song}, {"song": song.path})
+                    self._set_song(song)
+                return
+            with self._one_step():
+                self._set_song(song)
+                if switch_to_song and not self.len_target.isChecked():
+                    self.len_song.setChecked(True)
         self.run_job("music", lambda job: music.load(path, with_beats=True), done=done,
                      failed=lambda msg: (self.music_label.setText("No music"), msg and self.problem(msg)))
 
@@ -3264,25 +3506,25 @@ class MainWindow(QMainWindow):
     def _set_song(self, song):
         if (song.path if song else None) != (self.song.path if self.song else None):
             self._set_nudge(0, 0)                   # a nudge belongs to the song it was made for
-        self.song = song
+        self._show_song(song)
         self.settings.setValue("music", str(song.path) if song else "")
-        if song:
-            text = f"<b>{song.name}</b>  ·  {mmss(song.duration)}"
-            if library.credit_for(song.path):
-                text += ("<br><span style='color:#9aa0a8'>Free music by Kevin MacLeod: the credit it needs "
-                         "is saved next to the video.</span>")
-            elif library.needs_no_credit(song.path):
-                origin = library._note(song.path).get("from") or library.FREEPD_NAME
-                text += f"<br><span style='color:#9aa0a8'>Public-domain music from {origin}: it needs no credit.</span>"
-            self.music_label.setText(text)
-        else:
-            self.music_label.setText("No music")
-            if self.len_song.isChecked():
-                self.len_picks.setChecked(True)
+        if song is None and self.len_song.isChecked():
+            self.len_picks.setChecked(True)
         if self._length_mode() == "song":
             self.recut()                       # as long as this song now
         else:
             self.refit()
+
+    def _show_song(self, song):
+        self.song = song
+        text = f"<b>{song.name}</b>  ·  {mmss(song.duration)}" if song else "No music"
+        if song and library.credit_for(song.path):
+            text += ("<br><span style='color:#9aa0a8'>Free music by Kevin MacLeod: the credit it needs "
+                     "is saved next to the video.</span>")
+        elif song and library.needs_no_credit(song.path):
+            origin = library._note(song.path).get("from") or library.FREEPD_NAME
+            text += f"<br><span style='color:#9aa0a8'>Public-domain music from {origin}: it needs no credit.</span>"
+        self.music_label.setText(text)
 
     def _set_nudge(self, offset_ms: int, bar_shift: int):
         self.beat_offset_box.blockSignals(True)
@@ -3389,6 +3631,7 @@ class MainWindow(QMainWindow):
         self.busy_bar.setValue(0)
         self.busy_stop.setVisible(on and stop)
         self.make_btn.setEnabled(not on)
+        self.premiere_btn.setEnabled(not on)
         for w in (self.preset_box, self.details):
             w.setEnabled(not on)
 
@@ -3516,24 +3759,7 @@ class MainWindow(QMainWindow):
             except OSError as ex:
                 log.warning("saving the edit: %s", ex)
                 kept = ""
-            if credit:
-                note = path.with_name(f"{path.stem} - music credit.txt")
-                try:
-                    note.write_text(library.credit_file_text(self.song.path if self.song else None) or credit + "\n",
-                                    encoding="utf-8")
-                    kept += (f"<br><br>The music is free with a credit: put this in the video's description "
-                             f"(it is also in “{note.name}”):<br><i>{credit.replace(chr(10), '<br>')}</i>")
-                except OSError as ex:
-                    log.warning("saving the music credit: %s", ex)
-                    kept += f"<br><br>The music needs this credit in the video's description:<br><i>{credit}</i>"
-            elif about_music:
-                note = path.with_name(f"{path.stem} - music.txt")
-                try:
-                    note.write_text(about_music, encoding="utf-8")
-                    kept += (f"<br><br>The music needs no credit. Where it came from is noted in “{note.name}”, "
-                             f"in case YouTube ever asks.")
-                except OSError as ex:
-                    log.warning("saving the music note: %s", ex)
+            kept += self._music_note(path, credit, about_music)
             box = QMessageBox(self)
             box.setWindowTitle("Reelcut")
             box.setText(f"<b>The video is ready.</b><br><br>{path.name}<br>{mmss(length)} · {size:,.0f} MB · "
@@ -3555,6 +3781,84 @@ class MainWindow(QMainWindow):
             self._busy(None)
             if msg:
                 self.problem(f"The video could not be made. Your edit is still open, and nothing in it is lost.\n\n{msg}",
+                             job.log)
+            else:
+                self.statusBar().showMessage("Stopped. Nothing was saved.", 8000)
+        job = self.run_job("render", work, progress, done, failed)
+
+    def _music_note(self, path, credit: str, about: str) -> str:
+        """Saves where the music came from beside a video or a timeline, with the credit it may need. What to say of it."""
+        if credit:
+            note = path.with_name(f"{path.stem} - music credit.txt")
+            shown = credit.replace(chr(10), "<br>")
+            try:
+                note.write_text(about or credit + "\n", encoding="utf-8")
+                return (f"<br><br>The music is free with a credit: put this in the video's description "
+                        f"(it is also in “{note.name}”):<br><i>{shown}</i>")
+            except OSError as ex:
+                log.warning("saving the music credit: %s", ex)
+                return f"<br><br>The music needs this credit in the video's description:<br><i>{shown}</i>"
+        if about:
+            note = path.with_name(f"{path.stem} - music.txt")
+            try:
+                note.write_text(about, encoding="utf-8")
+                return (f"<br><br>The music needs no credit. Where it came from is noted in “{note.name}”, "
+                        f"in case YouTube ever asks.")
+            except OSError as ex:
+                log.warning("saving the music note: %s", ex)
+        return ""
+
+    def make_timeline(self):
+        """The edit as a timeline for Premiere Pro (cutlist.py), saved where a video would be."""
+        e = self.edit
+        if e is None or not e.active():
+            QMessageBox.information(self, "Reelcut", "There are no shots ticked.")
+            return
+        w, h = self._video_size()
+        out = render.output_path(self.analysis.folder, end=" (Premiere).xml")
+        shots, mode, song = self._video_shots(), self._sound_mode(), self.song.duration if self.song else None
+        opts = render.RenderOptions(width=w, height=h, joins=e.joins(), titles=self._titles(), grade=self.grade,
+                                    **self._music_options())
+        credit = library.credit_for(self.song.path) if self.song and opts.music else ""
+        about_music = library.credit_file_text(self.song.path) if self.song and opts.music else ""
+        self.player.media.pause()
+        self._busy("Saving the timeline for Premiere Pro…")
+
+        def work(job):
+            if sound.wanted(shots, mode):
+                sound.listen(shots, job.progress.emit, job.cancelled)
+            return cutlist.write(out, shots, opts, mode, song)
+
+        def progress(p):
+            self.busy_label.setText(f"Listening for speech in the clips ({p[1] + 1} of {p[2]})…")
+
+        def done(path):
+            self._busy(None)
+            text = (f"<b>The timeline for Premiere Pro is ready.</b><br><br>{path.name}<br>{len(shots)} "
+                    f"shot{'s' * (len(shots) != 1)} · {mmss(render.video_length(shots, opts))}<br><br>Saved in {path.parent}"
+                    f"<br><br>In Premiere Pro, choose <b>File &gt; Import</b> and pick this file. The timeline uses your "
+                    f"original clips, so leave them where they are.")
+            if left := cutlist.left_out(shots, opts):
+                text += f"<br><br>Not in it: {listed(left)}. The shots are as they were filmed, for you to finish there."
+            if others := cutlist.other_transitions(shots, opts):
+                text += (f"<br><br>Premiere Pro can't read {listed(others, 'or')} from such a file: they are dissolves "
+                         f"there, just as long.")
+            if any(j.xfade == "fadeblack" for j in opts.joins):
+                text += ("<br><br>It may show a “Translation Report” about “Dip To Color” when you import. That is the "
+                         "fade through black, and it is as it should be.")
+            box = QMessageBox(self)
+            box.setWindowTitle("Reelcut")
+            box.setText(text + self._music_note(path, credit, about_music))
+            show = box.addButton("Show in folder", QMessageBox.ButtonRole.AcceptRole)
+            box.addButton("Close", QMessageBox.ButtonRole.RejectRole)
+            box.exec()
+            if box.clickedButton() is show:
+                subprocess.Popen(["explorer", "/select,", str(path)])
+
+        def failed(msg):
+            self._busy(None)
+            if msg:
+                self.problem(f"The timeline could not be saved. Your edit is still open, and nothing in it is lost.\n\n{msg}",
                              job.log)
             else:
                 self.statusBar().showMessage("Stopped. Nothing was saved.", 8000)

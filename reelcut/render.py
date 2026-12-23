@@ -110,15 +110,15 @@ def preview_options(video_shape: str = "wide", **kw) -> RenderOptions:
                          codec="h264", quality=27, preview=True, **kw)
 
 
-def output_path(folder: Path, name: str = "Reelcut") -> Path:
+def output_path(folder: Path, name: str = "Reelcut", end: str = ".mp4") -> Path:
     """A new file in an Output folder next to the clips; never overwrites anything."""
     out = folder / "Output"
     out.mkdir(exist_ok=True)
     stem = f"{name} {datetime.now():%Y-%m-%d %H-%M}"
-    p = out / f"{stem}.mp4"
+    p = out / f"{stem}{end}"
     n = 2
     while p.exists():
-        p = out / f"{stem} ({n}).mp4"
+        p = out / f"{stem} ({n}){end}"
         n += 1
     return p
 

@@ -51,7 +51,6 @@ says why when a video can't be made.
 
 New in 0.11: automatic updates and a "Check for updates" button, slow motion and speeding up, the
 options on tabs, over 1,100 songs that need no credit, and fewer good moments left out as repeats.
-Still to come: a cut list for Adobe Premiere Pro.
 
 ## What it does
 
@@ -153,7 +152,24 @@ video into the window), change anything, and make it again. The edit you are wor
 itself as well, a few seconds after every change: when you start Reelcut again, **Carry on with it**
 on the first page puts it back as you left it.
 
-Coming next: saving a cut list that Adobe Premiere Pro opens as a ready-made timeline.
+**Undo** and **Redo** (Ctrl+Z and Ctrl+Y, or the buttons above the picture) take back any change to the
+edit and bring it again: a shot's length, the order, the ticks, the style, the music, the colours, the
+text. Point at the button to see what it takes back. The last 100 changes are kept, until you start or
+open another edit.
+
+Want to go on in Adobe Premiere Pro? **Save as a timeline for Premiere Pro**, on the Video tab, saves a
+small file in the Output folder. In Premiere Pro, choose File > Import and pick it: you get the edit as a
+timeline with your original clips, every shot in its place to the frame, with its speed, the transitions,
+the window of a tall or square video, the music with its fades, and the clips' own sound.
+
+- The clips aren't copied, so leave them where they are.
+- The looks and colours, the steadying, the held exposure, the film texture and the text are not in it:
+  such a file can't hold them. Reelcut tells you what your edit has of these.
+- Premiere Pro reads only dissolves, fades through black and wipes from such a file. Any other transition
+  becomes a dissolve of the same length.
+
+It was tried with Premiere Pro 2027. The file is the older Final Cut Pro 7 kind (XML), which some other
+editing programs open too; those haven't been tried.
 
 ## What it needs
 
@@ -608,6 +624,8 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_speed.py`, `tools\test_turned.py` (clips filmed on their side, with small made-up clips),
 `tools\test_player.py` (the player, the yellow bars and the length box, in a window nobody sees),
 `tools\test_open_edit.py` (the open edit is never lost, with a stand-in for the AI),
+`tools\test_undo.py` (every change taken back and brought again, the same way),
+`tools\test_cutlist.py` (the timeline for Premiere Pro),
 `tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
 `tools\test_start.py` (one window at a time, and a version that can't be loaded),
 `tools\test_update.py` (automatic updates, against a web server on this PC

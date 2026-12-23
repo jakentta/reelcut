@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, QSizeF, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QPixmap
+from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPainterPath, QPen, QPixmap
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox,
@@ -85,6 +85,21 @@ class LengthBox(QTimeEdit):
             self._typed = False
             self._soon.start()
 
+    def drop_typing(self) -> bool:
+        """Undo in the middle of typing: the length is as it was. (False when none is being typed; one that
+        the arrows have just set is used at once.)"""
+        if not self._typed:
+            self._use()
+            return False
+        self._soon.stop()
+        self._typed = self._due = False
+        self.blockSignals(True)
+        self.setTime(self._used)
+        self.blockSignals(False)
+        self.setSelectedSection(self.currentSection())       # (ready for typing another one)
+        self.left.emit()
+        return True
+
     def _use(self):
         self._soon.stop()
         due, typed = self._due and self.time() != self._used, self._typed
@@ -94,6 +109,18 @@ class LengthBox(QTimeEdit):
             self.ready.emit()
         elif typed:
             self.left.emit()
+
+
+class UndoKeys(QObject):
+    """Text and number boxes keep Ctrl+Z to themselves, for the typing in them. Next to controls of every other
+    kind that would take back something else than what was changed last, so here the boxes let go of it."""
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.ShortcutOverride and (event.matches(QKeySequence.StandardKey.Undo)
+                                                             or event.matches(QKeySequence.StandardKey.Redo)):
+            event.ignore()
+            return True
+        return False
 
 
 class WheelGuard(QObject):
