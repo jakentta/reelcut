@@ -37,6 +37,8 @@ This is an early version. New in 0.13:
 - Film texture: a red-orange edge round bright lights (halation), a soft glow, and film grain.
 - A shot plays when you click it, not when the mouse passes over it.
 - While you pull a shot's yellow bar, you see the picture it would start or end on.
+- Sharper 4K videos (0.13.1): fields, trees and other fine detail keep more of it. The files are up to
+  twice as large and take no longer to make.
 
 New in 0.12: the edit you have open is saved by itself, clips filmed on their side come out the right way
 up, shots in which someone speaks keep their normal speed, long clips give more good moments, and Reelcut
