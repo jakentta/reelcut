@@ -29,18 +29,15 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
-This is an early version. New in 0.14:
+This is an early version. New in 0.15:
 
-- A shot you make longer or shorter keeps that length, and the other shots stay as they are: the video
-  gets longer or shorter instead. The same goes for ticking, unticking and moving a shot, and for its
-  speed.
-- "Keep this length", next to the set length, holds the video's length: then the other shots make up
-  for your changes.
-- With the cuts on the beat, a shot's yellow bars go from beat to beat, so the later cuts stay on the
-  music.
-- Another style keeps the changes you made by hand.
-- When the shots you chose can't add up to the length you ask for, the video comes as near to it as
-  they allow. (It used to be filled with all the footage there is.)
+- Undo and Redo: Ctrl+Z takes back your last change to the edit, whatever it was, and Ctrl+Y brings it
+  again. There are buttons for them above the picture.
+- "Save as a timeline for Premiere Pro", on the Video tab: go on with the edit in Adobe Premiere Pro, with
+  every shot, speed and transition in its place and your original clips on the timeline.
+
+New in 0.14: a shot you change by hand keeps its length and leaves the other shots alone, "Keep this
+length", yellow bars that go from beat to beat, and another style keeps the changes you made by hand.
 
 New in 0.13: colour looks that can be combined, four new looks, film texture, shots that play when you
 click them, the picture shown while you pull a yellow bar, and sharper 4K videos (0.13.1).
