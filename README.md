@@ -29,10 +29,11 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
-This is an early version. New in 0.19:
+This is an early version. New in 0.20:
 
-- What is said in the clips, as text while you edit: an AI on your PC writes it down, and the Speech tab lists
-  it with its times. Click a line to hear it.
+- Subtitles from what is said in the clips: as a file for YouTube, or in the picture itself.
+
+New in 0.19: what is said in the clips, as text while you edit.
 
 New in 0.18: much more free music, a timeline to skip through a song, and a search box for the songs.
 
