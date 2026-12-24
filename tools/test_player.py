@@ -81,6 +81,39 @@ def test_a_shot_plays_once_and_stops():
     p.media.stop()
 
 
+def test_a_preview_with_sound_stops_at_its_end():
+    """Qt's player hangs at the very end of a file with sound (6.12.1): if it does, this ends the test run."""
+    import faulthandler
+    whole = HOME / "with sound.mp4"
+    subprocess.run([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-i", str(CLIP), "-f", "lavfi", "-i",
+                    "sine=frequency=300:duration=6", "-c:v", "copy", "-c:a", "aac", "-y", str(whole)], check=True)
+    faulthandler.dump_traceback_later(60, exit=True)
+    p = new_player()
+    p.audio.setVolume(0.0)
+    p.show_preview(whole, [0.0, 3.0], at=4.0)
+    assert wait(lambda: p._finished, 6), p.places[-3:]
+    wait(lambda: False, 1.0)
+    assert p.media.playbackState() == State.PausedState and p.slider.value() == p.slider.maximum()
+    assert p.pictures[-1] is not None and p.pictures[-1] > 5.6, p.pictures[-3:]
+    # Play: from the beginning. Back to the beginning from close to the end: it plays on.
+    p.places.clear()
+    p.toggle()
+    assert wait(lambda: p.media.isPlaying() and p.places and 0.3 < p.places[-1] < 2, 4), p.places[-3:]
+    p.seek(5.3)
+    assert wait(lambda: p.places[-1] > 5.35, 3)
+    p.seek(0.0)
+    assert wait(lambda: 0.6 < p.places[-1] < 2, 3) and p.media.isPlaying() and not p._finished, p.places[-3:]
+    # Should a report be missed at the end, it begins again by itself: that counts as the end as well.
+    p.seek(3.0)
+    wait(lambda: False, 1.2)
+    p._was = 5900
+    p._position(40)
+    wait(lambda: False, 0.5)
+    assert p._finished and p.media.playbackState() == State.PausedState and p.pictures[-1] > 5.6, p.pictures[-3:]
+    p.release()
+    faulthandler.cancel_dump_traceback_later()
+
+
 def test_the_next_shot_plays_after_one_has_ended():
     p = new_player()
     p.show_shot(CLIP, 1.0, 1.6, "one")

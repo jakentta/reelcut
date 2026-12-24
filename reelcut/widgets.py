@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+import time
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, QSizeF, Qt, QTimer, QUrl, Signal
@@ -1109,6 +1110,11 @@ class Player(QWidget):
         self.media = QMediaPlayer(self)
         self.audio = QAudioOutput(self)
         self.media.setAudioOutput(self.audio)
+        # Qt's player (6.12.1) can hang, and the window with it, when a file with sound comes to its very end.
+        # Set to repeat it never gets there: Reelcut stops it itself, just before (see _position).
+        self.media.setLoops(QMediaPlayer.Loops.Infinite)
+        self._was = 0                   # where it was at the last report (ms)
+        self._jumped = 0.0              # when it was last sent somewhere else
         self.stack = QStackedWidget()
         self.hint = QLabel("Press Preview to watch the whole video.\n"
                            "Click a shot below to see just that shot.")
@@ -1228,7 +1234,7 @@ class Player(QWidget):
         self._still_due.start()
         d = self.media.duration() / 1000        # (at the file's very end the player shows black)
         # (5 ms on: at the very moment one picture gives way to the next, the player shows the old one.)
-        self.media.setPosition(int(1000 * (min(at + 0.005, d - 0.05) if d > 0 else at + 0.005)))
+        self._jump(int(1000 * (min(at + 0.005, d - 0.05) if d > 0 else at + 0.005)))
         if self.media.playbackState() == QMediaPlayer.PlaybackState.StoppedState:
             self.media.pause()                  # a file just opened shows nothing until it plays or waits
 
@@ -1285,7 +1291,7 @@ class Player(QWidget):
             self._pending = (at, play)
             self.media.setSource(QUrl.fromLocalFile(str(path)))
         else:
-            self.media.setPosition(int(at * 1000))
+            self._jump(int(at * 1000))
             if play:
                 self.media.play()
         self._duration(self.media.duration())
@@ -1300,7 +1306,7 @@ class Player(QWidget):
         if self._still is not None:
             self._seek_still(self._still)
             return
-        self.media.setPosition(int(at * 1000))
+        self._jump(int(at * 1000))
         if play:
             self.media.play()
 
@@ -1316,6 +1322,10 @@ class Player(QWidget):
         self.stack.setCurrentWidget(self.hint)
 
     # Controls
+    def _jump(self, ms: int):
+        self._jumped = time.monotonic()
+        self.media.setPosition(ms)
+
     def toggle(self):
         if self.mode == "compare":           # play: back to the Preview or the shot, playing
             self.resume = True
@@ -1328,12 +1338,13 @@ class Player(QWidget):
             if self._finished:               # the shot was played to its end (or stood still): from its start
                 self._finished = False
                 self._still = self._next_still = None
-                self.media.setPosition(int(self.window_[0] * 1000))
+                self._jump(int(self.window_[0] * 1000) if self.mode == "shot" else 0)
             self.media.play()
 
     def seek(self, t: float):
         if self.mode == "preview":
-            self.media.setPosition(int(t * 1000))
+            self._finished = False
+            self._jump(int(t * 1000))
 
     def prev_shot(self):
         if self.mode == "compare":
@@ -1341,11 +1352,12 @@ class Player(QWidget):
             return
         pos = self.media.position() / 1000
         if self.mode == "preview":
+            self._finished = False
             earlier = [m for m in self.marks if m < pos - 0.6]
-            self.media.setPosition(int((earlier[-1] if earlier else 0) * 1000))
+            self._jump(int((earlier[-1] if earlier else 0) * 1000))
         else:
             self._finished = False
-            self.media.setPosition(int(self.window_[0] * 1000))
+            self._jump(int(self.window_[0] * 1000))
 
     def next_shot(self):
         if self.mode == "compare":
@@ -1355,11 +1367,12 @@ class Player(QWidget):
         if self.mode == "preview":
             later = [m for m in self.marks if m > pos + 0.05]
             if later:
-                self.media.setPosition(int(later[0] * 1000))
+                self._finished = False
+                self._jump(int(later[0] * 1000))
 
     def _slider_moved(self, v):
         self._finished = False
-        self.media.setPosition(v + (int(self.window_[0] * 1000) if self.mode == "shot" else 0))
+        self._jump(v + (int(self.window_[0] * 1000) if self.mode == "shot" else 0))
 
     def _slider_released(self):
         self._dragging = False
@@ -1376,35 +1389,57 @@ class Player(QWidget):
         if self.mode == "compare":
             return
         t = ms / 1000
+        whole, was, self._was = self.media.duration(), self._was, ms
+        if whole > 0 and not self._finished and not self._dragging and self._pending is None \
+                and was > whole - 1000 and ms < 500 and self.media.isPlaying() \
+                and time.monotonic() - self._jumped > 1:
+            self._over(back=True)               # it ran past its end and began again
+            return
         if self.mode == "shot":
             a, b = self.window_
             if self._finished or self.media.duration() <= 0:        # (0: the file is still opening)
                 return
             if t < a - 0.5:
-                self.media.setPosition(int(a * 1000))     # the file has just opened, at its beginning
+                self._jump(int(a * 1000))     # the file has just opened, at its beginning
                 return
             # Played once: stop on its last picture. (Before the file's own end: there Qt's player
             # lets go of the picture and shows black.)
             if t >= min(b - 0.03, self.media.duration() / 1000 - 0.12) and not self._dragging:
-                self._finished = True
-                self.slider.setValue(self.slider.maximum())
-                self.time.setText(f"{mmss(b - a, True)} / {mmss(b - a, True)}")
-                # (Not from inside Qt's own signal, as in _status; and not if another shot came up.)
-                QTimer.singleShot(0, self._stay)
+                self._over()
                 return
             if not self._dragging:
                 self.slider.setValue(int((t - a) * 1000))
             self.time.setText(f"{mmss(t - a, True)} / {mmss(b - a, True)}")
         else:
+            if self._finished:
+                return
+            if whole > 0 and ms >= whole - 120 and not self._dragging and self.media.isPlaying():
+                self._over()
+                return
             if not self._dragging:
                 self.slider.setValue(ms)
             self.time.setText(f"{mmss(t)} / {mmss(self.media.duration() / 1000)}")
             self.position.emit(t)
 
-    def _stay(self):
+    def _over(self, back: bool = False):
+        """The shot or the Preview has played to its end. `back`: a little too far, so its last picture
+        has to be fetched again."""
+        self._finished = True
+        self.slider.setValue(self.slider.maximum())
+        a, b = self.window_ if self.mode == "shot" else (0.0, self.media.duration() / 1000)
+        tenths = self.mode == "shot"
+        self.time.setText(f"{mmss(b - a, tenths)} / {mmss(b - a, tenths)}")
+        if not tenths:
+            self.position.emit(b)
+        # (Not from inside Qt's own signal, as in _status; and not if another shot came up.)
+        QTimer.singleShot(0, lambda: self._stay(back))
+
+    def _stay(self, back: bool = False):
         """The shot has played: its last picture stays (unless another shot came up meanwhile)."""
         if self._finished and self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.media.pause()
+            if back:
+                self._jump(max(0, self.media.duration() - 120))
 
     def _state(self, st):
         icon = (QStyle.StandardPixmap.SP_MediaPause if st == QMediaPlayer.PlaybackState.PlayingState
