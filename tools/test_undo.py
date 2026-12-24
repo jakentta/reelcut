@@ -301,8 +301,11 @@ def in_the_window():
     step("title", lambda: w.title_edit.setText("One"), "the title")
     step("under it", lambda: w.subtitle_edit.setText("Two"), "the text under the title")
     step("end", lambda: w.end_edit.setText("Three"), "the text at the end")
+    step("subtitles", lambda: w.said_tab.as_file.setChecked(True), "the subtitles as a file")
+    step("in the picture", lambda: w.said_tab.in_picture.setChecked(True), "the subtitles in the picture")
     missing = {"pin", "talking", "on_beat", "beat_speed", "beats", "sound", "even", "hold", "steady", "slow", "fast", "rate",
-               "shape", "size", "codec", "title", "subtitle", "end_text"} ^ (w._boxes().keys() - {"rate_talk"})
+               "shape", "size", "codec", "title", "subtitle", "end_text",
+               "said_file", "said_picture"} ^ (w._boxes().keys() - {"rate_talk"})
     assert not missing, missing
     print(f"ok   every option ({len(done)} steps in all, each back and forth)")
 

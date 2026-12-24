@@ -78,6 +78,17 @@ class SaidTab(QWidget):
         self.fix.clicked.connect(lambda: self.correct.emit(self.list.currentItem().data(Qt.ItemDataRole.UserRole)))
         row.addWidget(self.fix)
         inner.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Subtitles:"))
+        self.as_file, self.in_picture = QCheckBox("As a file"), QCheckBox("In the picture")
+        self.as_file.setToolTip("“Make the video” also saves the text as a small .srt file next to the video. Add it to the "
+                                "video on YouTube, and viewers can turn the subtitles on and off.")
+        self.in_picture.setToolTip("The text becomes part of the video itself: everybody sees it, and it can't be turned "
+                                   "off. The Preview shows it too.")
+        for b in (self.as_file, self.in_picture):
+            row.addWidget(b)
+        row.addStretch(1)
+        inner.addLayout(row)
         lay.addWidget(self.body, 1)
         self.rows: list[words.Row] = []
         self.body.setVisible(on)

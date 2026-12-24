@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QCh
                                QSlider, QSpinBox, QSplitter, QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 from . import (ai, camera, film, library, light, looks, media, music, paths, pipeline, project, proxies, render,
-               shape, sound, space, standout, steady, styles, titles, update)
+               shape, sound, space, standout, steady, styles, subtitles, titles, update)
 from . import edit as edits
 from . import views as viewmod
 from . import finder, spacebox
@@ -47,7 +47,7 @@ ORDERS = [("time", "In the order they were filmed"), ("music", "Best shot on the
 REMEMBERED = ("preset", "custom_style", "order", "length_mode", "target_seconds", "pin_length", "music", "music_end",
               "on_beat", "beat_speed", "clip_sound", "shape", "size", "size_tall", "size_square", "codec", "colour",
               "even_light", "hold_exposure", "steady", "slow_motion", "speed_up", "slow_high_rate", "slow_speech",
-              "talking", "look_file", "look_file_name")
+              "talking", "look_file", "look_file_name", "subtitles_file", "subtitles_picture")
                              # the choices the next video starts with: Undo takes them back too
 LAST_PICTURE = 0.02          # a shot's last picture is this long before its end (at 60 frames a second)
 STAGES = {
@@ -641,6 +641,12 @@ class MainWindow(QMainWindow):
             box.blockSignals(True)
             box.setText(text)
             box.blockSignals(False)
+        if saved.subtitles and words.ready():       # (they need the text; without its AI, see the note below)
+            self.said_tab.on.setChecked(True)
+        for name, box in self._subtitle_boxes().items():
+            box.blockSignals(True)
+            box.setChecked(name in saved.subtitles)
+            box.blockSignals(False)
         i = self.codec_box.findData(saved.codec)
         if i >= 0:                                  # (nor the saved codec)
             self.codec_box.blockSignals(True)
@@ -706,6 +712,8 @@ class MainWindow(QMainWindow):
         if saved.before_talking and not a.scorer.ground and any(c.audio and not c.is_drone for c in a.clips):
             text.append("an older Reelcut chose its moments, without the parts where someone talks to the camera: to have "
                         "them chosen anew, go back to the clips and start again")
+        if saved.subtitles and not self.said_tab.on.isChecked():
+            text.append("it has subtitles: to have them again, tick “Show what is said, as text” on the tab Speech")
         self.reopen_note = "; ".join(text)
         # What is saved of it already stays as it is until something is changed: with a clip not found
         # (its disk is off, say), saving at once would drop that clip's shots for good.
@@ -718,7 +726,8 @@ class MainWindow(QMainWindow):
                                 self.song.path if self.song else None, self._video_size(), self.codec_box.currentData(),
                                 self.settings.value("colour", "hdr"), video, shots, clip_sound=self._sound_mode(),
                                 music_credit=credit, beat_offset=self.beat_offset_box.value(),
-                                bar_shift=self.bar_shift, titles=self._titles())
+                                bar_shift=self.bar_shift, titles=self._titles(),
+                                subtitles=self._subtitles())
 
     def _edit_now(self) -> dict | None:
         """The open edit, to compare with what was saved last."""
@@ -1144,6 +1153,8 @@ class MainWindow(QMainWindow):
         else:
             self._stop_words()
             self._show_words()
+        if self.said_tab.in_picture.isChecked():
+            self._said_anew(True)
 
     def _write_words(self):
         """Writes down what is said in the clips on the page (words.py), on the processor and away from the
@@ -1197,6 +1208,7 @@ class MainWindow(QMainWindow):
             self._words_at = None
             self._words_note = f"This could not be written down for {listed(missed)}." if missed else ""
             self._show_words()
+            self._said_anew()
 
         def failed(msg):
             if self._words_run is not run:
@@ -1326,6 +1338,56 @@ class MainWindow(QMainWindow):
         self.words[row.key] = new
         self.player.said.clear()
         self._show_words()
+        self._said_anew()
+
+    def _subtitle_boxes(self) -> dict:
+        return {"file": self.said_tab.as_file, "picture": self.said_tab.in_picture}
+
+    def _subtitles(self) -> tuple[str, ...]:
+        """How the subtitles are wanted (subtitles.py). None without the text they are made of."""
+        return tuple(k for k, b in self._subtitle_boxes().items() if b.isChecked()) if self.said_tab.on.isChecked() else ()
+
+    def _subtitles_turned(self, name: str, on: bool):
+        self.settings.setValue(f"subtitles_{name}", on)
+        if name == "picture":
+            self._said_anew(True)
+        self._note()
+
+    def _said_anew(self, turned: bool = False):
+        """The Preview is made again when the subtitles in its picture change."""
+        if self.edit is not None and (turned or "picture" in self._subtitles()) and (
+                self.player.mode == "preview" or self.preview_wanted):
+            self.preview_timer.start()
+
+    def _cues(self, shots, opts, mode: str) -> list[subtitles.Cue]:
+        return subtitles.cues(shots, opts.joins, dict(self.words), render.video_length(shots, opts), mode, opts.width, opts.height)
+
+    def _await_words(self, job, shots):
+        """In a job: what is said in these shots is still being written down, and the subtitles need it."""
+        todo = {s.clip.key for s in shots if s.clip.audio}
+        while todo - self.words.keys() and (self._words_at is not None or (not self._copied and self.is_busy("proxies"))):
+            if job.cancelled():
+                raise media.Cancelled
+            job.progress.emit(("said",))
+            time.sleep(0.3)
+
+    def _subtitle_note(self, cues, shots, path, said, mode) -> str:
+        """Saves the subtitles beside a video or a timeline, if they are wanted as a file. What to say of them."""
+        if not said:
+            return ""
+        missing = {s.clip.key: short_name(s.clip) for s in shots if s.clip.audio and s.clip.key not in self.words}
+        without = f" What is said in {listed(list(missing.values()))} could not be written down, so it isn't in them." if missing else ""
+        if not cues:
+            return "<br><br>There are no subtitles: " + (
+                "the clips' sound is turned off (on the tab Music and sound)." if mode == "off"
+                else "what is said could not be written down." if missing else "nothing is said in the video.")
+        if "file" not in said:
+            return without and f"<br><br>The subtitles are in the picture.{without}"
+        try:
+            return f"<br><br>The subtitles are in “{subtitles.save(cues, path).name}”.{without}"
+        except OSError as ex:
+            log.warning("saving the subtitles: %s", ex)
+            return f"<br><br>The subtitles could not be saved: {ex}"
 
     def _analysis_progress(self, p):
         if p[0] == "say":
@@ -1992,6 +2054,9 @@ class MainWindow(QMainWindow):
         self.said_tab.showing.connect(self._show_words)
         self.said_tab.chosen.connect(self._play_line)
         self.said_tab.correct.connect(self._correct_line)
+        for name, box in self._subtitle_boxes().items():
+            box.setChecked(self.settings.value(f"subtitles_{name}", False, type=bool))
+            box.toggled.connect(lambda on, name=name: self._subtitles_turned(name, on))
         tab("Speech").addWidget(self.said_tab, 1)
         self.player.said.setVisible(self.said_tab.on.isChecked())
         self._show_words()
@@ -2574,7 +2639,7 @@ class MainWindow(QMainWindow):
                 "steady": self.steady_box, "slow": self.slow_box, "fast": self.fast_box, "rate": self.rate_box,
                 "rate_talk": self.rate_talk_box, "shape": self.shape_box, "size": self.size_box,
                 "codec": self.codec_box, "title": self.title_edit, "subtitle": self.subtitle_edit,
-                "end_text": self.end_edit}
+                "end_text": self.end_edit, "said_file": self.said_tab.as_file, "said_picture": self.said_tab.in_picture}
 
     def _controls(self) -> dict:
         """What every control on this page shows, and the settings they are remembered in."""
@@ -2606,6 +2671,7 @@ class MainWindow(QMainWindow):
                 "grade": "the colours", "sound": "the sound from the clips", "music_end": "how the music ends",
                 "beats": "moving the beats", "bars": "where the bars start",
                 "title": "the title", "subtitle": "the text under the title", "end_text": "the text at the end",
+                "said_file": "the subtitles as a file", "said_picture": "the subtitles in the picture",
                 **quoted("pin", "talking", "on_beat", "beat_speed", "even", "hold", "steady", "slow", "fast", "rate"),
                 "rate_talk": "half speed where someone speaks",
                 "order": "the order of the shots", "length": "the length of the video"}
@@ -3989,6 +4055,9 @@ class MainWindow(QMainWindow):
         shots = self._video_shots()
         opts = render.preview_options(self._video_shape(), joins=e.joins(), titles=self._titles(), grade=self.grade,
                                       **self._music_options())
+        burn, mode = "picture" in self._subtitles(), self._sound_mode()
+        if burn:                                # (as far as it has been written down: more comes when it is)
+            opts.subtitles = self._cues(shots, opts, mode)
         marks = e.starts()
         self.preview_n += 1
         out = self.preview_dir / f"preview-{self.preview_n}.mp4"
@@ -4060,11 +4129,18 @@ class MainWindow(QMainWindow):
         credit = library.credit_for(self.song.path) if self.song and opts.music else ""
         about_music = library.credit_file_text(self.song.path) if self.song and opts.music else ""
         saved = self._snapshot(out, shots, credit)
+        said, mode = self._subtitles(), self._sound_mode()
         self._busy(f"Making the {name} video from the original clips…")
         t0 = time.time()
+        cues: list[subtitles.Cue] = []
 
         def work(job):
             self.server.stop()     # all of the graphics card for the video
+            if said:
+                self._await_words(job, shots)
+                cues[:] = self._cues(shots, opts, mode)
+                if "picture" in said:
+                    opts.subtitles = cues
             track = self._soundtrack(job, shots, opts)
             try:
                 render.render(shots, out, opts, progress=job.progress.emit, cancel=job.cancelled)
@@ -4074,6 +4150,9 @@ class MainWindow(QMainWindow):
             return out
 
         def progress(f):
+            if f == ("said",):
+                self.busy_label.setText("Waiting for what is said to be written down, for the subtitles…")
+                return
             if isinstance(f, tuple):
                 self.busy_label.setText(f"Listening for speech in the clips ({f[1] + 1} of {f[2]})…"
                                         if f[0] == "speech" else "Mixing the sound…")
@@ -4093,6 +4172,7 @@ class MainWindow(QMainWindow):
             except OSError as ex:
                 log.warning("saving the edit: %s", ex)
                 kept = ""
+            kept += self._subtitle_note(cues, shots, path, said, mode)
             kept += self._music_note(path, credit, about_music)
             box = QMessageBox(self)
             box.setWindowTitle("Reelcut")
@@ -4157,14 +4237,19 @@ class MainWindow(QMainWindow):
         about_music = library.credit_file_text(self.song.path) if self.song and opts.music else ""
         self.player.media.pause()
         self._busy("Saving the timeline for Premiere Pro…")
+        said, cues = self._subtitles(), []
 
         def work(job):
             if sound.wanted(shots, mode):
                 sound.listen(shots, job.progress.emit, job.cancelled)
+            if said:
+                self._await_words(job, shots)
+                cues[:] = self._cues(shots, opts, mode)
             return cutlist.write(out, shots, opts, mode, song)
 
         def progress(p):
-            self.busy_label.setText(f"Listening for speech in the clips ({p[1] + 1} of {p[2]})…")
+            self.busy_label.setText("Waiting for what is said to be written down, for the subtitles…" if p[0] == "said" else
+                                    f"Listening for speech in the clips ({p[1] + 1} of {p[2]})…")
 
         def done(path):
             self._busy(None)
@@ -4180,6 +4265,10 @@ class MainWindow(QMainWindow):
             if any(j.xfade == "fadeblack" for j in opts.joins):
                 text += ("<br><br>It may show a “Translation Report” about “Dip To Color” when you import. That is the "
                          "fade through black, and it is as it should be.")
+            if said:                            # (Premiere Pro takes them as a file, whichever way was ticked)
+                text += self._subtitle_note(cues, shots, path, ("file",), mode)
+                if cues:
+                    text += " Import that file as well, and drag it onto the timeline."
             box = QMessageBox(self)
             box.setWindowTitle("Reelcut")
             box.setText(text + self._music_note(path, credit, about_music))

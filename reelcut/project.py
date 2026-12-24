@@ -65,6 +65,7 @@ class Saved:
     beat_offset: int = 0           # the user's nudge to the beats, in thousandths of a second
     bar_shift: int = 0             # ... and how many beats later the bars start
     titles: Titles = field(default_factory=Titles)   # text at the start and the end (videos before it had none)
+    subtitles: tuple[str, ...] = ()    # what is said: as a "file", in the "picture", or both (see subtitles.py)
     grade: Grade = field(default_factory=Grade)      # the colour looks and sliders (videos before it had none)
     converted: dict[int, tuple[str, str]] = field(default_factory=dict)   # flat clips (by number) and the file
                                    # that turned each into normal colour: its copy's name, and its own name
@@ -132,7 +133,7 @@ def _shot(s: edits.EditShot, clip_index: dict[str, int], shot_index: dict[int, i
 def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | None,
              size: tuple[int, int], codec: str, colour: str, video: Path, video_shots: list,
              clip_sound: str = "off", music_credit: str = "", beat_offset: int = 0, bar_shift: int = 0,
-             titles: Titles | None = None) -> dict:
+             titles: Titles | None = None, subtitles: tuple[str, ...] = ()) -> dict:
     """Everything needed to reopen the edit, taken when the video is started (the edit may
     change while it is being made). `video_shots` are the render.Shot objects that went in."""
     clip_index = {c.key: i for i, c in enumerate(clips)}
@@ -170,6 +171,7 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
         "clip_sound": clip_sound,
         "music_credit": music_credit,
         **({"titles": titles.to_dict()} if titles else {}),
+        **({"subtitles": list(subtitles)} if subtitles else {}),
         **({"look": edit.grade.to_dict()} if edit.grade != Grade() else {}),
         "shots": [_shot(s, clip_index, shot_index) for s in edit.shots],
         # A record of exactly what is in the video, shot by shot, and how each joins the next.
@@ -225,6 +227,7 @@ def load(path: Path) -> Saved:
             on_beat=bool(d.get("on_beat", False)), beat_offset=int(d.get("beat_offset", 0)),
             bar_shift=int(d.get("bar_shift", 0)) % 4,
             titles=Titles.from_dict(d.get("titles") if isinstance(d.get("titles"), dict) else None),
+            subtitles=tuple(x for x in ("file", "picture") if x in (d.get("subtitles") or ())),
             grade=Grade.from_dict(d.get("look")),
             converted={int(i): (str(v[0]), str(v[1])) for i, v in (d.get("converted") or {}).items()},
             slow_motion=bool(d.get("slow_motion", False)), speed_up=bool(d.get("speed_up", False)),

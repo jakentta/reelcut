@@ -16,6 +16,7 @@ One ffmpeg run does it all, so the footage is compressed only once:
     on, see styles.py), the video fades in from black and out to black,
   - film's halation, glow and grain, if chosen, go over the joined picture (see film.py),
   - the title and the end text, if any, fade in and out over the picture (see titles.py),
+  - the subtitles, if they are to be in the picture, go over that (see subtitles.py),
   - the music is laid underneath, faded in and out, and cut to the video's length; or, when the
     clips' own sound is kept, the finished soundtrack from sound.py is used instead,
   - the result is compressed on the graphics card (NVENC).
@@ -43,7 +44,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import film, light, looks, paths, proxies, shape, steady, titles
+from . import film, light, looks, paths, proxies, shape, steady, subtitles, titles
 from .colour import hlg_filter
 from .media import NO_WINDOW, Cancelled, Clip
 from .music import MUSIC_EXTENSIONS
@@ -92,6 +93,7 @@ class RenderOptions:
     preview: bool = False            # made from the small preview copies
     hdr: bool = False                # keep HLG HDR (every shot must be HLG); always H.265 10-bit
     titles: "titles.Titles | None" = None   # text at the start and the end
+    subtitles: list = field(default_factory=list)   # subtitles.Cue: drawn in the picture
     grade: looks.Grade = field(default_factory=looks.Grade)   # the colour looks and sliders (looks.py, film.py)
 
 
@@ -179,6 +181,11 @@ def luts_dir() -> Path:
 
 
 HOLD_STEP = 0.02     # stops: the held exposure changes in steps this small (1.4 %, too little to see)
+
+
+def _subtitle_dir(out: Path) -> Path:
+    """Where the pictures of this video's subtitles are while it is made."""
+    return luts_dir() / f"said-{hashlib.sha1(str(out).encode()).hexdigest()[:10]}"
 
 
 def _rate(s: Shot, opts: RenderOptions) -> float:
@@ -386,6 +393,9 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
     for c in cards:
         cmd += ["-loop", "1", "-framerate", f"{fps.numerator}/{fps.denominator}", "-t", f"{c.end - c.start:.3f}",
                 "-i", str(c.path.absolute())]
+    said = subtitles.stream(opts.subtitles, opts.width, opts.height, opts.hdr, _subtitle_dir(out))
+    if said:
+        cmd += ["-f", "concat", "-safe", "0", "-i", str(said.list.absolute())]
 
     counts = _frame_counts(shots, joins, fps)
     parts = [_shot_filter(i, s, opts, fps, counts[i]) for i, s in enumerate(shots)]
@@ -413,6 +423,10 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
                      f"setpts=PTS-STARTPTS+{c.start:.3f}/TB[t{k}]")
         parts.append(f"[{last}][t{k}]overlay=x=(W-w)/2:y=(H-h)/2:eof_action=pass:repeatlast=0:format=auto[o{k}]")
         last = f"o{k}"
+    if said:
+        parts.append(f"[{inputs + len(cards)}:v]format=rgba[said]")
+        parts.append(f"[{last}][said]overlay=x={said.x}:y={said.y}:eof_action=pass:repeatlast=0:format=auto[os]")
+        last = "os"
     fades = []
     if opts.fade_in:
         fades.append(f"fade=t=in:st=0:d={opts.fade_in:.3f}")
@@ -526,6 +540,14 @@ _TIME = re.compile(r"out_time_us=(\d+)")
 
 def render(shots: list[Shot], out: Path, opts: RenderOptions, progress=None, cancel=None) -> Path:
     """Makes the video. `progress(fraction)` is called as it goes; `cancel()` stops it."""
+    try:
+        return _render(shots, out, opts, progress, cancel)
+    finally:
+        if opts.subtitles:
+            shutil.rmtree(_subtitle_dir(out), ignore_errors=True)
+
+
+def _render(shots, out, opts, progress, cancel) -> Path:
     cmd, length = build_command(shots, out, opts)
     # The filter description goes in a file: with many shots it can pass Windows' limit on the
     # length of a command.

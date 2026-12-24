@@ -181,7 +181,16 @@ lists them line by line with their times: in the video, or in the whole clip of 
 isn't in the video is grey). Click a line to hear it, and put right what was misheard with "Correct the
 text…". It knows 25 European languages, English and Finnish among them, and hears by itself which one is
 spoken. Expect mistakes where there is wind, water or a distant voice, and more of them in Finnish than in
-English. The text is only for you while you edit: it doesn't go into the video.
+English.
+
+**Subtitles** from that text, at the bottom of the same tab:
+
+- *As a file* saves a small .srt file next to the video, with the same name. Add it to the video on YouTube, and
+  viewers can turn the subtitles on and off.
+- *In the picture* makes them part of the video, also in the Preview. Everybody sees them, and they can't be
+  turned off.
+
+They hold your corrections, and only what is heard in the video. A timeline for Premiere Pro gets the file too.
 
 Want to go on in Adobe Premiere Pro? **Save as a timeline for Premiere Pro**, on the Video tab, saves a
 small file in the Output folder. In Premiere Pro, choose File > Import and pick it: you get the edit as a
@@ -638,6 +647,13 @@ Also tried on real clips with English and Finnish mixed: Whisper large-v3-turbo 
 processor, and it wrote things nobody said where there was only noise) and Canary 1B v2 (it has to be told
 the language, and translates when told the wrong one).
 
+**Subtitles** (`reelcut\subtitles.py`). The words inside the shots, at their places in the video, divided to be
+read at a glance: two lines at most of 42 letters (30 in a tall or square video), at least a second on screen if
+there is room and seven at most, and gone when the shot is. None where the clip's own sound isn't heard. In the
+picture they are one stream of pictures laid over the video, however many there are, so they cost next to no
+time (one second on top of 36 for 19 seconds of 4K). In a tall video they sit a fifth of the way up, clear of what
+phones put over the bottom.
+
 **Speed.** A shot's speed never changes its length in the video, only how much of its clip it
 shows (its length times its speed). So the edit is fitted first as if every clip played as filmed
 (the lengths, the cuts on the beat and the total stay as they were), and the speeds come after.
@@ -703,7 +719,8 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_open_edit.py` (the open edit is never lost, with a stand-in for the AI),
 `tools\test_undo.py` (every change taken back and brought again, the same way),
 `tools\test_cutlist.py` (the timeline for Premiere Pro),
-`tools\test_words.py` (writing down what is said, and the Speech tab), `tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
+`tools\test_words.py` (writing down what is said, and the Speech tab), `tools\test_subtitles.py` (subtitles as a file
+and in the picture), `tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
 `tools\test_start.py` (one window at a time, and a version that can't be loaded),
 `tools\test_update.py` (automatic updates, against a web server on this PC
 with a throw-away key, including the hidden install and roll-back scripts),
