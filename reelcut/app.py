@@ -5,6 +5,7 @@ edit, watch a Preview, and make the 4K video.
 """
 from __future__ import annotations
 
+import html
 import json
 import logging
 import os
@@ -3539,10 +3540,10 @@ class MainWindow(QMainWindow):
         self.find_music_btn.setEnabled(False)
 
         def work(job):
-            tracks, missing = library.free_catalogue(), ""
+            tracks, missing = library.free_catalogue() + library.credited_catalogue(), ""
             try:
                 tracks += library.catalogue()
-            except library.LibraryError as ex:      # the music that needs no credit is still offered
+            except library.LibraryError as ex:      # the songs whose lists come with Reelcut are still offered
                 if not tracks:
                     raise
                 missing = str(ex)
@@ -3612,7 +3613,8 @@ class MainWindow(QMainWindow):
         self.song = song
         text = f"<b>{song.name}</b>  ·  {mmss(song.duration)}" if song else "No music"
         if song and library.credit_for(song.path):
-            text += ("<br><span style='color:#9aa0a8'>Free music by Kevin MacLeod: the credit it needs "
+            by = html.escape(str(library._note(song.path).get("composer") or library.COMPOSER))
+            text += (f"<br><span style='color:#9aa0a8'>Free music by {by}: the credit it needs "
                      "is saved next to the video.</span>")
         elif song and library.needs_no_credit(song.path):
             origin = library._note(song.path).get("from") or library.FREEPD_NAME

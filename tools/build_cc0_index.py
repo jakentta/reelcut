@@ -3,6 +3,7 @@ public domain (CC0) on the Free Music Archive (FMA), offered alongside FreePD's.
 
     python tools/build_cc0_index.py                (makes the whole list again, about 20 minutes)
     python tools/build_cc0_index.py --only-freepd  (only adds the quicker copies to freepd.json)
+    python tools/build_cc0_index.py --only-ondrosik  (only adds Ondrosik's songs, see below)
 
 Where the licence comes from: a song is listed only when its own FMA page, where the artist
 published it, says it "is licensed under a CC0 1.0 Universal License".
@@ -23,6 +24,10 @@ mistakes one recording of a piece for another and shows a false claim.
 The feel of each song (Bright, Calming...) is not written anywhere: tools/music_feels.py works it out
 from the artist's own words for it (title, album, genres) and how lively it sounds, and its tempo with
 Reelcut's beat finder. It hears a minute and a quarter of each song.
+
+Ondrosik's songs (piano, film music) are not in that copy. They come from the catalogue the artist put
+on the Internet Archive as CC0; only songs whose own FMA page says CC0 too are taken. The Archive's CC0
+label alone is not enough: people have put it on game and film soundtracks that are not theirs.
 
 What has been looked up is kept in a work folder, so a run that is stopped goes on where it was.
 """
@@ -302,6 +307,35 @@ def build() -> int:
     return 0
 
 
+def ondrosik() -> int:
+    import music_feels
+    item = "Ondrosik-Free-music-catalog"
+    data = json.loads(OUT.read_text(encoding="utf-8"))
+    pieces = [p for p in data["pieces"] if p["artist"] != "Ondrosik"]
+    about = json.loads(get("https://archive.org/metadata/" + item))
+    assert CC0_LINK in about["metadata"]["licenseurl"], about["metadata"]["licenseurl"]
+    files = {norm(f.get("title") or f["name"][:-4]): f for f in about["files"] if f["name"].lower().endswith(".mp3")}
+    songs = [s for s in kept("songs.json", public_domain_songs) if s["artist"] == "Ondrosik" and suits(s)]
+    for s in songs:
+        f = files.get(norm(s["title"]))
+        if not f or abs(seconds(f["length"]) - s["length"]) > 2.5:
+            continue
+        p = look({**s, "copies": []})
+        path = f"{item}/{f['name']}"
+        h = hear((IA_FILES + urllib.parse.quote(path), s["length"])) if p["cc0"] else {"error": "its page doesn't say CC0"}
+        print(f"  {s['title']}: {h}", flush=True)
+        if "error" in h or h["voice"] > VOICE:
+            continue
+        pieces.append({"title": s["title"], "artist": s["artist"], "album": s["album"], "genres": s["genres"],
+                       "file": path, "length": round(s["length"], 2), "md5": f["md5"], "size": int(f["size"]),
+                       "licence_page": s["page"], "downloads": p["downloads"], "bpm": h["bpm"], "lively": h["lively"],
+                       "feels": music_feels.order(music_feels.word_feels(s["title"], s["album"], s["genres"]), h["lively"]),
+                       "files": IA_FILES})
+    save(pieces, data["files"])
+    print(f"{sum(p['artist'] == 'Ondrosik' for p in pieces)} songs by Ondrosik")
+    return 0
+
+
 def save(pieces: list[dict], files: str) -> None:
     import music_feels
     pieces.sort(key=lambda p: (p["artist"].lower(), p["album"].lower(), p["title"].lower()))
@@ -346,4 +380,4 @@ def freepd() -> int:
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     WORK.mkdir(parents=True, exist_ok=True)
-    sys.exit(freepd() if "--only-freepd" in sys.argv else build())
+    sys.exit(freepd() if "--only-freepd" in sys.argv else ondrosik() if "--only-ondrosik" in sys.argv else build())

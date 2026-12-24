@@ -90,10 +90,14 @@ No music to hand? "Find free music…" suggests songs that suit the video: the A
 from the shots and the style sets the pace. Every song offered is free to use on YouTube, also on
 videos that earn money. You choose from:
 
-- music that needs no credit at all: over 1,100 songs, from FreePD.com and from 35 artists who give
+- music that needs no credit at all: over 1,100 songs, from FreePD.com and from 36 artists who give
   their music away on the Free Music Archive, all public domain, or
-- about 800 songs from Kevin MacLeod's library (incompetech.com), which need a credit in the video's
-  description. Reelcut saves the credit next to the video.
+- music that needs a credit in the video's description, which Reelcut saves next to the video: over
+  1,300 songs from Free To Use (freetouse.com), about 260 cinematic pieces by Scott Buckley, and about 800
+  from Kevin MacLeod's library (incompetech.com).
+
+While you listen to a song, a timeline shows where it is playing: click it or drag the handle to hear a
+later part. You can also search by song, artist or kind of music.
 
 Talking to the camera is what a video blog is made of, so those parts go in however the picture
 scores: from just before the first word to just after the last one, longer than the style's shots if
@@ -191,9 +195,9 @@ editing programs open too; those haven't been tried.
 
 - Your clips, stills and videos never leave your computer.
 - Reelcut goes online only to download, once, the AI model and the small speech finder, and,
-  when you click "Find free music…", to read the free music library's list and download the song
-  you listen to or choose (from incompetech.com, or the no-credit music from huggingface.co or
-  archive.org), and, unless you
+  when you click "Find free music…", to read Kevin MacLeod's list and download the song you listen to
+  or choose (from incompetech.com, freetouse.com or scottbuckley.com.au, or the no-credit music from
+  huggingface.co or archive.org), and, unless you
   untick "Update automatically", to look for a new version of Reelcut on its GitHub page twice a
   day (and when you click "Check for updates"). Nothing about your clips is sent anywhere.
 - The AI model, the stills, the AI's answers and the small preview copies are kept in a
@@ -245,7 +249,7 @@ The free music is not part of Reelcut: a song is downloaded only when you listen
   FreePD's own pages, leaves out any whose file is tagged with a licence that asks for credit,
   and checks every download against the file's known MD5. `tools\build_freepd_index.py` made the
   list (`reelcut\freepd.json`).
-- About 940 songs by 35 artists who give their music away on the
+- About 970 songs by 36 artists who give their music away on the
   [Free Music Archive](https://freemusicarchive.org), HoliznaCC0, Komiku, TRG Banks and Loyalty Freak
   Music among them: each song's own page there says it is "licensed under a CC0 1.0 Universal
   License" (public domain, no credit needed), and Reelcut keeps the address of that page with every
@@ -254,6 +258,8 @@ The free music is not part of Reelcut: a song is downloaded only when you listen
   artist's own file are used, and every download is checked against its known SHA-256. Left out are
   songs with singing or talking (found with the same speech finder that listens to your clips), songs
   under 45 seconds or over 10 minutes, noise, recorded classical music, and holiday or horror songs.
+  27 songs by Ondrosik come from the artist's own catalogue at the
+  [Internet Archive](https://archive.org/details/Ondrosik-Free-music-catalog), also marked CC0 there.
   `tools\build_cc0_index.py` made the list (`reelcut\cc0.json`). One thing to know: some of these
   songs have been wrongly claimed on YouTube by others in the past; the note Reelcut saves next to
   the video shows where the song came from and its licence, which is what is needed to dispute such
@@ -261,6 +267,14 @@ The free music is not part of Reelcut: a song is downloaded only when you listen
 - Music from [incompetech.com](https://incompetech.com) is by Kevin MacLeod, under
   [Creative Commons Attribution 4.0](https://creativecommons.org/licenses/by/4.0/), which asks for
   the credit Reelcut writes out.
+- Music by [Scott Buckley](https://www.scottbuckley.com.au/library/) is under the same licence.
+- Music from [Free To Use](https://freetouse.com/music), by 55 artists, is under the
+  [Free To Use License](https://freetouse.com/license): free in videos people post on YouTube and other
+  social media, earning money included, with the credit in the description. It is not free for videos made
+  by or for a company or a brand. The site lets programs that earn nothing, like this one, use its list; a
+  song it has moved to its paid ones isn't downloaded. `tools\build_credited_index.py` made the list of
+  these two (`reelcut\credited.json`): only names, lengths and feels, the songs stay where they are.
+  For both, put the credit in before the video goes public, or YouTube may show a claim.
 
 These licences all allow Reelcut to include them. The full licence texts come with the program,
 in `THIRD-PARTY-NOTICES.txt`.
@@ -568,7 +582,7 @@ shows) which feel the music should have, from Bright, Uplifting, Calming, Epic a
 ranks the songs by that feel and by length, so a song doesn't have to start again. Two kinds are
 offered, and Reelcut remembers which you looked at last:
 
-- "Needs no credit": FreePD's songs (about 160 that suit a flying video) and about 940 from the Free
+- "Needs no credit": FreePD's songs (about 160 that suit a flying video) and about 970 from the Free
   Music Archive. FreePD's feels come from its categories and the mood pictures FreePD
   gave each song; the artists' songs get theirs from the words the artists used (the song's
   title counts most, then the album and the kinds of music it is listed under), with how lively
@@ -579,13 +593,16 @@ offered, and Reelcut remembers which you looked at last:
   of where the music came from is saved as "… - music.txt" next to it, in case YouTube ever shows
   a claim on the music (it can happen even with public-domain music, when someone has wrongly
   registered it).
-- "By Kevin MacLeod, needs a credit": incompetech's pieces that suit a flying video (about 800 of
-  its 1,400), also ranked by a tempo that goes with the style. Its list is kept for two weeks.
+- "Needs a credit in the description": Free To Use's songs (1,306), Scott Buckley's (265), and
+  incompetech's pieces that suit a flying video (about 800 of its 1,400; its list is kept for two weeks), also
+  ranked by a tempo that goes with the style. Free To Use's feels come from the labels its people gave each
+  song, Scott Buckley's from his own words about it. Songs with singing are left out.
   When the video is made, the credit the licence asks for is shown and saved as
   "… - music credit.txt" next to the video.
 
-You can listen to each song, change the feel, and use one: it is downloaded once (a few MB) into
-`%USERPROFILE%\.reelcut\music`. "Your own…" uses any music file instead.
+You can listen to each song, skip to any part of it on its timeline, change the feel, search, and use one: it is downloaded once (a few MB) into
+`%USERPROFILE%\.reelcut\music`. "Your own…" uses any music file instead; "Other places" opens two websites whose music a program can't
+fetch: StreamBeats (about 1,500 songs, no credit needed) and YouTube's own Audio Library.
 
 The clips' own sound ("Sound from the clips"): "Only where someone speaks" keeps speech and leaves
 out the wind and engine noise in between; "All of it, under the music" keeps everything, quietly,

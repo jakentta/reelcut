@@ -15,7 +15,10 @@
    (often 10 seconds or more) when that fails. Each download is checked against the file's known
    SHA-256 or MD5.
 
-2. Music that needs a credit in the video's description: Kevin MacLeod's library at
+2. Music that needs a credit in the video's description. Two lists come with Reelcut (credited.json, made by
+tools/build_credited_index.py): Scott Buckley's cinematic music (scottbuckley.com.au, Creative Commons
+Attribution 4.0), and songs by the artists of Free To Use (freetouse.com), free in videos people post on
+YouTube and other social media, but not in a company's. The third is Kevin MacLeod's library at
 incompetech.com. About 1,400 pieces, all free to use in any video under the Creative Commons Attribution 4.0
 licence. The library's own answers (incompetech.com/music/royalty-free/faq.html and youtubeFAQ.html,
 read 2026-12-10) about YouTube videos: "Yes, AND you can monetize the videos. Be sure to credit me",
@@ -62,6 +65,11 @@ CREDITED = "incompetech"
 FREEPD_LIST = Path(__file__).with_name("freepd.json")
 FREEPD_NAME = "FreePD.com"
 CC0_LIST = Path(__file__).with_name("cc0.json")
+CREDITED_LIST = Path(__file__).with_name("credited.json")
+FTU_NAME, FTU_PAGE = "Free To Use", "https://freetouse.com/music"
+FTU_FILES = "https://eu.data.freetouse.com/music/tracks/"
+FTU_SONG = "https://api.freetouse.com/v3/music/tracks/"
+SCOTT_NAME = "Scott Buckley"
 FREEPD_WORDS = "Free for Commercial Use, Free Of Royalties, Free Of Attribution, Creative Commons 0"
 CC0_WORDS = "licensed under a CC0 1.0 Universal License"
 
@@ -108,7 +116,10 @@ class Track:
     licence_words: str = ""       # ... and the words it uses
     sha256: str = ""              # ... the file's known SHA-256, where that is what is known
     backup_url: str = ""          # ... a second place that has the same file
-    liked: float = 0.5            # ... how often it is downloaded there, against the others (0..1)
+    liked: float = 0.5            # how often it is downloaded there, against the others (0..1)
+    credit_words: str = ""        # the credit it needs, when it isn't Kevin MacLeod's
+    advice: str = ""              # ... and what else to know before the video goes public
+    song_id: str = ""             # Free To Use's own number for it
 
     @property
     def url(self) -> str:
@@ -125,7 +136,7 @@ class Track:
 
     @property
     def credit(self) -> str:
-        return credit_text(self.title) if self.needs_credit else ""
+        return (self.credit_words or credit_text(self.title)) if self.needs_credit else ""
 
     @property
     def mood(self) -> tuple[float, float]:
@@ -279,6 +290,41 @@ def free_catalogue() -> list[Track]:
     return out
 
 
+def credited_catalogue() -> list[Track]:
+    """Scott Buckley's and Free To Use's music, which needs a credit (the list comes with Reelcut)."""
+    try:
+        pieces = json.loads(CREDITED_LIST.read_text(encoding="utf-8"))["pieces"]
+    except (OSError, ValueError, KeyError):
+        return []
+    counts = sorted(int(p["downloads"]) for p in pieces if "downloads" in p)
+    out = []
+    for p in pieces:
+        try:
+            title, artist = str(p["title"]), str(p["artist"])
+            same = dict(title=title, length=float(p["length"]), bpm=_bpm(p.get("bpm")), composer=artist,
+                        feels=[f for f in p.get("feels", []) if f in FEELS], instruments="", source=CREDITED)
+            if p["from"] == "freetouse":
+                words = [str(x) for x in [*p.get("kinds", []), *p.get("tags", [])]]
+                out.append(Track(
+                    **same, filename=f"{p['id']}/file/mp3/file.mp3", files_url=FTU_FILES, song_id=str(p["id"]),
+                    genre=", ".join(words), description=f"By {artist}.", origin=FTU_NAME, licence_page=FTU_PAGE,
+                    credit_words=f"Music from Free To Use\nSource: {FTU_PAGE}\n{title} by {artist}",
+                    advice="For videos by people, not by a company or a brand. Put the credit in the description "
+                           "before the video goes public, or YouTube may show a claim.",
+                    liked=bisect.bisect_left(counts, int(p["downloads"])) / len(counts)))
+            else:
+                folder, _, name = str(p["file"]).rpartition("/")
+                out.append(Track(
+                    **same, filename=urllib.parse.unquote(name), files_url=folder + "/", genre="Cinematic",
+                    description=f"By {artist}.", origin=SCOTT_NAME, licence_page=str(p["licence_page"]),
+                    credit_words=f"'{title}' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au",
+                    advice="Put the credit in the description before the video goes public, or YouTube may "
+                           "show a claim."))
+        except (KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
 # --- choosing --------------------------------------------------------------------------------
 @dataclass
 class Wanted:
@@ -286,6 +332,12 @@ class Wanted:
     style: str = "balanced"       # styles.py's key
     length: float | None = None   # the video's length; None when the video follows the song
     usual: float = 120.0          # the video's length with all the good moments (for "match the song")
+
+
+def matches(t: Track, words: str) -> bool:
+    """True when every word searched for is in the song's title, artist, kind or feel."""
+    about = " ".join([t.title, t.composer, t.genre, t.instruments, t.description, *t.feels]).lower()
+    return all(w in about for w in words.lower().split())
 
 
 def _tie(title: str) -> float:
@@ -320,7 +372,7 @@ def rank(tracks: list[Track], w: Wanted) -> list[Track]:
             else:
                 off = (lo - t.bpm if t.bpm < lo else t.bpm - hi) / 20
                 s -= min(1.5, 0.4 * off)
-        elif t.source == FREE:
+        else:
             s += 0.3              # tempo not known: neither helped nor held back against songs whose is
         need = w.length
         if need:
@@ -333,8 +385,7 @@ def rank(tracks: list[Track], w: Wanted) -> list[Track]:
             # The video will follow the song: about as long as all the good moments suits best.
             r = t.length / max(w.usual, 30)
             s += 0.6 if 0.6 <= r <= 1.5 else -0.3 * abs(math.log(max(r, 1e-3)))
-        if t.source == FREE:
-            s += 0.3 * t.liked        # of songs that suit equally well, the ones people choose
+        s += 0.3 * t.liked            # of songs that suit equally well, the ones people choose
         t.score = s + _tie(t.title)
         t.why = why
         out.append(t)
@@ -351,7 +402,7 @@ def mixed(ranked: list[Track], page: int = 12, each: int = 3) -> list[Track]:
         count: dict[str, int] = {}
         now, later = [], []
         for t in left:
-            if len(now) < page and (not t.composer or t.source != FREE or count.get(t.composer, 0) < each):
+            if len(now) < page and (not t.composer or count.get(t.composer, 0) < each):
                 count[t.composer] = count.get(t.composer, 0) + 1
                 now.append(t)
             else:
@@ -434,7 +485,23 @@ def local_path(t: Track) -> Path:
         folder = "FreePD" if t.origin in ("", FREEPD_NAME) else t.composer
         name = re.sub(r"(\.mp3)+$", "", t.filename.rsplit("/", 1)[-1], flags=re.I)
         return music_dir() / _file_name(folder, 60) / (_file_name(name) + ".mp3")
+    if t.origin == FTU_NAME:      # (all its files have the same name)
+        return music_dir() / FTU_NAME / (_file_name(f"{t.title} - {t.composer}") + ".mp3")
+    if t.origin == SCOTT_NAME:
+        return music_dir() / SCOTT_NAME / _file_name(t.filename)
     return music_dir() / t.filename
+
+
+def _check_still_free(t: Track) -> None:
+    """Free To Use may move a song to its paid ones: that counts for downloads from then on."""
+    if not t.song_id:
+        return
+    try:
+        paid = json.loads(_get(FTU_SONG + t.song_id))["data"]["is_premium"]
+    except (OSError, HTTPException, ValueError, KeyError, TypeError) as e:
+        raise LibraryError(f"Could not ask {t.origin} whether {t.title} is still free: {e}") from e
+    if paid is not False:
+        raise LibraryError(f"{t.title} is no longer free at {t.origin}. Please choose another song.")
 
 
 def _is_the_file(t: Track, p: Path) -> bool:
@@ -452,6 +519,7 @@ def download(t: Track, progress=None, cancel=None) -> Path:
     if p.exists() and p.stat().st_size > 0:
         _write_note(t, p)
         return p
+    _check_still_free(t)
     p.parent.mkdir(parents=True, exist_ok=True)
     part = p.with_suffix(p.suffix + ".part")
     problem = ""
@@ -502,6 +570,12 @@ def _write_note(t: Track, p: Path) -> None:
                 "licence": "CC0 (public domain): free for any use, no credit needed",
                 "licence_words": t.licence_words or FREEPD_WORDS, "licence_url": t.licence_page, "credit": "",
                 "md5": t.md5, "sha256": t.sha256, "feels": t.feels, "bpm": t.bpm, "source": t.url}
+    elif t.credit_words:
+        note = {"title": t.title, "composer": t.composer, "from": t.origin, "needs_credit": True,
+                "licence": "CC BY 4.0" if t.origin == SCOTT_NAME else "Free To Use License (free, with credit)",
+                "licence_url": LICENSE_URL if t.origin == SCOTT_NAME else "https://freetouse.com/license",
+                "credit": t.credit, "advice": t.advice, "page": t.licence_page, "feels": t.feels, "bpm": t.bpm,
+                "source": t.url}
     else:
         note = {"title": t.title, "composer": COMPOSER, "from": "incompetech.com", "needs_credit": True,
                 "licence": "CC BY 4.0", "licence_url": LICENSE_URL, "credit": t.credit, "isrc": t.isrc,
@@ -554,11 +628,11 @@ def credit_file_text(music: Path | None) -> str:
     credit = credit_for(music)
     if not credit:
         return ""
-    try:
-        isrc = str(json.loads(_note_path(Path(music)).read_text(encoding="utf-8")).get("isrc", ""))
-    except (OSError, ValueError, AttributeError):
-        isrc = ""
+    isrc = str(n.get("isrc") or "")
     text = "Put this in the video's description on YouTube:\n\n" + credit + "\n"
+    if n.get("advice"):
+        text += (f"\n(Not for the description: {n['advice']}\n"
+                 f"Song: {n.get('page', '')}\nLicence: {n.get('licence_url', '')})\n")
     if isrc:
         text += (f"\n(Not for the description: if YouTube ever shows a claim on the music, the recording's "
                  f"ISRC code {isrc} and the licence above show it is free to use.)\n")

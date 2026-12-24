@@ -25,6 +25,7 @@ if ($LASTEXITCODE -ne 0) { throw "version information failed" }
     --version-file build\version_info.txt `
     --add-data "reelcut\freepd.json;reelcut" `
     --add-data "reelcut\cc0.json;reelcut" `
+    --add-data "reelcut\credited.json;reelcut" `
     --add-data "reelcut\reelcut.ico;reelcut" `
     --exclude-module tkinter --exclude-module matplotlib --exclude-module scipy `
     Reelcut.py

@@ -919,7 +919,7 @@ def main() -> int:
           f"'{seen['first'].title}' ({', '.join(seen['first'].feels)}), in {time.time() - t:.0f} s")
     wait(lambda: w.song is not None and w.song.path == library.local_path(seen["first"]), "downloading the song",
          timeout=300)
-    check(library.credit_for(w.song.path).startswith(seen["first"].title + " Kevin MacLeod")
+    check(library.credit_for(w.song.path) == seen["first"].credit and seen["first"].composer in seen["first"].credit
           and "credit" in w.music_label.text(), f"downloaded {w.song.path.name}; its credit is kept and mentioned")
     shot("8-music-chosen")
 

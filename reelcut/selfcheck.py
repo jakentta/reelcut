@@ -105,7 +105,8 @@ def _music_lists() -> str:
     counts = []
     for f in (library.FREEPD_LIST, library.CC0_LIST):
         counts.append(len(json.loads(f.read_text(encoding="utf-8"))["pieces"]))
-    return f"{sum(counts)} songs that need no credit"
+    credited = len(json.loads(library.CREDITED_LIST.read_text(encoding="utf-8"))["pieces"])
+    return f"{sum(counts)} songs that need no credit, {credited} that need one"
 
 
 def _speech_finder() -> str:

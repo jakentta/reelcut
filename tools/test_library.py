@@ -124,6 +124,36 @@ def test_the_music_that_needs_no_credit():
             assert len({t.composer for t in first}) >= 4, (feel, style, [t.composer for t in first])
 
 
+def test_the_music_that_needs_a_credit():
+    songs = library.credited_catalogue()
+    ftu = [t for t in songs if t.origin == library.FTU_NAME]
+    scott = [t for t in songs if t.origin == library.SCOTT_NAME]
+    assert len(ftu) > 900 and len(scott) > 150 and len(ftu) + len(scott) == len(songs), (len(ftu), len(scott))
+    paths = {str(library.local_path(t)).lower() for t in songs}
+    assert len(paths) == len(songs), "two songs would be the same file on the PC"
+    for t in songs:
+        assert t.source == library.CREDITED and t.needs_credit and t.title in t.credit and t.composer in t.credit, t
+        assert 45 <= t.length <= 600 and t.feels and t.advice and 0 <= t.liked <= 1, t
+        assert t.licence_page.startswith("https://") and "%25" not in t.url and " " not in t.url, t
+        assert not any(w in f"{t.title} {t.genre}".lower().split() for w in ("christmas", "halloween", "vocal")), t
+    assert all(t.url.startswith("https://eu.data.freetouse.com/music/tracks/") and t.song_id in t.url for t in ftu)
+    assert all(t.url.startswith("https://www.scottbuckley.com.au/") and t.url.endswith(".mp3") for t in scott)
+    # Each in the words its maker asks for.
+    assert ftu[0].credit == ("Music from Free To Use\nSource: https://freetouse.com/music\n"
+                             f"{ftu[0].title} by {ftu[0].composer}")
+    assert scott[0].credit == f"'{scott[0].title}' by Scott Buckley - released under CC-BY 4.0. www.scottbuckley.com.au"
+    # Cinematic music, which the other lists are short of.
+    first = library.mixed(library.rank(songs, library.Wanted(["Epic"], "balanced", 90)), 18)[:18]
+    assert sum("Epic" in t.feels for t in first) >= 15 and len({t.composer for t in first}) >= 6, first
+
+
+def test_the_search():
+    t = song("Lake Song", "Ann Lee")
+    t.genre = "Lofi, piano"
+    assert library.matches(t, "") and library.matches(t, " LAKE  ann ") and library.matches(t, "piano bright")
+    assert not library.matches(t, "lake guitar")
+
+
 def song(title, composer="", **k):
     return library.Track(title=title, filename=f"{title}.mp3", length=120, bpm=100, feels=["Bright"], genre="",
                          instruments="", description="", source=library.FREE, composer=composer, **k)
@@ -234,6 +264,38 @@ def test_a_no_credit_song_is_checked_and_noted():
         assert p == tmp / "Loyalty Freak Music" / "Sweet_Sun.mp3" and library.needs_no_credit(p)
         text = library.credit_file_text(p)
         assert "artist's own page" in text and library.CC0_WORDS in text and a.licence_page in text, text
+    finally:
+        urllib.request.urlopen, library.music_dir = real_open, real_dir
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def test_a_free_to_use_song_is_asked_about_before_it_is_downloaded():
+    import json
+    import urllib.request
+    real_open, real_dir = urllib.request.urlopen, library.music_dir
+    tmp = Path(tempfile.mkdtemp(prefix="reelcut-library-test-"))
+    t = next(t for t in library.credited_catalogue() if t.song_id)
+    try:
+        library.music_dir = lambda: tmp
+        for answer, said in (({"data": {"is_premium": True}}, "no longer free"), ({"ok": False}, "Could not ask")):
+            asked = []
+
+            def reply(req, timeout=0):
+                asked.append(req.full_url)
+                return FakeResponse(json.dumps(answer).encode())
+            urllib.request.urlopen = reply
+            try:
+                library.download(t)
+                raise AssertionError("downloaded without knowing that it is free")
+            except library.LibraryError as e:
+                assert said in str(e), e
+            assert asked == [library.FTU_SONG + t.song_id] and not library.local_path(t).exists()
+        urllib.request.urlopen = lambda req, timeout=0: FakeResponse(
+            b'{"data": {"is_premium": false}}' if "api." in req.full_url else b"the song")
+        p = library.download(t)
+        assert p.read_bytes() == b"the song" and library.credit_for(p) == t.credit and not library.needs_no_credit(p)
+        text = library.credit_file_text(p)
+        assert t.credit in text and "not by a company" in text and "https://freetouse.com/license" in text, text
     finally:
         urllib.request.urlopen, library.music_dir = real_open, real_dir
         shutil.rmtree(tmp, ignore_errors=True)
