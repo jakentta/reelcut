@@ -24,7 +24,7 @@ from PIL import Image
 from PySide6.QtCore import QSettings, Qt, QThread, QTime, QTimer, Signal
 from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPalette, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
-                               QFileDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
+                               QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow,
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QScrollArea,
                                QSlider, QSpinBox, QSplitter, QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
@@ -33,7 +33,8 @@ from . import (ai, camera, film, library, light, looks, media, music, paths, pip
 from . import edit as edits
 from . import views as viewmod
 from . import finder, spacebox
-from . import cutlist, speed, undo
+from . import cutlist, speed, undo, words
+from .saidtab import SaidTab
 from .start import setup_logging                 # noqa: F401 - (the window test starts here)
 from .version import VERSION
 from .widgets import (ACCENT, ClipBar, ClipList, LengthBox, Player, ShotStrip, Timeline, UndoKeys, guard_wheel, mmss,
@@ -145,6 +146,13 @@ class MainWindow(QMainWindow):
         self.motions: dict[str, steady.Motion] = {}  # how the picture moves in each clip, by clip key
         self.speeches: dict[str, list] = {}          # where someone speaks in each clip, by clip key
         self._listening = False                      # ... being found right now, in the clips still missing
+        self.words: dict[str, list[words.Line]] = {} # what is said in each clip, as text, by clip key
+        self._words_at: tuple | None = None          # how far writing it down has come: ("clip" or "download", done, of)
+        self._words_note = ""                        # ... or what went wrong
+        self._words_run: object | None = None        # ... in which run
+        self._copied = False                         # the small copies are made: it can begin
+        self._listed: list[media.Clip] = []          # the clips it is written down for
+        self._playing_clip: media.Clip | None = None # whose picture the player shows, when it isn't the Preview
         self.motion_progress: tuple[int, int] | None = None
         self._steadies: dict[tuple, steady.Steady] = {}
         self.cameras: dict[str, camera.Camera | None] = {}   # the camera's record of each frame (DJI), by clip key
@@ -433,7 +441,14 @@ class MainWindow(QMainWindow):
                 server = ai.OllamaServer()
                 server.start()
                 server.remove(name)
-            self.space_box = spacebox.SpaceBox(self, usage, keep, remove_model)
+
+            def remove_speech():
+                self.said_tab.on.setChecked(False)       # (or it would be downloaded again at once)
+                j = self.jobs.get("words")
+                if j is not None:
+                    j.wait(20000)
+                words.remove_model()
+            self.space_box = spacebox.SpaceBox(self, usage, keep, remove_model, remove_speech)
             self.space_box.exec()
             self.space_box = None
 
@@ -1001,6 +1016,8 @@ class MainWindow(QMainWindow):
                     self.speeches[c.key] = got
         listen = {c.key for c in clips if c.key not in self.speeches}
         self._listening = bool(listen)
+        self._stop_words()
+        self._listed, self._copied, self._words_note = [c for c in clips if c.audio], False, ""
 
         def work(job):
             finder = None
@@ -1029,6 +1046,7 @@ class MainWindow(QMainWindow):
             job.progress.emit((len(clips), len(clips)))
             if self._listening:
                 job.progress.emit(("listened", None, None))
+            job.progress.emit(("copied", None, None))
             for i, c in enumerate(todo):
                 if job.cancelled():
                     raise media.Cancelled
@@ -1081,6 +1099,10 @@ class MainWindow(QMainWindow):
                 else:
                     self.refresh()
             return
+        if p[0] == "copied":
+            self._copied = True
+            self._write_words()
+            return
         if p[0] == "standout":
             self.standouts[p[1]] = p[2]
             if self.edit is not None and shape.of(*self._video_size()) != "wide":
@@ -1104,6 +1126,206 @@ class MainWindow(QMainWindow):
             self.status.setText(f"Making preview copies of the clips: {i + 1} of {n}  ·  {self.gpu}")
         elif self.pages.currentIndex() == 2:
             self._show_status()
+
+    # ------------------------------------------------------------------ what is said, as text
+    def _stop_words(self):
+        if self.is_busy("words"):
+            self.jobs["words"].cancel()
+        self._words_run = self._words_at = None
+
+    def _words_turned(self, on: bool):
+        self.settings.setValue("write_words", on)
+        self.said_tab.body.setVisible(on)
+        self.player.said.clear()
+        self.player.said.setVisible(on)
+        self._words_note = ""
+        if on:
+            self._write_words()
+        else:
+            self._stop_words()
+            self._show_words()
+
+    def _write_words(self):
+        """Writes down what is said in the clips on the page (words.py), on the processor and away from the
+        window. Begins once the small copies are made: they are quicker to read than the originals."""
+        if not self.said_tab.on.isChecked():
+            return
+        for c in self._listed:
+            if c.key not in self.words:
+                got = words.known(c)
+                if got is not None:
+                    self.words[c.key] = got
+        todo = [c for c in self._listed if c.key not in self.words]
+        if not todo or not self._copied:
+            self._show_words()
+            return
+
+        def work(job):
+            if not words.ready():
+                job.progress.emit(("download", 0, words.SIZE))
+                words.download(lambda n, total: job.progress.emit(("download", n, total)), job.cancelled)
+            writer, missed = None, []
+            for i, c in enumerate(todo):
+                if job.cancelled():
+                    raise media.Cancelled
+                job.progress.emit(("clip", i, len(todo)))
+                try:
+                    if writer is None and sound.speech(c, cancel=job.cancelled):    # (nothing to load for silent clips)
+                        writer = words.Writer()
+                    job.progress.emit(("words", c, words.write_down(c, writer, job.cancelled)))
+                except media.Cancelled:
+                    raise
+                except Exception as ex:                  # (the other clips still get theirs)
+                    log.exception("words: %s", c.name)
+                    missed.append(f"{short_name(c)} ({ex})")
+            return missed
+
+        # What a run has to say can come in just after it has ended, or after another one has begun.
+        run = self._words_run = object()
+
+        def progress(p):
+            if self._words_run is run:
+                if p[0] == "words":
+                    self.words[p[1].key] = p[2]
+                else:
+                    self._words_at = p
+                self._show_words()
+
+        def done(missed):
+            if self._words_run is not run:
+                return
+            self._words_at = None
+            self._words_note = f"This could not be written down for {listed(missed)}." if missed else ""
+            self._show_words()
+
+        def failed(msg):
+            if self._words_run is not run:
+                return
+            self._words_at = None
+            self._words_note = msg
+            self._show_words()
+        self._words_note = ""
+        self._words_at = ("clip", 0, len(todo))
+        self.run_job("words", work, progress, done, failed)
+        self._show_words()
+
+    def _show_words(self):
+        """The Speech tab: how far it has come, and the lines."""
+        tab, e = self.said_tab, self.edit
+        on, at, done = tab.on.isChecked(), self._words_at, None
+        if not on:
+            note = ("An AI on this PC writes down what is said in the clips, with the times. It knows 25 European "
+                    "languages, English and Finnish among them.")
+            if not words.ready():
+                note += f" The first time, it is downloaded ({words.SIZE / 1e6:.0f} MB)."
+        elif self._words_note:
+            note = self._words_note
+        elif at is not None and at[0] == "download":
+            note = f"Downloading the speech AI (only the first time): {at[1] / 1e6:.0f} of {at[2] / 1e6:.0f} MB"
+            done = at[1] / at[2]
+        elif at is not None:
+            note = f"Writing down what is said: clip {at[1] + 1} of {at[2]}"
+            done = at[1] / at[2]
+        elif self._listed and not self._copied:
+            note = "It begins when the small preview copies of the clips are made."
+        elif not self._listed:
+            note = "None of these clips has sound of its own."
+        else:
+            note = ""
+        tab.set_state(note, done)
+        if e is None or not on:
+            tab.set_rows([], "")
+            return
+        busy = at is not None or not self._copied
+        if tab.in_video.isChecked():
+            rows = words.in_video(e.active(), e.starts(), self.words)
+            where = ("" if not rows and (busy or not self._listed) else "Nothing is said in the video." if not rows else
+                     "The clips' sound is turned off (on the tab Music and sound): nobody hears this in the video."
+                     if self._sound_mode() == "off" else "")
+        elif self.selected is None:
+            rows, where = [], "Click a shot to see what is said in its clip."
+        else:
+            c = self.selected.clip
+            found = self.words.get(c.key, [] if not c.audio else None)
+            rows = words.in_clip(c.key, found or [], e.active())
+            where = (f"Clip {short_name(c)}" + (":" if rows else ": still to come." if found is None and busy else
+                     ": nothing is said." if found is not None else ": not written down."))
+            if any(r.shot is None for r in rows) and any(r.shot is not None for r in rows):
+                where = f"Clip {short_name(c)} (what is grey isn't in the video):"
+        tab.set_rows(rows, where)
+
+    def _video_says(self, t: float):
+        """The Preview has come to `t`: shows what is being said there."""
+        e = self.edit
+        if e is None or not self.said_tab.on.isChecked() or self.player.mode != "preview":
+            return
+        hit = None
+        for n, (s, st) in enumerate(zip(e.active(), e.starts()), 1):
+            if st <= t + 1e-6:
+                hit = (n, s, st)
+        text = ""
+        if hit is not None:
+            n, s, st = hit
+            line = words.at(self.words.get(s.clip.key), s.start + (t - st) * s.speed)
+            if line is not None:
+                text = " ".join(w.text for w in line.heard(s.start, s.end))
+                self.said_tab.mark(s.clip.key, line, n)
+        self.player.said.setText(text)
+
+    def _clip_says(self, t: float):
+        """The same for a shot played from its clip, `t` seconds into the clip."""
+        if self._playing_clip is None or not self.said_tab.on.isChecked():
+            return
+        key = self._playing_clip.key
+        line = words.at(self.words.get(key), t)
+        a, b = self.player.window_
+        heard = line.heard(a, b) if line is not None else ()
+        self.player.said.setText(" ".join(w.text for w in heard))
+        if heard:
+            self.said_tab.mark(key, line)
+
+    def _play_line(self, row: words.Row):
+        """A line was clicked: it is played, in the Preview when that is open, or from its clip."""
+        if self.player.mode == "compare":
+            self.player.end_compare()
+        shot = row.shot if row.shot is not None and self.edit is not None and row.shot in self.edit.active() else None
+        if shot is not None and self.said_tab.in_video.isChecked() and self.player.mode == "preview":
+            self.player.seek(max(0.0, row.at - 0.2))
+            self.player.media.play()
+            return
+        clip = next((c for c in self._listed if c.key == row.key), None)
+        if shot is not None:
+            heard = row.line.heard(shot.start, shot.end) or row.line.words
+            self._select(shot)
+            self._show_shot(shot, at=heard[0].start - 0.2)
+        elif clip is not None and proxies.ready(clip):
+            if self.player.mode == "preview":
+                self.player.media.pause()
+            self._playing_clip = clip
+            a, b = max(0.0, row.line.start - 0.3), min(clip.duration, row.line.end + 0.5)
+            self.player.show_shot(proxies.proxy_path(clip), a, b,
+                                  f"Said in {short_name(clip)} at {mmss(row.line.start, True)} (not in the video)")
+            self.player.video.set_window(None)
+
+    def _correct_line(self, row: words.Row):
+        clip = next((c for c in self._listed if c.key == row.key), None)
+        found = self.words.get(row.key)
+        if clip is None or found is None or not any(x is row.line for x in found):
+            return
+        text, ok = QInputDialog.getMultiLineText(
+            self, "Correct the text", f"What is said in {short_name(clip)} at {mmss(row.line.start)}?\n"
+                                      f"(Leave it empty to take the line away.)", row.line.text)
+        if not ok:
+            return
+        new = [words.corrected(x, text) if x is row.line else x for x in found if text.strip() or x is not row.line]
+        try:
+            words.keep(clip, new)
+        except OSError as ex:
+            self.problem(f"The correction could not be saved: {ex}")
+            return
+        self.words[row.key] = new
+        self.player.said.clear()
+        self._show_words()
 
     def _analysis_progress(self, p):
         if p[0] == "say":
@@ -1130,7 +1352,7 @@ class MainWindow(QMainWindow):
 
     def stop_analysis(self):
         self._restore = None
-        for name in ("analysis", "proxies", "repick"):
+        for name in ("analysis", "proxies", "repick", "words"):
             j = self.jobs.get(name)
             if j:
                 j.cancel()
@@ -1195,6 +1417,8 @@ class MainWindow(QMainWindow):
 
         self.player = Player()
         self.player.position.connect(lambda t: self.timeline.set_playhead(t))
+        self.player.position.connect(self._video_says)
+        self.player.shot_position.connect(self._clip_says)
         self.player.video.moving.connect(self._window_dragged)
         self.player.video.moved.connect(lambda _: self._place_released())
         self.player.compare.connect(self._compare_pressed)
@@ -1359,7 +1583,7 @@ class MainWindow(QMainWindow):
         return page
 
     def _options_panel(self) -> QWidget:
-        # The options on five tabs, so none of them needs scrolling to (each tab still scrolls in a
+        # The options on six tabs, so none of them needs scrolling to (each tab still scrolls in a
         # window too small for it, and the wheel guard needs a scrolling area round the boxes).
         self.option_tabs = QTabWidget()
         self.option_tabs.setDocumentMode(True)
@@ -1763,6 +1987,14 @@ class MainWindow(QMainWindow):
         note.setStyleSheet("color:#9aa0a8;")
         lay.addWidget(note)
         lay.addStretch(1)
+        self.said_tab = SaidTab(self.settings.value("write_words", False, type=bool))
+        self.said_tab.turned.connect(self._words_turned)
+        self.said_tab.showing.connect(self._show_words)
+        self.said_tab.chosen.connect(self._play_line)
+        self.said_tab.correct.connect(self._correct_line)
+        tab("Speech").addWidget(self.said_tab, 1)
+        self.player.said.setVisible(self.said_tab.on.isChecked())
+        self._show_words()
 
         # The buttons stay in view below the options, whatever the window's height.
         bottom = QWidget()
@@ -2327,6 +2559,7 @@ class MainWindow(QMainWindow):
             note.setVisible(bool(note.text()))
         self._colour_state()
         self._update_trim()
+        self._show_words()
         if self.player.mode == "preview" or self.preview_wanted:
             self.preview_timer.start()          # keep the Preview up to date
         if self.player.mode == "compare":
@@ -2752,6 +2985,8 @@ class MainWindow(QMainWindow):
         self.timeline.selected = shot
         self.timeline.update()
         self._update_trim()
+        if self.said_tab.in_clip.isChecked():
+            self._show_words()
         if play:
             self._play_shot(shot)
 
@@ -3446,6 +3681,7 @@ class MainWindow(QMainWindow):
         if self.player.mode == "compare":       # (from the before/after picture back to the clip)
             self.player.end_compare()
         last = bar == "end"
+        self._playing_clip = s.clip
         self.player.show_still(proxies.proxy_path(s.clip), a, b, max(a, b - LAST_PICTURE) if last else a,
                                f"The shot {'ends' if last else 'starts'} here, {mmss(b if last else a, True)} into "
                                f"{short_name(s.clip)}  ·  press play to watch it", rate=s.speed)
@@ -3471,8 +3707,8 @@ class MainWindow(QMainWindow):
             return
         self._show_shot(shot)
 
-    def _show_shot(self, shot, still: str = ""):
-        """Plays the shot from its clip's preview copy, or shows its first or last picture (`still`: "start"
+    def _show_shot(self, shot, still: str = "", at: float | None = None):
+        """Plays the shot from its clip's preview copy (from `at` seconds into the clip on), or shows its first or last picture (`still`: "start"
         or "end"); the play button then plays it."""
         if not proxies.ready(shot.clip):
             self.player.caption.setText(f"The preview copy of {short_name(shot.clip)} is still being made…")
@@ -3487,11 +3723,12 @@ class MainWindow(QMainWindow):
         caption = (f"Shot from {short_name(shot.clip)}, {mmss(shot.start, True)} – "
                    f"{mmss(shot.end, True)} ({state}{played}){drag}")
         file, a, b = proxies.proxy_path(shot.clip), shot.start, shot.end
+        self._playing_clip = shot.clip
         if still:
             self.player.show_still(file, a, b, a if still == "start" else max(a, b - LAST_PICTURE), caption,
                                    rate=shot.speed)
         else:
-            self.player.show_shot(file, a, b, caption, rate=shot.speed)
+            self.player.show_shot(file, a, b, caption, rate=shot.speed, at=at)
         self._show_window(shot)
 
     # ------------------------------------------------------------------ music

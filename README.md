@@ -174,6 +174,14 @@ edit and bring it again: a shot's length, the order, the ticks, the style, the m
 text. Point at the button to see what it takes back. The last 100 changes are kept, until you start or
 open another edit.
 
+**What is said, as text.** Tick "Show what is said, as text" on the Speech tab, and an AI on your PC writes
+down what is said in the clips. The words show under the picture as a shot or the Preview plays, and the tab
+lists them line by line with their times: in the video, or in the whole clip of the shot you clicked (what
+isn't in the video is grey). Click a line to hear it, and put right what was misheard with "Correct the
+text…". It knows 25 European languages, English and Finnish among them, and hears by itself which one is
+spoken. Expect mistakes where there is wind, water or a distant voice, and more of them in Finnish than in
+English. The text is only for you while you edit: it doesn't go into the video.
+
 Want to go on in Adobe Premiere Pro? **Save as a timeline for Premiere Pro**, on the Video tab, saves a
 small file in the Output folder. In Premiere Pro, choose File > Import and pick it: you get the edit as a
 timeline with your original clips, every shot in its place to the frame, with its speed, the transitions,
@@ -193,12 +201,13 @@ editing programs open too; those haven't been tried.
 - Windows 10 or 11, 64-bit (tested on Windows 11)
 - An NVIDIA graphics card with 8 GB or more of video memory (for example an RTX 3060 Ti)
 - About 12 GB of free disk space: 3 GB for the program, 3 to 6 GB for the AI model, and room for
-  the stills and preview copies
+  the stills and preview copies (and 0.7 GB for the speech AI, if you want what is said as text)
 
 ## Privacy
 
 - Your clips, stills and videos never leave your computer.
-- Reelcut goes online only to download, once, the AI model and the small speech finder, and,
+- Reelcut goes online only to download, once, the AI model and the small speech finder (and the speech AI
+  from huggingface.co, if you turn on the text of what is said; the listening itself is done on your PC), and,
   when you click "Find free music…", to read Kevin MacLeod's list and download the song you listen to
   or choose (from incompetech.com, freetouse.com or scottbuckley.com.au, or the no-credit music from
   huggingface.co or archive.org), and, unless you
@@ -215,14 +224,14 @@ Nothing is ever written next to your clips except the videos you make (in an `Ou
 In Reelcut's own folder it keeps, for each clip it has seen:
 
 - the AI's answers and the measurements (light, shake): small, under half a MB a clip, and always
-  kept, so the AI never has to look at a clip again;
+  kept, so the AI never has to look at a clip again; with them the text of what is said, if you want it;
 - the stills the AI looked at and a small preview copy: about 30 MB a minute of footage. They can
   be made again (the stills in a few seconds, the preview copy in the background), so those of
   clips not used for two months are cleared by themselves.
 
 "Free up space…" on the first page shows what it all takes, clears the stills and preview copies
 of every clip not on the list, and offers to remove an AI model this PC doesn't use (one that was
-tried and found too big for the graphics card).
+tried and found too big for the graphics card), or the speech AI.
 
 ## Source code and licence
 
@@ -242,6 +251,7 @@ Parts that come with the program, and their licences:
 | [Qt for Python (PySide6)](https://www.qt.io/qt-for-python) | The window and the video player | LGPL 3 |
 | [ONNX Runtime](https://onnxruntime.ai) | Runs the speech finder on the main processor | MIT |
 | [Silero VAD](https://github.com/snakers4/silero-vad) | Finds where someone speaks in a clip (2 MB, downloaded on first use) | MIT |
+| [Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3) by NVIDIA, [converted for ONNX Runtime](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx) by istupakov | Writes down what is said (660 MB, downloaded only if you turn it on) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 
 The free music is not part of Reelcut: a song is downloaded only when you listen to it or choose it.
 
@@ -617,6 +627,16 @@ words lower it only part of the way. Speech is found by Silero VAD, in the backg
 clip's small preview copy is made (a fifth of a second a clip, remembered). The shots' sound crossfades over the same dissolves as the picture, and
 speech is brought to an even level, whatever the camera recorded.
 
+**What is said, as text** (`reelcut\words.py`, `reelcut\saidtab.py`). The parts where the speech finder heard
+a voice are given to Parakeet TDT 0.6B v3 (8-bit, about 30 seconds at a time: with more around a sentence it
+hears better), run by ONNX Runtime on the processor, so the graphics card stays free for the other AI. On a
+12-thread processor 11 minutes of sound took half a minute. It gives each word its time, so the list shows
+just the words that are inside the shots. It can't be told the language, and now and then takes a mumble for
+Russian: Greek and Cyrillic letters are ruled out unless Windows is set up for a language that uses them.
+Also tried on real clips with English and Finnish mixed: Whisper large-v3-turbo (some 25 times as slow on the
+processor, and it wrote things nobody said where there was only noise) and Canary 1B v2 (it has to be told
+the language, and translates when told the wrong one).
+
 **Speed.** A shot's speed never changes its length in the video, only how much of its clip it
 shows (its length times its speed). So the edit is fitted first as if every clip played as filmed
 (the lengths, the cuts on the beat and the total stay as they were), and the speeds come after.
@@ -682,7 +702,7 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_open_edit.py` (the open edit is never lost, with a stand-in for the AI),
 `tools\test_undo.py` (every change taken back and brought again, the same way),
 `tools\test_cutlist.py` (the timeline for Premiere Pro),
-`tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
+`tools\test_words.py` (writing down what is said, and the Speech tab), `tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
 `tools\test_start.py` (one window at a time, and a version that can't be loaded),
 `tools\test_update.py` (automatic updates, against a web server on this PC
 with a throw-away key, including the hidden install and roll-back scripts),

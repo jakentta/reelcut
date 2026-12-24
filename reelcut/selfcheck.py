@@ -111,7 +111,7 @@ def _music_lists() -> str:
 
 def _speech_finder() -> str:
     import onnxruntime
-    from . import sound
+    from . import saidtab, sound, words                 # noqa: F401 - (that they are in the program)
     if not sound.model_path().exists():
         return f"onnxruntime {onnxruntime.__version__}; the speech finder itself is downloaded when first needed"
     sound.SpeechFinder()

@@ -1104,6 +1104,7 @@ class Player(QWidget):
     position = Signal(float)        # seconds into the Preview (None when showing one shot)
     compare = Signal(bool)          # "Before / after" pressed: show it, or go back
     step = Signal(int)              # previous (-1) or next (1) shot, while comparing
+    shot_position = Signal(float)   # seconds into the clip, while one shot plays
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1159,6 +1160,14 @@ class Player(QWidget):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.stack, 1)
+        self.said = QLabel("")          # what is being said (shown when the user wants the text)
+        self.said.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.said.setWordWrap(True)
+        self.said.setTextFormat(Qt.TextFormat.PlainText)
+        self.said.setStyleSheet("font-size:16px;")
+        self.said.setFixedHeight(2 * 22 + 4)        # two lines, also when nobody speaks: the picture stays put
+        self.said.hide()
+        lay.addWidget(self.said)
         lay.addWidget(self.caption)
         lay.addLayout(controls)
 
@@ -1167,6 +1176,7 @@ class Player(QWidget):
         self.resume = False         # comparing ended with the play button: play on
         self.marks: list[float] = []
         self.window_ = (0.0, 0.0)   # the shot's start and end, in "shot" mode
+        self._from = 0.0            # where in it playing begins, when its file has just opened
         self._finished = False      # the shot has played to its end (or stands still, see show_still), and waits
         self._still: float | None = None        # the one picture shown (seconds), while a yellow bar is pulled
         self._next_still: float | None = None   # ... and the one wanted after it, while it is on its way
@@ -1189,12 +1199,15 @@ class Player(QWidget):
         self.caption.setText("Preview of the whole video (small copy; the real video is made from the originals)")
         self._load(path, at, play)
 
-    def show_shot(self, path: Path, start: float, end: float, caption: str, rate: float = 1.0):
+    def show_shot(self, path: Path, start: float, end: float, caption: str, rate: float = 1.0, at: float | None = None):
+        """Plays from `start` to `end`, or from `at` in between."""
         self.mode = "shot"
         self.window_ = (start, end)
+        self._from = start if at is None else min(max(at, start), end)
         self.marks = []
         self.caption.setText(caption)
-        self._load(path, start, True, rate)
+        self.said.clear()
+        self._load(path, self._from, True, rate)
 
     def show_still(self, path: Path, start: float, end: float, at: float, caption: str, rate: float = 1.0):
         """One picture of a shot, standing still: the one at the yellow bar while that is pulled. The play
@@ -1203,8 +1216,10 @@ class Player(QWidget):
             self.media.pause()
         self.mode = "shot"
         self.window_ = (start, end)
+        self._from = start
         self.marks = []
         self.caption.setText(caption)
+        self.said.clear()
         if self.source != path:
             self._load(path, at, False, rate)
         else:
@@ -1317,6 +1332,7 @@ class Player(QWidget):
         self.media.setSource(QUrl())
         self.source = None
         self.mode = None
+        self.said.clear()
         self._set_comparing(False)
         self.video.set_window(None)
         self.stack.setCurrentWidget(self.hint)
@@ -1400,7 +1416,7 @@ class Player(QWidget):
             if self._finished or self.media.duration() <= 0:        # (0: the file is still opening)
                 return
             if t < a - 0.5:
-                self._jump(int(a * 1000))     # the file has just opened, at its beginning
+                self._jump(int(self._from * 1000))     # the file has just opened, at its beginning
                 return
             # Played once: stop on its last picture. (Before the file's own end: there Qt's player
             # lets go of the picture and shows black.)
@@ -1410,6 +1426,7 @@ class Player(QWidget):
             if not self._dragging:
                 self.slider.setValue(int((t - a) * 1000))
             self.time.setText(f"{mmss(t - a, True)} / {mmss(b - a, True)}")
+            self.shot_position.emit(t)
         else:
             if self._finished:
                 return

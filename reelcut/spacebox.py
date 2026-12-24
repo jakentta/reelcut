@@ -17,11 +17,11 @@ class SpaceBox(QDialog):
     """`keep`: the cache keys of the clips on the list now (theirs are never cleared here).
     `remove_model(name)` deletes an AI model (it starts the AI engine, a few seconds)."""
 
-    def __init__(self, parent, usage: space.Usage, keep: set[str], remove_model):
+    def __init__(self, parent, usage: space.Usage, keep: set[str], remove_model, remove_speech=None):
         super().__init__(parent)
         self.setWindowTitle("Space Reelcut uses on this PC")
         self.setMinimumWidth(640)
-        self.usage, self.keep, self.remove_model = usage, keep, remove_model
+        self.usage, self.keep, self.remove_model, self.remove_speech = usage, keep, remove_model, remove_speech
         self.freed = 0
         lay = QVBoxLayout(self)
         self.total = QLabel()
@@ -82,6 +82,17 @@ class SpaceBox(QDialog):
             hint.setStyleSheet(DIM)
             lay.addWidget(hint)
 
+        self.speech_line = self.speech_btn = None
+        if usage.speech:
+            row = QHBoxLayout()
+            self.speech_line = QLabel(f"The speech AI, which writes down what is said  ·  {space.size_text(usage.speech)}")
+            row.addWidget(self.speech_line, 1)
+            self.speech_btn = QPushButton("Remove")
+            self.speech_btn.setToolTip("Turns the text off. What was written down so far is kept.")
+            self.speech_btn.clicked.connect(self._remove_speech)
+            row.addWidget(self.speech_btn)
+            lay.addLayout(row)
+
         # Music
         lay.addSpacing(8)
         music = QLabel(f"<b>Downloaded music</b>  ·  {space.size_text(usage.music)}<br>"
@@ -123,6 +134,22 @@ class SpaceBox(QDialog):
             self.usage.clips = space.clip_caches()
         finally:
             QGuiApplication.restoreOverrideCursor()
+        self._show()
+
+    def _remove_speech(self):
+        size = space.size_text(self.usage.speech)
+        if QMessageBox.question(self, "Remove the speech AI", f"Remove the speech AI ({size})?\n\nWhat was written down so "
+                                f"far is kept. If you turn the text on again, it is downloaded again."
+                                ) != QMessageBox.StandardButton.Yes:
+            return
+        try:
+            self.remove_speech()
+        except OSError as ex:
+            QMessageBox.warning(self, "Reelcut", f"The speech AI couldn't be removed: {ex}")
+            return
+        self.usage.speech = 0
+        self.speech_line.setText(f"The speech AI  ·  removed ({size} freed)")
+        self.speech_btn.hide()
         self._show()
 
     def _remove(self, m: space.Model):

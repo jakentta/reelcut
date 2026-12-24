@@ -88,6 +88,10 @@ def main(out: str, program: str) -> None:
               "  https://huggingface.co/Qwen. Downloaded through Ollama the first time Reelcut starts.",
               "- Silero VAD 6.3, which finds speech in the clips' sound: MIT licence,",
               "  https://github.com/snakers4/silero-vad",
+              "- Parakeet TDT 0.6B v3 by NVIDIA, which writes down what is said (only if you turn that on):",
+              "  licence CC BY 4.0, https://creativecommons.org/licenses/by/4.0/",
+              "  https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3, converted to ONNX and to 8 bits by istupakov:",
+              "  https://huggingface.co/istupakov/parakeet-tdt-0.6b-v3-onnx",
               "- Music, when you choose it: each song's own licence is shown when you choose it and saved next",
               "  to the video.", ""]
 

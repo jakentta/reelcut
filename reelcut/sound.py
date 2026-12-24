@@ -198,6 +198,12 @@ def known(clip: Clip) -> list[tuple[float, float]] | None:
     return [tuple(s) for s in hit] if hit is not None else None
 
 
+def quick_source(clip: Clip) -> Path:
+    """The file to listen to: the small preview copy when there is one with the sound in it."""
+    copy = proxies.proxy_path(clip)
+    return copy if copy.exists() and _has_sound(copy) else clip.path
+
+
 def speech(clip: Clip, finder: SpeechFinder | None = None, cancel=None) -> list[tuple[float, float]]:
     """Where someone speaks in the clip (seconds from its start). Kept, so asked again it's instant.
     Listens to the small preview copy when there is one: that takes a fifth of a second, where the
@@ -207,9 +213,7 @@ def speech(clip: Clip, finder: SpeechFinder | None = None, cancel=None) -> list[
     if hit is not None:
         return hit
     finder = finder or SpeechFinder()
-    copy = proxies.proxy_path(clip)
-    source = copy if copy.exists() and _has_sound(copy) else clip.path
-    found = segments(finder.chances(decode(source, rate=VAD_RATE, channels=1)[:, 0], cancel))
+    found = segments(finder.chances(decode(quick_source(clip), rate=VAD_RATE, channels=1)[:, 0], cancel))
     with _saving:
         cache = _load_cache()
         cache[clip.key] = found

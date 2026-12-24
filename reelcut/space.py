@@ -11,7 +11,9 @@ Everything is in Reelcut's own folder (%USERPROFILE%\\.reelcut), never next to t
       preview-*.mp4
                   the small preview copy (about two thirds): made again in the background (23 s
                   for 2 minutes of 4K).
-  models\\         the AI models (Ollama's own files).
+      words-*.json
+                  what is said in the clip, as text, with the user's corrections. Always kept.
+  models\\         the AI models (Ollama's own files, and the speech AI in a folder of its own).
   music\\          songs downloaded from the free music libraries.
 
 Each time a clip is used its folder is marked. When Reelcut starts, the stills and preview copies
@@ -204,6 +206,7 @@ def models(used: str | None) -> list[Model]:
 class Usage:
     clips: list[ClipCache] = field(default_factory=list)
     models: list[Model] = field(default_factory=list)
+    speech: int = 0                  # the speech AI that writes down what is said (words.py)
     music: int = 0                   # downloaded songs
     other: int = 0                   # the rest of the cache (small)
     folder: Path = Path()
@@ -218,11 +221,12 @@ class Usage:
 
     @property
     def total(self) -> int:
-        return self.big + self.small + sum(m.size for m in self.models) + self.music + self.other
+        return self.big + self.small + sum(m.size for m in self.models) + self.speech + self.music + self.other
 
 
 def usage(used_model: str | None) -> Usage:
-    u = Usage(clip_caches(), models(used_model), folder=paths.data_dir())
+    from . import words
+    u = Usage(clip_caches(), models(used_model), speech=words.size_on_disk(), folder=paths.data_dir())
     music = paths.data_dir() / "music"
     u.music = _size(music) if music.is_dir() else 0
     root = paths.cache_dir()
