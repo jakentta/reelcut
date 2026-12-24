@@ -29,10 +29,14 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
-This is an early version. New in 0.17:
+This is an early version. New in 0.18:
 
-- Another part of the same clip: click a free part of the bar that shows the clip, or drag across it, and
-  that part becomes a shot of its own.
+- Much more free music: over 1,300 songs from Free To Use and about 260 cinematic pieces by Scott Buckley.
+- A timeline for the song you are listening to, to skip to a later part, and a search box.
+- A Preview with sound no longer freezes the window when it has played to its end.
+
+New in 0.17: another part of the same clip can be added as a shot of its own, by clicking a free part of the
+bar that shows the clip or dragging across it.
 
 New in 0.16: someone talking to the camera, as in a video blog, is kept whole, and clips that aren't from a
 drone are judged by what matters in them (people, faces, what they are doing).
