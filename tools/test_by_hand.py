@@ -6,6 +6,7 @@ pinned. With made-up shots and beats (no clips, no AI).
 import os
 import random
 import sys
+import tempfile
 from dataclasses import replace
 from pathlib import Path
 
@@ -302,6 +303,113 @@ def test_saved_and_reopened():
     assert d["pinned"] is True and abs(d["target"] - e.total()) < 1e-3
     e.pinned = False
     assert "pinned" not in project.snapshot(e, clips, "", None, (3840, 2160), "hevc", "hdr", Path("v.mp4"), [])
+
+
+def test_another_part_of_a_clip():
+    for on_beat in (False, True):
+        e = fitted(10, DISSOLVES, 60.0, on_beat)
+        s = e.active()[3]
+        others = {id(x): (x.start, x.end) for x in e.active()}
+        a = s.end + 5
+        b = a + (10 * e.beat if on_beat else 5.0)
+        new = edit.another_part(s, a, b, "seen here")
+        total, n, off = e.total(), len(e.active()), off_beat(e) if on_beat else []
+        edit.by_hand(e, new, lambda: edit.put_in(e, new, s))
+        act = e.active()
+        assert len(act) == n + 1 and act[act.index(s) + 1] is new and (new.start, new.end) == (a, b)
+        assert (s.start, s.end) == others[id(s)] and e.total() > total + 2
+        if on_beat:
+            assert max(off_beat(e)[:-1]) < 0.05 and off_beat(e)[-1] <= off[-1] + 0.05, (off, off_beat(e))     # (the last is the video's end)
+        # An earlier part comes before it, also in an order of the user's own
+        e.order = "custom"
+        early = edit.another_part(s, 1.0, 1.0 + (b - a))
+        edit.by_hand(e, early, lambda: edit.put_in(e, early, s))
+        act = e.active()
+        assert act.index(early) + 1 == act.index(s) == act.index(new) - 1
+        # Another length, another style: both parts stay, the user's as they were chosen
+        e.length_mode, e.target = "target", 90.0
+        edit.fit(e)
+        assert s.enabled and new.enabled and early.enabled and (new.start, new.end) == (a, b)
+        # Pulled, and handed back: as it was chosen
+        edit.pull(new, a + 1, b + 1)
+        edit.let_go(new)
+        assert (new.start, new.end, new.locked) == (a, b, True)
+
+
+def test_another_part_saved_and_reopened():
+    import copy
+    e = fitted(6, DISSOLVES, 40.0)
+    fresh = edit.Edit([copy.copy(x) for x in e.shots], style=e.style)
+    s = e.active()[2]
+    parts = [edit.another_part(s, s.end + 3, s.end + 8, "one"), edit.another_part(s, s.start + 0.5, s.end - 0.5, "over it")]
+    for new in parts:
+        edit.by_hand(e, new, lambda: edit.put_in(e, new, s))
+    parts[1].user = False
+    clips = list({x.clip.key: x.clip for x in e.shots}.values())
+    d = project.snapshot(e, clips, "", None, (3840, 2160), "hevc", "hdr", Path("v.mp4"), [])
+    with tempfile.TemporaryDirectory() as t:
+        saved = project.load(project.save(d, Path(t) / "v.reelcut"))
+    again, kept = project.restore(fresh, clips, saved, {i: c.path for i, c in enumerate(clips)})
+    assert kept == 0
+
+    def look(x):
+        return [(o.clip.key, o.kind, round(o.start, 3), round(o.end, 3), o.enabled, o.locked, o.note) for o in x.shots]
+    assert look(again) == look(e), (look(again), look(e))
+
+
+def test_drawing_another_part_in_the_bar():
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QEvent, QPointF, Qt
+    from PySide6.QtGui import QMouseEvent
+    from PySide6.QtWidgets import QApplication
+    from reelcut.widgets import ClipBar
+    app = QApplication.instance() or QApplication([])
+    bar, s = ClipBar(), shot(clip(1, 34.0), 27, 33.9, 8)
+    bar.resize(1000, 60)
+    got = []
+    for name in ("changed", "added", "other"):
+        getattr(bar, name).connect(lambda *x, name=name: got.append((name, *x)))
+
+    def mouse(*what):
+        left, none = Qt.MouseButton.LeftButton, Qt.MouseButton.NoButton
+        for kind, t in what:
+            p = QPointF(bar._x(t), 30)
+            app.sendEvent(bar, QMouseEvent(kind, p, bar.mapToGlobal(p), none if kind == move else left,
+                                           none if kind == up else left, Qt.KeyboardModifier.NoModifier))
+        out = got[:]
+        got.clear()
+        return out
+    move, down, up = QEvent.Type.MouseMove, QEvent.Type.MouseButtonPress, QEvent.Type.MouseButtonRelease
+
+    def fresh(others=(), step=None, new=6.0):
+        bar.set_shot(s, list(others), 1.0, 34.0, None, new, step)
+    fresh()
+    assert not mouse((move, 10)) and bar.ghost == (7.0, 13.0)              # shown before anything is done
+    assert not mouse((move, 30)) and bar.ghost is None
+    assert mouse((down, 10), (up, 10)) == [("added", 7.0, 13.0)] and bar.ghost is None
+    assert mouse((down, 1), (up, 1)) == [("added", 0.0, 6.0)]
+    [(_, a, b)] = mouse((down, 25.9), (up, 25.9))                          # never into the shot itself
+    assert abs(b - 26.5) < 1e-6 and abs(b - a - 6) < 1e-6
+    assert mouse((down, 5), (move, 8), (move, 10), (up, 10)) == [("added", 5.0, 10.0)]
+    assert mouse((down, 10), (move, 8), (move, 5), (up, 5)) == [("added", 5.0, 10.0)]
+    [(_, a, b)] = mouse((down, 20), (move, 25), (move, 33), (up, 33))
+    assert (a, round(b, 3)) == (20.0, 26.5)
+    [(_, a, b)] = mouse((down, 5), (move, 9), (move, 5.1), (up, 5.1))      # there and back: as short as it may be
+    assert (a, b) == (5.0, 6.0)
+    # Another shot of the clip is clicked; between them there is room, or not
+    fresh([(5.0, 10.0)])
+    assert mouse((down, 7), (up, 7)) == [("other", 0)]
+    [(_, a, b)] = mouse((down, 12), (move, 9), (move, 2), (up, 2))         # drawn as far as the other shot
+    assert (a, b) == (10.5, 12.0)
+    fresh([(0.5, 26.0)])
+    assert not bar._rooms() and not mouse((move, 26.5), (down, 26.5), (up, 26.5))
+    # On the beat: whole beats
+    fresh(step=0.47)
+    [(_, a, b)] = mouse((down, 5), (move, 8), (move, 10), (up, 10))
+    assert a == 5 and abs((b - a) / 0.47 - 11) < 0.01, (a, b)
+    # Where no part can be added, as before
+    fresh(new=None)
+    assert not mouse((move, 10), (down, 10), (move, 15), (up, 15)) and bar.ghost is None
 
 
 def test_the_yellow_bars():

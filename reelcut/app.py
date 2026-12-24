@@ -1228,6 +1228,9 @@ class MainWindow(QMainWindow):
         self.clipbar = ClipBar()
         self.clipbar.pulled.connect(self._pulled)
         self.clipbar.changed.connect(self._trimmed)
+        self.clipbar.drawn.connect(self._part_drawn)
+        self.clipbar.added.connect(self._add_part)
+        self.clipbar.other.connect(self._other_part)
         trim.addWidget(self.clipbar, 1)
         self.untrim = QPushButton("Let Reelcut decide")
         self.untrim.setToolTip("Undo your change to this shot's start and end")
@@ -2220,6 +2223,8 @@ class MainWindow(QMainWindow):
                 tags[id(s)] = "Left out by you"
             elif s.note:
                 tags[id(s)] = s.note
+            elif s.kind == "hand":
+                tags[id(s)] = "Added by you"
             elif s.locked:
                 tags[id(s)] = "Start and end set by you"
             elif s.user is True:
@@ -2761,16 +2766,52 @@ class MainWindow(QMainWindow):
             self._show_speed()
             self._show_place()
             return
-        others = [(o.start, o.end) for o in e.active() if o.clip is s.clip and o is not s]
+        others = [(o.start, o.end) for o in self._parts(s)]
         lengths = edits.beat_lengths(e, s)          # (with the cuts on the beat, a bar goes from beat to beat)
         self.clipbar.set_shot(s, others, max(1.0, 2 * e.style.overlap(e.beat) + 0.1) * s.speed, s.clip.duration,
-                              None if lengths is None else lengths * s.speed)
+                              None if lengths is None else lengths * s.speed,
+                              (e.style.shortest + e.style.longest) / 2 * s.speed,
+                              None if lengths is None else e.beat * s.speed)
         self._trim_text(s, s.start, s.end)
-        self.untrim.setEnabled(s.locked)
+        self.untrim.setEnabled(s.locked and (s.kind != "hand" or (s.start, s.end) != (s.pick_start, s.pick_end)))
         self._show_bright()
         self._show_warm()
         self._show_speed()
         self._show_place()
+
+    def _parts(self, s) -> list:
+        """The other shots of the same clip that are in the video."""
+        return [o for o in self.edit.active() if o.clip is s.clip and o is not s]
+
+    def _other_part(self, i):
+        """Another shot of the clip was clicked in the bar."""
+        self._select(self._parts(self.selected)[i], play=True)
+
+    def _part_drawn(self, bar, a, b):
+        """Another part of the clip is being drawn in the bar: shows the picture at the end that moves."""
+        s = self.selected
+        if s is None or not proxies.ready(s.clip):
+            return
+        if self.player.mode == "compare":
+            self.player.end_compare()
+        self.player.show_still(proxies.proxy_path(s.clip), a, b, a if bar == "start" else max(a, b - LAST_PICTURE),
+                               f"Another part of {short_name(s.clip)}, {mmss(a, True)} – {mmss(b, True)}: "
+                               "let go to add it to the video", rate=s.speed)
+        self._show_window(s)
+
+    def _add_part(self, a, b):
+        """The user chose another part of the selected shot's clip: a shot of its own."""
+        e, s = self.edit, self.selected
+        if e is None or s is None:
+            return
+        mid = (a + b) / 2
+        res = next((r for r in self.analysis.results if r.clip.key == s.clip.key), None)
+        seen = next((g.verdict.description for g in (res.groups if res else [])
+                     if g.verdict is not None and g.start <= mid <= g.end), "")
+        still = project.analysis_context(self.analysis)(s.clip, mid)[2]
+        new = edits.another_part(s, a, b, seen, still)
+        self._by_hand(new, lambda: edits.put_in(e, new, s))
+        self._select(new, play=True)
 
     def _trim_text(self, s, start: float, end: float):
         """What the shot is, beside its yellow bars: with the start and end it has, or would have."""

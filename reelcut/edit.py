@@ -77,7 +77,7 @@ STEP = 0.1          # shots grow and shrink in steps of this many seconds
 EXTRA_COST = 1.5    # how much Reelcut prefers longer shots over adding lesser footage
 TALK_SHARE = 0.5    # with a set length, talking to the camera takes up this much of the video at most; more only when
                     # there is too little else to show
-KIND_WEIGHT = {"pick": 1.0, "extra": 0.9, "repeat": 0.85}
+KIND_WEIGHT = {"pick": 1.0, "extra": 0.9, "repeat": 0.85, "hand": 1.0}
 
 
 @dataclass(eq=False)
@@ -90,7 +90,8 @@ class EditShot:
     problems: list[str]
     notes: list[str]
     still: Path
-    kind: str                       # "pick", "extra" (more footage) or "repeat" (same as a better pick)
+    kind: str                       # "pick", "extra" (more footage), "repeat" (same as a better pick) or
+                                    # "hand" (a part of the clip the user chose: another_part)
     times: np.ndarray               # the clip's still times and scores, for growing and shrinking
     scores: np.ndarray
     repeat_of: "EditShot | None" = None
@@ -1089,12 +1090,37 @@ def pull(s: EditShot, start: float, end: float) -> None:
 
 
 def let_go(s: EditShot) -> None:
-    """Hands a shot's start and end back to Reelcut: as they were before they were set by hand."""
+    """Hands a shot's start and end back to Reelcut: as they were before they were set by hand. (A part the user
+    chose goes back to how it was chosen: Reelcut has no better idea of it.)"""
+    if s.kind == "hand":
+        s.start, s.end = s.pick_start, s.pick_end
+        return
     s.locked = False
     if s.unpulled is not None:
         (s.start, s.end, s.speed, s.speed_why), s.unpulled = s.unpulled, None
     else:
         s.start, s.end, s.speed, s.speed_why = s.pick_start, s.pick_end, 1.0, ""
+
+
+def another_part(beside: EditShot, start: float, end: float, description: str = "", still: Path | None = None) -> EditShot:
+    """A shot of another part of the same clip as `beside`, chosen by the user (put_in takes it into the edit)."""
+    of = [float(v) for t, v in zip(beside.times, beside.scores) if start <= t <= end]
+    s = EditShot(beside.clip, start, end, sum(of) / len(of) if of else beside.score, description, [], [],
+                 still if still is not None else beside.still, "hand", beside.times, beside.scores)
+    s.user = s.locked = True
+    if beside.speed_why == "rate":                  # (its clip plays at half speed: so does this part of it)
+        s.speed, s.speed_why = beside.speed, "rate"
+    return s
+
+
+def put_in(edit: Edit, new: EditShot, beside: EditShot) -> None:
+    """Puts another part of a clip beside the shot it was chosen from, in the order they were filmed. The user
+    wants both, so the clip's other shots in the video stay in as well: Reelcut would leave out one that the camera
+    only carries on from, the next time it chooses."""
+    for s in edit.active():
+        if s.clip is new.clip:
+            s.user = True
+    edit.shots.insert(edit.shots.index(beside) + (new.start > beside.start), new)
 
 
 def beat_lengths(edit: Edit, s: EditShot) -> np.ndarray | None:

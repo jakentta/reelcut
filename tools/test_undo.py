@@ -236,6 +236,13 @@ def in_the_window():
     step("untick", lambda: w._toggle_shot(w.edit.active()[0]), "leaving out shot 1")
     out = next(x for x in w.edit.shots if x.user is False)
     step("tick", lambda: w._toggle_shot(out), "taking in shot")
+    s = next(x for x in w.edit.active() if (w._select(x), w.clipbar._rooms())[1])
+    room = w.clipbar._rooms()[-1]
+    w._select(s)
+    step("another part", lambda: w._add_part(room[0], room[0] + min(2.0, room[1] - room[0])), "adding shot")
+    assert w.selected.kind == "hand" and w.selected.enabled and s.enabled, w.selected
+    w._other_part(w._parts(w.selected).index(s))
+    assert w.selected is s
     step("drag", lambda: w._reordered(w.strip.shots()[::-1]), "the order of the shots")
     step("another order", combo(w.order_box, w.order_box.findData("buildup")), "the order of the shots")
     print("ok   the shots: their start and end, brightness, colour, speed, ticks and order")

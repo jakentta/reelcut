@@ -342,6 +342,12 @@ the best shot on the song's big moment. Another song moves each cut to its neare
 shots you chose can't add up to a length you ask for, the video comes as near to it as they allow, and
 Reelcut says so.
 
+**Another part of the same clip.** The bar under the pictures shows the whole clip of the shot you clicked,
+with the shot in yellow. Click a free part of it, or drag across exactly the part you want: that becomes a
+shot of its own, next to the first one, and you can do it as often as there is room. It starts and ends
+where you set it, and Reelcut then keeps the clip's other shots in the video too. Click another shot of the same clip
+in the bar to change that one. Untick the new shot, or use Undo, to take it out again.
+
 **Talking to the camera.** Footage from a drone and footage of people need different questions.
 Asked what it asks about a drone's clips, the AI described a man speaking to the camera quite
 rightly, and gave him 3 of 10, less than an empty swimming pool. So for every clip that isn't from a

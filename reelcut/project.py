@@ -297,10 +297,16 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
         start, end = float(d["start"]), float(d["end"])
         pick = (float(d["pick"][0]), float(d["pick"][1]))
         in_video = d.get("user") is True or (d.get("user") is None and d.get("auto"))
+        by_hand = d.get("kind") == "hand"          # a part the user chose: none of the AI's moments, but as it was
         same = [s for s in base.shots if id(s) not in used and s.clip.key == clip.key]
         exact = next((s for s in same if s.kind == d.get("kind") and abs(s.pick_start - pick[0]) < 0.05
                       and abs(s.pick_end - pick[1]) < 0.05), None)
-        if exact is not None:
+        if by_hand:
+            times, scores, still = context(clip, (start + end) / 2)
+            s = edits.EditShot(clip, pick[0], pick[1], float(d.get("score", 0)), d.get("description", ""), [], [],
+                               still, "hand", times, scores)
+            s.user, s.locked, s.start, s.end = bool(in_video), True, start, end
+        elif exact is not None:
             s = exact
             s.user, s.auto, s.locked = d.get("user"), bool(d.get("auto")), bool(d.get("locked"))
             s.start, s.end = start, end

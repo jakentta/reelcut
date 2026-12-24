@@ -89,6 +89,10 @@ def describe(before: State, after: State, names: dict[str, str]) -> tuple[str, E
         if name in kinds and name not in ("order", "length"):
             return text, None
     every = {id(s): s for s, _ in before.shots + after.shots}
+    there = {id(s) for s, _ in before.shots}
+    added = next((s for s, _ in after.shots if id(s) not in there and s.kind == "hand"), None)
+    if added is not None and ("tick", id(added)) in changed:
+        return f"adding shot {_number(after, added)}", added
     for what, text in (("range", "the start and end of"), ("speed", "the speed of"), ("exposure", "the brightness of"),
                        ("warmth", "the colour of"), ("window", "the window of"), ("tick", "")):
         ids = [i for w, i in changed if w == what]

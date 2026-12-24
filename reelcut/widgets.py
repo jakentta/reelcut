@@ -2,6 +2,7 @@
 song's waveform, the bar for nudging a shot's start and end, and the video player."""
 from __future__ import annotations
 
+import math
 import re
 from pathlib import Path
 
@@ -17,7 +18,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstract
 
 from . import music
 from . import speed as speedmod
-from .edit import EditShot
+from .edit import GAP, EditShot
 
 ACCENT = QColor("#f2c12e")        # canola yellow
 DIM = QColor("#8a8f98")
@@ -644,12 +645,19 @@ class Timeline(QWidget):
 
 
 # --- nudging a shot's start and end ---------------------------------------------------------------
+DRAWN = 6           # the mouse moved this many points with its button down: a part is drawn, not just clicked
+
+
 class ClipBar(QWidget):
     """One clip from start to end, with the AI's score along it. The chosen shot is the yellow
     stretch: drag its edges to change where it starts and ends, or drag the middle to move it.
-    With the cuts on the beat an edge goes from beat to beat (`lengths`: how long the stretch can be)."""
+    With the cuts on the beat an edge goes from beat to beat (`lengths`: how long the stretch can be).
+    A click on a free part of the clip, or a drag across it, makes another shot of that part."""
     pulled = Signal(str, float, float)      # while it is dragged: "start", "end" or "move", and both ends
     changed = Signal(float, float)          # let go: the shot's new start and end
+    drawn = Signal(str, float, float)       # another part being drawn: which end moves, and both ends
+    added = Signal(float, float)            # ... and let go (or just clicked): a new shot
+    other = Signal(int)                     # another shot of the clip was clicked: which of `others`
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -660,12 +668,18 @@ class ClipBar(QWidget):
         self.lengths = None             # the lengths an edge can be pulled to; None = any
         self.a = self.b = 0.0
         self.drag = None
+        self.new_len = None             # how long a new shot is when it is just clicked; None = none can be added
+        self.step = None                # ... and with the cuts on the beat, whole times this
+        self.ghost: tuple[float, float] | None = None       # the new shot, as it would be
         self.setMinimumHeight(64)
         self.setMouseTracking(True)
 
-    def set_shot(self, shot, others, min_len, max_len, lengths=None):
+    def set_shot(self, shot, others, min_len, max_len, lengths=None, new_len=None, step=None):
         if shot is not self.shot:
             self.drag = None                    # (another shot came up under the mouse: the pull was not for it)
+        if not (self.drag and self.drag[0] == "new"):
+            self.ghost = None
+        self.new_len, self.step = new_len, step
         self.shot, self.others, self.min_len, self.max_len = shot, others, min_len, max_len
         self.lengths = lengths
         if shot and not (self.drag and self.drag[0]):       # (while a bar is held, it stays under the mouse)
@@ -701,6 +715,18 @@ class ClipBar(QWidget):
             p.drawPath(path)
         for a, b in self.others:
             p.fillRect(QRectF(self._x(a), top, self._x(b) - self._x(a), bottom - top), QColor(120, 140, 180, 90))
+        if self.ghost:
+            g = QRectF(self._x(self.ghost[0]), top, self._x(self.ghost[1]) - self._x(self.ghost[0]), bottom - top)
+            p.setPen(QPen(QColor("#e8eaed"), 1.5, Qt.PenStyle.DashLine))
+            p.setBrush(QColor(255, 255, 255, 40))
+            p.drawRect(g)
+            words = f"+ {self.ghost[1] - self.ghost[0]:.1f} s"
+            for text in ("+ Use this part too", words, "+"):
+                if self.drag and text != words and text != "+":
+                    continue                    # (while it is drawn, how long it is says more)
+                if p.fontMetrics().horizontalAdvance(text) + 8 < g.width():
+                    p.drawText(g, Qt.AlignmentFlag.AlignCenter, text)
+                    break
         rr = QRectF(self._x(self.a), top, self._x(self.b) - self._x(self.a), bottom - top)
         p.setPen(QPen(ACCENT, 2))
         p.setBrush(QColor(242, 193, 46, 60))
@@ -711,7 +737,7 @@ class ClipBar(QWidget):
         f = p.font()
         f.setPointSizeF(f.pointSizeF() * 0.85)
         p.setFont(f)
-        if self.drag and self.drag[0]:
+        if self.drag and self.drag[0] in ("start", "end", "move"):
             # Where the bar being pulled is, beside it: outside the stretch if there is room. (When all of
             # it is moved: where it starts, as the picture shown is the first one.)
             end = self.drag[0] == "end"
@@ -729,6 +755,51 @@ class ClipBar(QWidget):
                    "  0:00")
         p.drawText(QRectF(0, H - 15, self.width() - 6, 14), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
                    mmss(s.clip.duration))
+        if self._rooms():
+            p.drawText(QRectF(0, H - 15, self.width(), 14), Qt.AlignmentFlag.AlignCenter,
+                       "Click or drag on the green to use another part of this clip too")
+
+    def _rooms(self) -> list[tuple[float, float]]:
+        """The free parts of the clip that are long enough for another shot."""
+        if not self.shot or self.new_len is None:
+            return []
+        out, at = [], 0.0
+        for a, b in sorted([(self.a, self.b), *self.others]):
+            out.append((at, a - GAP))
+            at = max(at, b + GAP)
+        out.append((at, self.shot.clip.duration))
+        return [(a, b) for a, b in out if b - a >= self._new_length(0.0, b - a) - 1e-6]
+
+    def _new_length(self, length: float, room: float) -> float:
+        """As long as asked, but not too short, and not more than there is room for if that can be."""
+        if self.step is None:
+            return max(self.min_len, min(round(length, 1), room))
+        least = math.ceil(self.min_len / self.step - 1e-6)
+        return self.step * max(least, min(round(length / self.step), math.floor(room / self.step + 1e-6)))
+
+    def _new(self, t0: float, t: float | None = None) -> tuple[float, float] | None:
+        """The new shot for a click at `t0`, or for a drag from there to `t`. None: no room there."""
+        room = next(((a, b) for a, b in self._rooms() if a - GAP <= t0 <= b + GAP), None)
+        if room is None:
+            return None
+        lo, hi = room
+        if t is None:
+            n = self._new_length(self.new_len, hi - lo)
+            a = t0 - n / 2
+        else:
+            t0, t = min(max(t0, lo), hi), min(max(t, lo), hi)
+            n = self._new_length(abs(t - t0), hi - lo)
+            a = t0 if t >= t0 else t0 - n
+        a = round(max(lo, min(a, hi - n)), 3)
+        return a, round(a + n, 3)
+
+    def _other_at(self, x) -> int | None:
+        return next((i for i, (a, b) in enumerate(self.others) if self._x(a) <= x <= self._x(b)), None)
+
+    def leaveEvent(self, _):
+        if self.ghost and not self.drag:
+            self.ghost = None
+            self.update()
 
     def _hit(self, x):
         if abs(x - self._x(self.a)) <= 7:
@@ -742,7 +813,14 @@ class ClipBar(QWidget):
     def mousePressEvent(self, e):
         if not self.shot:
             return
-        self.drag = (self._hit(e.position().x()), self._t(e.position().x()), self.a, self.b)
+        x = e.position().x()
+        kind = self._hit(x)
+        if kind is None and self._other_at(x) is not None:
+            self.other.emit(self._other_at(x))
+            return
+        if kind is None and self._new(self._t(x)):
+            kind, self.ghost = "new", self._new(self._t(x))
+        self.drag = (kind, self._t(x), self.a, self.b)
         if self.drag[0] in ("start", "end"):
             self.pulled.emit(self.drag[0], self.a, self.b)
             self.update()
@@ -753,10 +831,24 @@ class ClipBar(QWidget):
         x = e.position().x()
         if not self.drag or not self.drag[0]:
             hit = self._hit(x)
+            other = hit is None and self._other_at(x) is not None
+            ghost = None if hit or other or self.drag else self._new(self._t(x))
             self.setCursor(Qt.CursorShape.SizeHorCursor if hit in ("start", "end") else
-                           Qt.CursorShape.OpenHandCursor if hit == "move" else Qt.CursorShape.ArrowCursor)
+                           Qt.CursorShape.OpenHandCursor if hit == "move" else
+                           Qt.CursorShape.PointingHandCursor if other or ghost else Qt.CursorShape.ArrowCursor)
+            if ghost != self.ghost:
+                self.ghost = ghost
+                self.update()
             return
         kind, t0, a0, b0 = self.drag
+        if kind == "new":
+            if abs(x - self._x(t0)) >= DRAWN or self.drag[2] is None:
+                self.drag = ("new", t0, None, None)         # (from here on it is a drag, also when it comes back)
+                before, self.ghost = self.ghost, self._new(t0, self._t(x))
+                if self.ghost != before:
+                    self.update()
+                    self.drawn.emit("end" if self._t(x) >= t0 else "start", *self.ghost)
+            return
         before = (self.a, self.b)
         t, dur = self._t(x), self.shot.clip.duration
         if kind == "start":
@@ -786,6 +878,11 @@ class ClipBar(QWidget):
     def mouseReleaseEvent(self, e):
         drag, self.drag = self.drag, None
         self.update()
+        if drag and drag[0] == "new":
+            ghost, self.ghost = self.ghost, None
+            if ghost and self.shot:
+                self.added.emit(*ghost)
+            return
         if drag and drag[0] and self.shot:
             if (self.a, self.b) != (drag[2], drag[3]):
                 self.changed.emit(self.a, self.b)
