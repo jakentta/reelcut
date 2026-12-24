@@ -29,12 +29,13 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
-This is an early version. New in 0.16:
+This is an early version. New in 0.17:
 
-- Someone talking to the camera, as in a video blog, is kept: the whole part, from just before the first
-  word to just after the last one. A tick on the first tab turns it off.
-- Clips that aren't from a drone are judged by what matters in them (people, faces, what they are doing),
-  not by what makes a good drone shot.
+- Another part of the same clip: click a free part of the bar that shows the clip, or drag across it, and
+  that part becomes a shot of its own.
+
+New in 0.16: someone talking to the camera, as in a video blog, is kept whole, and clips that aren't from a
+drone are judged by what matters in them (people, faces, what they are doing).
 
 New in 0.15: Undo and Redo (Ctrl+Z, Ctrl+Y) for every change to the edit, and "Save as a timeline for
 Premiere Pro" on the Video tab.
