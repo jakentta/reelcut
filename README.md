@@ -29,10 +29,13 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
-This is an early version. New in 0.21:
+This is an early version. New in 0.22:
 
-- A bigger picture while you edit, or the whole screen.
-- Every shot shows its speed on its picture: click it to change it.
+- Drag the line under the picture to make it bigger or smaller.
+- The options are no longer cut off at the right.
+
+New in 0.21: a bigger picture or the whole screen at the press of a button, and every shot shows its speed on its
+picture: click it to change it.
 
 New in 0.20: subtitles from what is said in the clips, as a file for YouTube or in the picture itself.
 
