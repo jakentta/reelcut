@@ -37,8 +37,8 @@ from . import cutlist, speed, undo, words
 from .saidtab import SaidTab
 from .start import setup_logging                 # noqa: F401 - (the window test starts here)
 from .version import VERSION
-from .widgets import (ACCENT, ClipBar, ClipList, LengthBox, Player, ShotStrip, Timeline, UndoKeys, guard_wheel, mmss,
-                      picture_text, short_name)
+from .widgets import (ACCENT, ClipBar, ClipList, LengthBox, PictureSplit, Player, ShotStrip, Timeline, UndoKeys, guard_wheel,
+                      mmss, picture_text, short_name)
 
 log = logging.getLogger("reelcut")
 
@@ -183,6 +183,7 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self._start_page())
         self.pages.addWidget(self._work_page())
         self.pages.addWidget(self._review_page())
+        self.pages.currentChanged.connect(lambda i: i == 2 and QTimer.singleShot(0, self, self._fit_options))
         self.status = QLabel()
         self.statusBar().addPermanentWidget(self.status)
         self.status.setText(f"Graphics card: {self.gpu}  ·  everything runs on this PC  ·  Reelcut {VERSION}")
@@ -1492,11 +1493,15 @@ class MainWindow(QMainWindow):
         self.player.video.moved.connect(lambda _: self._place_released())
         self.player.compare.connect(self._compare_pressed)
         self.player.step.connect(self._compare_step)
-        lay.addWidget(self.player, 1)
+        under = QWidget()
+        self.picture_split = PictureSplit(self.player, under, self.settings.value("under_height", 0, type=int))
+        self.picture_split.pulled.connect(lambda h: self.settings.setValue("under_height", h))
+        lay.addWidget(self.picture_split, 1)
 
         # (In parts, so that a bigger picture can put them away: see _show_parts.)
         self.shots_part, self.shot_part = QWidget(), QWidget()
-        page_lay, lay = lay, QVBoxLayout(self.shots_part)
+        page_lay, lay = QVBoxLayout(under), QVBoxLayout(self.shots_part)
+        page_lay.setContentsMargins(0, 0, 0, 0)
         lay.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
         row.addWidget(heading("Shots"))
@@ -2314,6 +2319,7 @@ class MainWindow(QMainWindow):
         self.details.setVisible(on)
         self.more_btn.setText("Fewer choices ▴" if on else "More choices ▾")
         self.settings.setValue("details", on)
+        QTimer.singleShot(0, self, self._fit_options)
 
     def _preset_chosen(self):
         key = self.preset_box.currentData()
@@ -4338,13 +4344,27 @@ class MainWindow(QMainWindow):
         if self.pages.currentIndex() == 2:
             self.player.toggle()
 
+    def _fit_options(self):
+        """The options as wide as their tabs need, so that nothing is cut off at the right. (How wide that is
+        depends on Windows' font: known once the page shows.)"""
+        tabs = self.option_tabs
+        need = tabs.tabBar().sizeHint().width()
+        for i in range(tabs.count()):
+            area = tabs.widget(i)
+            need = max(need, area.widget().minimumSizeHint().width() + area.verticalScrollBar().sizeHint().width())
+        need = min(max(380, need + 4), 600)
+        self.options_part.setMaximumWidth(max(520, need))
+        self.options_part.setMinimumWidth(need)
+
     def _show_parts(self):
         """What is on this page beside the picture: everything, less of it ("Bigger"), or nothing."""
         big, full = self.player.bigger_btn.isChecked(), self.player.full_btn.isChecked()
         self.shots_part.setVisible(not big and not full)
         self.shot_part.setVisible(not big and not full)
-        for w in (self.top_part, self.timeline, self.options_part, self.statusBar()):
+        for w in (self.top_part, self.picture_split.area, self.options_part, self.statusBar()):
             w.setVisible(not full)
+        self.picture_split.whole = big
+        self.picture_split.fit()
         self.player.bigger_btn.setVisible(not full)
 
     def _full_screen(self, on: bool):

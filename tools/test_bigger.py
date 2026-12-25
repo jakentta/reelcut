@@ -22,7 +22,7 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen:configfile=screen.json"
 
 import test_open_edit as base  # noqa: E402 - (first: it sets the throw-away folder)
 from PySide6.QtCore import QPoint, Qt  # noqa: E402
-from PySide6.QtGui import QContextMenuEvent  # noqa: E402
+from PySide6.QtGui import QContextMenuEvent, QFont  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QStyleOptionViewItem  # noqa: E402
 
@@ -39,6 +39,7 @@ def fast(f: Path):
 def main():
     clips = base.make_clips()
     fast(clips[0])
+    base.qapp.setFont(QFont("Segoe UI", 9))     # (Windows' own: how wide things are depends on it)
     w = base.rapp.MainWindow()
     w.show()
     w._add_paths(clips)
@@ -73,6 +74,72 @@ def main():
     events()
     assert all(x.isVisible() for x in parts) and p.stack.height() == small and w.speed_slider.isVisible()
     print(f"ok   bigger: the picture is {small} high, then {big}, then {small} again")
+
+    # Nothing in the options is cut off at the right, with every choice showing.
+    tabs = w.option_tabs
+    w._show_details(True)
+    events()
+    assert tabs.tabBar().sizeHint().width() <= tabs.width(), (tabs.tabBar().sizeHint().width(), tabs.width())
+    for i in range(tabs.count()):
+        tabs.setCurrentIndex(i)
+        events()
+        area = tabs.widget(i)
+        assert area.widget().width() <= area.viewport().width(), (tabs.tabText(i), area.widget().width(), area.viewport().width())
+    tabs.setCurrentIndex(0)
+    events()
+    print("ok   the options fit their column,", tabs.width(), "wide")
+
+    # The line under the picture, pulled down and up with the mouse.
+    split, area = w.picture_split, w.picture_split.area
+    bar = area.verticalScrollBar()
+
+    def pull(by: int):
+        line = split.handle(1)
+        at = line.rect().center()
+        QTest.mousePress(line, Qt.MouseButton.LeftButton, pos=at)
+        QTest.mouseMove(line, at + QPoint(0, by // 2))
+        line = split.handle(1)
+        QTest.mouseMove(line, at + QPoint(0, by - by // 2))
+        QTest.mouseRelease(line, Qt.MouseButton.LeftButton, pos=at)
+        events()
+    assert not bar.maximum() and split.asked == 0
+    pull(250)
+    assert abs(p.stack.height() - small - 250) < 4 and bar.maximum() > 200, (small, p.stack.height(), bar.maximum())
+    pulled = p.stack.height()
+    if os.environ.get("REELCUT_PICTURE"):
+        w.grab().save(os.environ["REELCUT_PICTURE"].replace(".png", "-pulled.png"))
+    bar.setValue(bar.maximum())                 # (the last slider is reached by scrolling)
+    events()
+    last = w.warm.mapTo(area.viewport(), w.warm.rect().center()).y()
+    assert 0 < last < area.viewport().height()
+    bar.setValue(0)
+    assert w.settings.value("under_height", 0, type=int) == area.height() == split.asked
+    w._select(s, play=True)
+    w.refresh()
+    events()
+    assert p.stack.height() == pulled           # (it stays where it was put ...
+    p.bigger_btn.click()
+    events()
+    assert p.stack.height() == big and not bar.maximum()
+    p.bigger_btn.click()
+    p.full_btn.click()
+    events()
+    p.full_btn.click()
+    events()
+    assert p.stack.height() == pulled           # ... also after these,
+    w.resize(2293, 812)
+    events()
+    assert p.stack.height() == pulled - 100
+    w.resize(2293, 912)
+    events()
+    assert p.stack.height() == pulled
+    again = base.rapp.PictureSplit(base.rapp.QWidget(), base.rapp.QWidget(), w.settings.value("under_height", 0, type=int))
+    assert again.asked == split.asked           # and the next time)
+    pull(2000)
+    assert area.height() == 60 and p.stack.height() > pulled
+    pull(-2000)
+    assert p.stack.height() == small and split.asked == 0 and not bar.maximum()
+    print(f"ok   the line under the picture: {small}, pulled down {pulled}, and back up")
 
     # 2. Full screen: with the button, F11, or a double click; back with any of them, or Esc.
     was = w.windowState()

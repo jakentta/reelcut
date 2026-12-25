@@ -14,8 +14,8 @@ from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox,
                                QApplication, QComboBox, QFrame, QGraphicsRectItem, QGraphicsScene, QGraphicsView,
                                QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
-                               QScrollBar, QSlider, QStackedWidget, QStyle, QStyledItemDelegate, QTimeEdit, QToolButton, QToolTip,
-                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QScrollArea, QScrollBar, QSlider, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate,
+                               QTimeEdit, QToolButton, QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import music
 from . import speed as speedmod
@@ -147,6 +147,8 @@ class WheelGuard(QObject):
             area = area.parentWidget()
         if not guarded or area is None:
             return False
+        if isinstance(area, Under) and not area.verticalScrollBar().maximum():
+            return False            # (all of it shows: nothing to scroll)
         bar = (area.verticalScrollBar() if area.verticalScrollBar().maximum() > 0 or
                not area.horizontalScrollBar().maximum() > 0 else area.horizontalScrollBar())
         QApplication.sendEvent(bar, event)
@@ -1127,6 +1129,63 @@ class CompareView(QWidget):
     def mouseMoveEvent(self, e):
         if e.buttons() & Qt.MouseButton.LeftButton:
             self._drag(e)
+
+
+class Under(QScrollArea):
+    """What is under the picture. It scrolls when the picture is pulled down over it."""
+
+
+class PictureSplit(QSplitter):
+    """The picture, and what is under it, with a line between them to pull up and down. Until it is pulled,
+    everything under the picture shows, and the picture gets the rest. After that the part under it keeps
+    the height it was given, and scrolls."""
+    pulled = Signal(int)            # the height of the part under the picture (0 = all of it)
+
+    def __init__(self, above: QWidget, under: QWidget, height: int = 0, parent=None):
+        super().__init__(Qt.Orientation.Vertical, parent)
+        self.asked = height
+        self.whole = False          # show all of what is under it, whatever was asked ("Bigger")
+        self.content, self.area = under, Under()
+        self.area.setFrameShape(QFrame.Shape.NoFrame)
+        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.area.setWidgetResizable(True)
+        self.area.setWidget(under)
+        self.addWidget(above)
+        self.addWidget(self.area)
+        self.setStretchFactor(0, 1)
+        self.setStretchFactor(1, 0)
+        self.setChildrenCollapsible(False)
+        self.handle(1).setToolTip("Drag up or down: a smaller or a bigger picture")
+        self.splitterMoved.connect(self._moved)
+        under.installEventFilter(self)
+
+    def full(self) -> int:
+        """How high all of what is under the picture is."""
+        lay = self.content.layout()
+        w = self.area.width()
+        return max(lay.totalMinimumSize().height(), lay.totalHeightForWidth(w) if lay.hasHeightForWidth()
+                   else lay.totalSizeHint().height())
+
+    def fit(self):
+        full = self.full()
+        want = full if self.whole or not self.asked else min(self.asked, full)
+        self.area.setMinimumHeight(full if self.whole else min(60, full))
+        self.area.setMaximumHeight(full)            # (no empty space under it)
+        self.setSizes([max(1, self.height() - self.handleWidth() - want), want])
+
+    def _moved(self, *_):
+        h = self.area.height()
+        self.asked = 0 if h >= self.full() else h
+        self.pulled.emit(self.asked)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.LayoutRequest:
+            QTimer.singleShot(0, self, self.fit)    # (a row more or less under the picture)
+        return super().eventFilter(obj, event)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self.fit()
 
 
 class Player(QWidget):

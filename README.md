@@ -174,7 +174,8 @@ video into the window), change anything, and make it again. The edit you are wor
 itself as well, a few seconds after every change: when you start Reelcut again, **Carry on with it**
 on the first page puts it back as you left it.
 
-**A bigger picture.** "Bigger", under the picture, puts the shots and the sliders away for as long as you want.
+**A bigger picture.** Drag the line under the picture up or down: what is below it then scrolls, and Reelcut
+remembers the height. "Bigger", under the picture, puts the shots and the sliders away for as long as you want.
 "Full screen" (or F11, or a double click on the picture) shows nothing but the picture; Esc goes back. The Preview
 is made from small copies, so it looks softer that large than the finished video will.
 
