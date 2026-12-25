@@ -29,9 +29,12 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
-This is an early version. New in 0.20:
+This is an early version. New in 0.21:
 
-- Subtitles from what is said in the clips: as a file for YouTube, or in the picture itself.
+- A bigger picture while you edit, or the whole screen.
+- Every shot shows its speed on its picture: click it to change it.
+
+New in 0.20: subtitles from what is said in the clips, as a file for YouTube or in the picture itself.
 
 New in 0.19: what is said in the clips, as text while you edit.
 
