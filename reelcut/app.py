@@ -22,9 +22,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from PySide6.QtCore import QSettings, Qt, QThread, QTime, QTimer, Signal
-from PySide6.QtGui import QColor, QIcon, QImage, QKeySequence, QPalette, QPixmap, QShortcut
+from PySide6.QtGui import QColor, QCursor, QIcon, QImage, QKeySequence, QPalette, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
-                               QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow,
+                               QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QScrollArea,
                                QSlider, QSpinBox, QSplitter, QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
@@ -199,6 +199,9 @@ class MainWindow(QMainWindow):
         self.note_timer = QTimer(self, singleShot=True, interval=100)       # a step ends when the mouse is let go
         self.note_timer.timeout.connect(self._note)
         QShortcut(QKeySequence(Qt.Key.Key_Space), self, activated=self._space)
+        QShortcut(QKeySequence(Qt.Key.Key_F11), self, activated=lambda: self.pages.currentIndex() == 2 and
+                  self.player.full_btn.toggle())
+        QShortcut(QKeySequence(Qt.Key.Key_Escape), self, activated=self._leave_full_screen)
         for keys, slot in (("Ctrl+Z", self._undo), ("Ctrl+Y", self._redo), ("Ctrl+Shift+Z", self._redo)):
             QShortcut(QKeySequence(keys), self, activated=slot)
         self.resize(1500, 950)
@@ -1464,7 +1467,9 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(left)
         lay.setContentsMargins(0, 0, 6, 0)
 
-        top = QHBoxLayout()
+        self.top_part = QWidget()
+        top = QHBoxLayout(self.top_part)
+        top.setContentsMargins(0, 0, 0, 0)
         back = QPushButton("← Change the clips")
         back.clicked.connect(self._back)
         top.addWidget(back)
@@ -1475,9 +1480,11 @@ class MainWindow(QMainWindow):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)     # (what is being typed somewhere stays so until then)
             b.clicked.connect(slot)
             top.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
-        lay.addLayout(top)
+        lay.addWidget(self.top_part)
 
         self.player = Player()
+        self.player.bigger.connect(lambda _: self._show_parts())
+        self.player.full.connect(self._full_screen)
         self.player.position.connect(lambda t: self.timeline.set_playhead(t))
         self.player.position.connect(self._video_says)
         self.player.shot_position.connect(self._clip_says)
@@ -1487,9 +1494,14 @@ class MainWindow(QMainWindow):
         self.player.step.connect(self._compare_step)
         lay.addWidget(self.player, 1)
 
+        # (In parts, so that a bigger picture can put them away: see _show_parts.)
+        self.shots_part, self.shot_part = QWidget(), QWidget()
+        page_lay, lay = lay, QVBoxLayout(self.shots_part)
+        lay.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
         row.addWidget(heading("Shots"))
-        hint = QLabel("Tick or untick · drag to change the order · click to play it and change its start and end")
+        hint = QLabel("Tick or untick · drag to change the order · click to play it and change it · click its speed "
+                      "(1×, ½×) to change that")
         hint.setStyleSheet("color:#9aa0a8;")
         row.addWidget(hint, 1)
         self.show_all = QCheckBox("Show all good footage")
@@ -1501,11 +1513,16 @@ class MainWindow(QMainWindow):
         self.strip.toggled.connect(self._toggle_shot)
         self.strip.reordered.connect(self._reordered)
         self.strip.chosen.connect(lambda s: self._select(s, play=True))
+        self.strip.speed.connect(self._speed_menu)
         lay.addWidget(self.strip)
+        page_lay.addWidget(self.shots_part)
         self.timeline = Timeline()
         self.timeline.seek.connect(self.player.seek)
         self.timeline.picked.connect(lambda s: self._select(s, play=self.player.mode != "preview"))
-        lay.addWidget(self.timeline)
+        page_lay.addWidget(self.timeline)
+        page_lay.addWidget(self.shot_part)
+        lay = QVBoxLayout(self.shot_part)
+        lay.setContentsMargins(0, 0, 0, 0)
 
         trim = QHBoxLayout()
         self.trim_label = QLabel("")
@@ -1600,7 +1617,7 @@ class MainWindow(QMainWindow):
         self.speed_auto.setToolTip("Undo your change to this shot's speed")
         self.speed_auto.clicked.connect(self._speed_reset)
         row.addWidget(self.speed_auto)
-        lay.addLayout(row)
+        lay.insertLayout(1, row)                         # (right under the clip: the one looked for most)
         for group in ((self.bright_title, self.warm_title, self.speed_shot_title),
                       (self.bright_more, self.warm_more, self.speed_more)):
             width = max(w.sizeHint().width() for w in group)            # the sliders one above the other
@@ -1632,7 +1649,8 @@ class MainWindow(QMainWindow):
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(left)
-        split.addWidget(self._options_panel())
+        self.options_part = self._options_panel()
+        split.addWidget(self.options_part)
         split.setStretchFactor(0, 1)
         split.setStretchFactor(1, 0)
         split.setCollapsible(1, False)
@@ -3214,18 +3232,46 @@ class MainWindow(QMainWindow):
         self.speed_label.setText(text + (f"  ·  <span style='color:#9aa0a8'>{why}</span>" if why else ""))
         self.speed_auto.setEnabled(s.speed_set is not None)
 
+    def _set_speed(self, s, v: float | None):
+        """The user's speed for a shot, or None for Reelcut's own choice."""
+        if s is not None and self.edit is not None and s in self.edit.shots:
+            self._by_hand(s, lambda: edits.set_speed_by_hand(self.edit, s, v))
+            self._play_shot(s)
+
     def _speed_moved(self, v):
-        s = self.selected
-        if s is None:
-            return
-        self._by_hand(s, lambda: edits.set_speed_by_hand(self.edit, s, speed.BY_HAND[v]))
-        self._play_shot(s)
+        self._set_speed(self.selected, speed.BY_HAND[v])
 
     def _speed_reset(self):
-        s = self.selected
-        if s is not None:
-            self._by_hand(s, lambda: edits.set_speed_by_hand(self.edit, s, None))
-            self._play_shot(s)
+        self._set_speed(self.selected, None)
+
+    def _speed_menu(self, s):
+        """The speeds to choose from, where the mouse is: a shot's speed was clicked, or the right button."""
+        where = QCursor.pos()
+
+        def show():                             # (once the click itself is over: it chooses the shot)
+            if self.edit is None or s not in self.edit.shots:
+                return
+            if self.selected is not s:
+                self._select(s)
+                self.strip.select(s)
+            self.speed_menu = self._speeds_to_choose(s)
+            self.speed_menu.popup(where)
+        QTimer.singleShot(0, show)
+
+    def _speeds_to_choose(self, s) -> QMenu:
+        menu = QMenu(self)
+        menu.addSection("Speed of this shot")
+        for v in speed.BY_HAND:
+            name = speed.describe(v)
+            a = menu.addAction(name[0].upper() + name[1:])
+            a.setCheckable(True)
+            a.setChecked(abs(s.speed - v) < 1e-3)
+            a.triggered.connect(lambda _=False, v=v: self._set_speed(s, v))
+        menu.addSeparator()
+        a = menu.addAction("Let Reelcut choose")
+        a.setEnabled(s.speed_set is not None)
+        a.triggered.connect(lambda: self._set_speed(s, None))
+        return menu
 
     def _speed_note(self):
         e = self.edit
@@ -4292,7 +4338,28 @@ class MainWindow(QMainWindow):
         if self.pages.currentIndex() == 2:
             self.player.toggle()
 
+    def _show_parts(self):
+        """What is on this page beside the picture: everything, less of it ("Bigger"), or nothing."""
+        big, full = self.player.bigger_btn.isChecked(), self.player.full_btn.isChecked()
+        self.shots_part.setVisible(not big and not full)
+        self.shot_part.setVisible(not big and not full)
+        for w in (self.top_part, self.timeline, self.options_part, self.statusBar()):
+            w.setVisible(not full)
+        self.player.bigger_btn.setVisible(not full)
+
+    def _full_screen(self, on: bool):
+        if on:
+            self._was_shown = self.windowState()
+        self._show_parts()
+        self.setWindowState(self._was_shown | Qt.WindowState.WindowFullScreen if on else self._was_shown)
+        self.player.full_btn.setText("Leave full screen" if on else "Full screen")
+
+    def _leave_full_screen(self):
+        if self.player.full_btn.isChecked():
+            self.player.full_btn.setChecked(False)
+
     def _back(self):
+        self._leave_full_screen()
         self.player.release()
         self._keep_edit()
         self._show_last()

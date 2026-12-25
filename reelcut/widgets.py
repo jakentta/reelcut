@@ -14,7 +14,7 @@ from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox,
                                QApplication, QComboBox, QFrame, QGraphicsRectItem, QGraphicsScene, QGraphicsView,
                                QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
-                               QScrollBar, QSlider, QStackedWidget, QStyle, QStyledItemDelegate, QTimeEdit, QToolButton,
+                               QScrollBar, QSlider, QStackedWidget, QStyle, QStyledItemDelegate, QTimeEdit, QToolButton, QToolTip,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import music
@@ -262,6 +262,7 @@ TILE_W, TILE_H = THUMB_W + 16, THUMB_H + 92
 
 class ShotDelegate(QStyledItemDelegate):
     toggled = Signal(object)
+    speed = Signal(object)          # the mark with its speed was clicked
 
     def __init__(self, strip: "ShotStrip"):
         super().__init__(strip)
@@ -273,6 +274,19 @@ class ShotDelegate(QStyledItemDelegate):
     @staticmethod
     def check_rect(r) -> QRectF:
         return QRectF(r.x() + 14, r.y() + 14, 24, 24)
+
+    @staticmethod
+    def small(font) -> QFont:
+        f = QFont(font)
+        f.setPointSizeF(f.pointSizeF() * 0.9)
+        return f
+
+    @classmethod
+    def speed_rect(cls, r, font, shot) -> tuple[QRectF, str]:
+        """Where a shot's speed stands on its picture (left of the length), and what it says."""
+        mark = speedmod.badge(shot.speed) or "1×"
+        w = QFontMetrics(cls.small(font)).horizontalAdvance(mark) + 12
+        return QRectF(r.x() + 5 + THUMB_W - 52 - w - 4, r.y() + 5 + THUMB_H - 24, w, 19), mark
 
     def paint(self, p: QPainter, option, index):
         shot: EditShot = index.data(Qt.ItemDataRole.UserRole)
@@ -327,20 +341,16 @@ class ShotDelegate(QStyledItemDelegate):
         p.setBrush(QColor(0, 0, 0, 170))
         p.drawRoundedRect(lr, 5, 5)
         p.setPen(QColor("white"))
-        f = QFont(option.font)
-        f.setPointSizeF(f.pointSizeF() * 0.9)
+        f = self.small(option.font)
         p.setFont(f)
         p.drawText(lr, Qt.AlignmentFlag.AlignCenter, f"{shot.length:.1f} s")
-        # Its speed, if it isn't played as filmed, left of the length
-        mark = speedmod.badge(shot.speed)
-        if mark:
-            sw = QFontMetrics(f).horizontalAdvance(mark) + 12
-            sr = QRectF(lr.x() - sw - 4, lr.y(), sw, 19)
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(0, 0, 0, 170))
-            p.drawRoundedRect(sr, 5, 5)
-            p.setPen(ACCENT)
-            p.drawText(sr, Qt.AlignmentFlag.AlignCenter, mark)
+        # Its speed, left of the length: click it to change it
+        sr, mark = self.speed_rect(r, option.font, shot)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(0, 0, 0, 170))
+        p.drawRoundedRect(sr, 5, 5)
+        p.setPen(ACCENT if mark != "1×" else QColor("#b8bcc4"))
+        p.drawText(sr, Qt.AlignmentFlag.AlignCenter, mark)
         # A word about the shot (such as "Steadied"), bottom left of the picture
         badge = getattr(self.strip, "badges", {}).get(id(shot))
         if badge:
@@ -393,7 +403,21 @@ class ShotDelegate(QStyledItemDelegate):
                 and self.check_rect(option.rect.adjusted(3, 3, -3, -3)).adjusted(-4, -4, 4, 4)
                 .contains(event.position())):
             return True
+        if (event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton
+                and self._on_speed(option, index, event.position())):
+            self.speed.emit(index.data(Qt.ItemDataRole.UserRole))
         return super().editorEvent(event, model, option, index)
+
+    def _on_speed(self, option, index, pos) -> bool:
+        shot = index.data(Qt.ItemDataRole.UserRole)
+        r, _ = self.speed_rect(option.rect.adjusted(3, 3, -3, -3), option.font, shot)
+        return r.adjusted(-4, -4, 4, 4).contains(QPointF(pos))
+
+    def helpEvent(self, event, view, option, index):
+        if index.data(Qt.ItemDataRole.UserRole) is not None and self._on_speed(option, index, event.pos()):
+            QToolTip.showText(event.globalPos(), "The speed of this shot. Click to change it.", view)
+            return True
+        return super().helpEvent(event, view, option, index)
 
 
 def _wrap(text: str, fm: QFontMetrics, width: float, max_lines: int) -> list[str]:
@@ -423,6 +447,7 @@ class ShotStrip(QListWidget):
     toggled = Signal(object)        # EditShot
     reordered = Signal(list)        # EditShots in their new order
     chosen = Signal(object)         # EditShot clicked
+    speed = Signal(object)          # EditShot whose speed is to be changed (its mark, or the right mouse button)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -443,6 +468,7 @@ class ShotStrip(QListWidget):
         self.setFixedHeight(TILE_H + 26)
         self.delegate = ShotDelegate(self)
         self.delegate.toggled.connect(self.toggled)
+        self.delegate.speed.connect(self.speed)
         self.setItemDelegate(self.delegate)
         # (Ticking a shot redraws the row before the click ends, so the click can end on no shot.)
         self.itemClicked.connect(lambda it: it is not None and self.chosen.emit(it.data(Qt.ItemDataRole.UserRole)))
@@ -482,6 +508,11 @@ class ShotStrip(QListWidget):
     def dropEvent(self, event):
         super().dropEvent(event)
         self.reordered.emit(self.shots())
+
+    def contextMenuEvent(self, e):
+        it = self.itemAt(e.pos())
+        if it is not None:
+            self.speed.emit(it.data(Qt.ItemDataRole.UserRole))
 
     def wheelEvent(self, e):
         d = e.angleDelta()
@@ -1105,6 +1136,8 @@ class Player(QWidget):
     compare = Signal(bool)          # "Before / after" pressed: show it, or go back
     step = Signal(int)              # previous (-1) or next (1) shot, while comparing
     shot_position = Signal(float)   # seconds into the clip, while one shot plays
+    bigger = Signal(bool)           # "Bigger" pressed: more room for the picture, or as it was
+    full = Signal(bool)             # "Full screen" pressed, or the picture double-clicked
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1157,6 +1190,14 @@ class Player(QWidget):
                                     "its brightness, the looks, the film texture and the colour sliders")
         self.compare_btn.toggled.connect(self.compare)
         controls.addWidget(self.compare_btn)
+        self.bigger_btn, self.full_btn = QPushButton("Bigger"), QPushButton("Full screen")
+        self.bigger_btn.setToolTip("A bigger picture: the shots and the sliders under it are put away until you press this again")
+        self.full_btn.setToolTip("Only the picture, on the whole screen (F11, or double-click the picture). Esc goes back.")
+        for b, signal in ((self.bigger_btn, self.bigger), (self.full_btn, self.full)):
+            b.setCheckable(True)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)        # (the space bar plays, it doesn't press these again)
+            b.toggled.connect(signal)
+            controls.addWidget(b)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.stack, 1)
@@ -1185,11 +1226,19 @@ class Player(QWidget):
         self.source: Path | None = None
         self._dragging = False
         self._pending = None
+        for w in (self.hint, self.video.viewport(), self.sides):
+            w.installEventFilter(self)
         self.media.positionChanged.connect(self._position)
         self.media.durationChanged.connect(self._duration)
         self.media.playbackStateChanged.connect(self._state)
         self.media.mediaStatusChanged.connect(self._status)
         self.video.item.videoSink().videoFrameChanged.connect(self._frame_came)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.MouseButtonDblClick and event.button() == Qt.MouseButton.LeftButton:
+            self.full_btn.toggle()
+            return True
+        return super().eventFilter(obj, event)
 
     # Loading
     def show_preview(self, path: Path, marks: list[float], at: float = 0.0, play: bool = True):

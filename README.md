@@ -134,7 +134,7 @@ a second (a GoPro's slow-motion setting) play at half speed, whatever the pictur
 there are such clips, and you can untick it. Shots in which someone speaks play at normal speed, so
 that you hear them; for the 100 and 120 fps clips one more tick slows those too, without their
 sound. Either way a shot keeps its length in the video: it shows less of its clip, or more. You can set any shot's speed yourself, from a
-quarter speed to 4 times as fast. With cuts on the beat, a shot that a cut would trim a little
+quarter speed to 4 times as fast: click the speed on its picture (1×, ½×), or use the slider under the clip. With cuts on the beat, a shot that a cut would trim a little
 plays up to 10 % faster instead, too little to notice, and keeps all of its moment.
 
 When every shot is HLG (HDR) footage, the video stays HDR: 10-bit H.265 in HLG, labelled so
@@ -170,6 +170,10 @@ Every video Reelcut makes has its edit saved next to it, so you can reopen it la
 video into the window), change anything, and make it again. The edit you are working on is saved by
 itself as well, a few seconds after every change: when you start Reelcut again, **Carry on with it**
 on the first page puts it back as you left it.
+
+**A bigger picture.** "Bigger", under the picture, puts the shots and the sliders away for as long as you want.
+"Full screen" (or F11, or a double click on the picture) shows nothing but the picture; Esc goes back. The Preview
+is made from small copies, so it looks softer that large than the finished video will.
 
 **Undo** and **Redo** (Ctrl+Z and Ctrl+Y, or the buttons above the picture) take back any change to the
 edit and bring it again: a shot's length, the order, the ticks, the style, the music, the colours, the
@@ -721,7 +725,7 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_undo.py` (every change taken back and brought again, the same way),
 `tools\test_cutlist.py` (the timeline for Premiere Pro),
 `tools\test_words.py` (writing down what is said, and the Speech tab), `tools\test_subtitles.py` (subtitles as a file
-and in the picture), `tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
+and in the picture), `tools\test_bigger.py` (the bigger picture, the full screen, a shot's speed chosen on its picture), `tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
 `tools\test_start.py` (one window at a time, and a version that can't be loaded),
 `tools\test_update.py` (automatic updates, against a web server on this PC
 with a throw-away key, including the hidden install and roll-back scripts),
