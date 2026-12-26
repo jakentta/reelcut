@@ -226,15 +226,15 @@ def test_the_window():
             if not r.shot:
                 assert w.player.said.text() == r.text
         w.player.media.pause()
-        # The words follow the Preview, too.
-        w.player.mode = "preview"
+        # The words follow the Preview, too. (As if there were one.)
+        w.player.mode, w._shown = "preview", base.rapp.Made(Path("none.mp4"), e.starts(), list(w._spans), [], None, "speech")
         tab.in_video.setChecked(True)
         r = tab.rows[-1]
         w._video_says(r.at + 0.05)
         assert w.player.said.text() == r.text.replace("… ", "").replace(" …", "") and tab.list.currentRow() == len(tab.rows) - 1
         w._video_says(1e-3 + e.starts()[next(i for i, s in enumerate(e.active()) if not s.clip.audio)])
         assert w.player.said.text() == ""
-        w.player.mode = "shot"
+        w.player.mode, w._shown = "shot", None
         if os.environ.get("REELCUT_PICTURE"):
             w.resize(1600, 1000)
             w.player.said.setText(r.text)

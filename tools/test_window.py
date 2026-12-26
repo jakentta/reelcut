@@ -653,9 +653,10 @@ def main() -> int:
     w._select(target)
     check(w.speed_slider.isVisible(), "the selected shot has a speed slider")
     w.speed_slider.setValue(speed_steps.index(2.0))
-    check(target.speed_set == 2.0 and "you" in w.speed_label.text() and w.speed_auto.isEnabled()
-          and (target.speed == 2.0 or target.speed_short) and abs(target.length - lengths[2]) < 0.06
-          and w._video_shots()[2].speed == target.speed,
+    wait(lambda: target.speed_set == 2.0, "the speed (once the slider has come to rest)", 5)
+    check(target.speed == 2.0 and "you" in w.speed_label.text() and w.speed_auto.isEnabled()
+          and (abs(target.length - lengths[2]) < 0.06 or target.speed_short and target.length < lengths[2])
+          and abs(target.source_length - 2 * target.length) < 2e-3 and w._video_shots()[2].speed == 2.0,
           f"setting it to 2x by hand: {w.speed_label.text()}, {target.source_length:.1f} s of its clip in "
           f"{target.length:.1f} s")
     shot("4-speed")
@@ -697,10 +698,14 @@ def main() -> int:
     dur = w.player.media.duration() / 1000
     check(abs(dur - e.total()) < 0.3, f"preview made in {made:.1f} s, {dur:.1f} s long")
     wait(lambda: w.player.media.position() > 1500, "preview plays", timeout=30)
+    marks = e.starts()                          # (it began at the shot looked at last)
+    n = next(i for i, m in enumerate(marks) if m > w.player.place + 0.05)
     w.player.next_shot()
     wait(lambda: True, "")
-    marks = e.starts()
-    check(abs(w.player.media.position() / 1000 - marks[1]) < 0.6, "next shot jumps to shot 2")
+    check(abs(w.player.media.position() / 1000 - marks[n]) < 0.6, f"next shot jumps to shot {n + 1}")
+    w.player.seek(0.0)
+    w.player.next_shot()
+    wait(lambda: abs(w.player.media.position() / 1000 - marks[1]) < 0.6, "from the beginning, it jumps to shot 2", 5)
     shot("4-preview")
 
     # A change updates the Preview by itself

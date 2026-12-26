@@ -1,8 +1,8 @@
 """Speed (brief 7.4 and 7.5): slow motion, speeding up slow stretches, and a little faster to keep a
 shot's footage when its cut moves onto a beat.
 
-A shot's speed never changes how long it is in the video, only how much of its clip it shows: at
-twice the speed it shows twice as much of the clip in the same time. So the edit is fitted first
+Reelcut's own choice of speed never changes how long a shot is in the video, only how much of its clip it
+shows: at twice the speed it shows twice as much of the clip in the same time. So the edit is fitted first
 (edit.fit), at the clips' own speed, and the speeds come last, for the lengths it chose: the cuts
 stay on the beat and the video keeps its length.
 
@@ -12,11 +12,13 @@ stay on the beat and the video keeps its length.
   - Speeding up (an option, off unless chosen): a shot where the camera moves slowly and
     steadily, a slow pass high over the fields, plays two or three times as fast, so it shows more
     in the same time. Never one where the camera is (nearly) still, and only as far as the clip has
-    footage around the shot and the picture stays at a comfortable pace. Whole speeds only, so every second or third frame is shown, evenly.
+    footage around the shot and the picture stays at a comfortable pace. Whole speeds only,
+    so every second or third frame is shown, evenly.
   - On the beat: when a cut moves onto a beat and would trim a little off a shot, up to 10 % faster
     keeps all of it instead (see edit.on_the_music).
-Shots whose start and end were set by hand keep them: their speed is the user's, and their length in
-the video follows from it. A clip whose own sound is kept only gets Reelcut's speed changes up to
+A speed the user sets is kept to exactly, whatever it is: where the clip hasn't the footage for the shot's
+length at it, the shot gets shorter. Shots whose start and end were set by hand keep them: their speed is
+the user's, and their length in the video follows from it. A clip whose own sound is kept only gets Reelcut's speed changes up to
 10 %, which its sound can follow without sounding wrong (see sound.py).
 
 How fast the picture moves comes from the camera-movement measurement of steady.py: the whole
@@ -36,7 +38,10 @@ AIM_PACE = 0.07       # a sped-up shot moves at about this pace, and never faste
 TOP_PACE = 0.12
 SURE = 0.9            # speeding up only where the movement was followed in this share of the frames
 STEPS = (2.0, 3.0)    # Reelcut's own speeds for speeding up: whole ones, every 2nd or 3rd frame
-BY_HAND = (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0)   # the speeds the user can choose for a shot
+LEAST, MOST = 0.25, 4.0                              # the user can set any speed in between, to a hundredth
+QUICK = (0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0)  # ... these with one click
+BY_HAND = tuple(round(0.05 * i, 2) for i in range(5, 40)) + tuple(round(0.1 * i, 2) for i in range(20, 41))
+                      # ... and these with the slider: every 0.05 up to twice as fast, then every 0.1
 HIGH_RATE = 90.0      # clips filmed at 100 or 120 fps: an option plays every shot from them at half speed
 BEAT_FIT = 0.10       # on the beat: at most this much faster
 SOUND_FOLLOWS = 0.10  # a shot's own sound is kept up to this much faster or slower (sound.py)
@@ -99,6 +104,16 @@ def choose(clip, m, start: float, end: float, slow_motion: bool, speed_up: bool)
     return 1.0, ""
 
 
+def as_set(v: float) -> float:
+    """A speed the user asked for, as it is used: to a hundredth, and not beyond the slowest and the fastest."""
+    return round(min(max(float(v), LEAST), MOST), 2)
+
+
+def number(speed: float) -> str:
+    """'1.35×', '2×': as few decimals as it takes."""
+    return f"{speed:.2f}".rstrip("0").rstrip(".") + "×"
+
+
 def describe(speed: float) -> str:
     """'2× as fast', 'half speed' and the like, for the window."""
     if abs(speed - 1) < 1e-3:
@@ -108,10 +123,8 @@ def describe(speed: float) -> str:
     if abs(speed - 0.25) < 1e-3:
         return "quarter speed"
     if speed < 1:
-        return f"{speed:.2f}× speed".replace("0.", ".")
-    whole = abs(speed - round(speed)) < 1e-3
-    return f"{speed:.0f}× as fast" if whole else f"{(speed - 1) * 100:.0f} % faster" if speed < 1.25 else \
-        f"{speed:.1f}× as fast"
+        return f"{number(speed)} speed"
+    return f"{(speed - 1) * 100:.0f} % faster" if speed < 1.25 - 1e-3 else f"{number(speed)} as fast"
 
 
 def badge(speed: float) -> str:
@@ -122,4 +135,4 @@ def badge(speed: float) -> str:
     for k, v in names.items():
         if abs(speed - k) < 1e-3:
             return v
-    return f"{speed:.0f}×" if abs(speed - round(speed)) < 1e-3 else f"{speed:.2f}×".rstrip("0")
+    return number(speed)

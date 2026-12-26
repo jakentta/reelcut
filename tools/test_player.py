@@ -172,6 +172,87 @@ def mouse(widget, kind, x: float, y: float = 30, held: bool = True):
                                                left if held else none, Qt.KeyboardModifier.NoModifier))
 
 
+def test_the_bar_under_the_picture():
+    """A click on it goes straight there; dragged, it shows each picture, and plays on when let go if it was playing."""
+    Kind = QEvent.Type
+    p = new_player()
+    p.resize(800, 400)
+    bar, frame = p.slider, 1 / 30
+    told = []
+    p.position.connect(told.append)
+    p.shot_position.connect(told.append)
+
+    def x(share):                                                   # (the handle goes from edge to edge)
+        return next(x for x in range(bar.width()) if bar.value_at(x) >= share * bar.maximum())
+
+    def click(share):
+        mouse(bar, Kind.MouseButtonPress, x(share), 8)
+        mouse(bar, Kind.MouseButtonRelease, x(share), 8, held=False)
+
+    # The Preview, standing still: it goes there and stays so. Then the play button goes on from there.
+    p.show_preview(CLIP, [0.0], play=False)
+    assert wait(lambda: p.pictures and p.media.duration() > 0, 4)
+    click(0.5)
+    assert wait(lambda: abs(last(p) - 3.0) < 0.06, 2) and not p.media.isPlaying(), last(p)
+    assert abs(p.place - 3.0) < 0.05 and abs(told[-1] - 3.0) < 0.05 and p.time.text().startswith("0:03"), (p.place, told[-1:])
+    p.pictures.clear()
+    p.toggle()
+    assert wait(lambda: p.media.isPlaying() and last(p) > 3.3, 3) and min(p.pictures) > 2.9, p.pictures[:3]
+    # Playing: it goes there and plays on.
+    p.pictures.clear()
+    click(0.2)
+    assert wait(lambda: p.media.isPlaying() and 1.4 < last(p) < 2.4, 3), p.pictures[-3:]
+    # Dragged while it plays: it stands still under the mouse, and plays on when it is let go.
+    mouse(bar, Kind.MouseButtonPress, x(0.3), 8)
+    for k in range(12):
+        mouse(bar, Kind.MouseMove, x(0.3 + 0.03 * k), 8)
+        wait(lambda: False, 0.02)
+        assert not p.media.isPlaying() and abs(bar.value() / bar.maximum() - 0.3 - 0.03 * k) < 0.01
+    assert wait(lambda: abs(last(p) - p.place) < frame + 0.01, 1), (last(p), p.place)
+    p.pictures.clear()
+    mouse(bar, Kind.MouseButtonRelease, x(0.63), 8, held=False)
+    assert wait(lambda: p.media.isPlaying() and last(p) > 4.1, 3) and min(p.pictures) > 3.7, p.pictures[:3]
+    # To its very end: the last picture stays (never black), and the play button begins again.
+    mouse(bar, Kind.MouseButtonPress, x(0.9), 8)
+    mouse(bar, Kind.MouseMove, bar.width() + 50, 8)
+    mouse(bar, Kind.MouseButtonRelease, bar.width() + 50, 8, held=False)
+    assert wait(lambda: last(p) > 5.85, 2) and not p.media.isPlaying() and bar.value() == bar.maximum(), last(p)
+    wait(lambda: False, 0.4)
+    assert last(p) > 5.85 and not p.media.isPlaying()
+    p.toggle()
+    assert wait(lambda: p.media.isPlaying() and 0.1 < last(p) < 1.5, 3), last(p)
+    # The same for a shot, within it.
+    p.show_shot(CLIP, 2.0, 4.0, "a shot")
+    assert wait(lambda: last(p) > 2.2 and p.media.isPlaying(), 3)
+    click(0.5)
+    assert wait(lambda: p.media.isPlaying() and 3.05 < last(p) < 3.9, 3), last(p)
+    assert wait(lambda: p._finished, 3) and wait(lambda: not p.media.isPlaying(), 1)
+    click(0.25)                                                     # (it had played to its end: it stays where it is put)
+    assert wait(lambda: abs(last(p) - 2.5) < 0.06, 2) and not p.media.isPlaying(), last(p)
+    p.pictures.clear()
+    p.toggle()
+    assert wait(lambda: p._finished, 4) and min(p.pictures) > 2.4, p.pictures[:3]
+    p.pictures.clear()                                              # ... and from the end, all of it again
+    wait(lambda: not p.media.isPlaying(), 1)
+    p.toggle()
+    assert wait(lambda: last(p) > 2.3, 3) and min(x for x in p.pictures if x is not None and x < 3.5) < 2.1, p.pictures[:3]
+    # The other mouse buttons do nothing.
+    p.media.pause()
+    was = bar.value()
+    QTest.mouseClick(bar, Qt.MouseButton.RightButton, pos=QPointF(x(0.9), 8).toPoint())
+    assert bar.value() == was
+    p.media.stop()
+
+
+def test_play_pressed_while_a_clip_opens():
+    p = new_player()
+    p.show_still(CLIP, 1.0, 4.0, 2.5, "a still", on=True)
+    p.toggle()                                                      # (at once: its file isn't open yet)
+    assert wait(lambda: last(p) > 2.8 and p.media.isPlaying(), 4), p.pictures[-3:]
+    assert min(x for x in p.pictures if x is not None and x > 1) > 2.4, p.pictures[:4]
+    p.media.stop()
+
+
 def test_pulling_a_yellow_bar_tells_where_it_is():
     Kind = QEvent.Type
     shot = make(1).shots[0]

@@ -127,6 +127,7 @@ def _shot(s: edits.EditShot, clip_index: dict[str, int], shot_index: dict[int, i
         **({"warmth": round(s.warmth, 3)} if s.warmth else {}),
         **({"speed": round(s.speed, 4)} if abs(s.speed - 1) > 1e-6 else {}),
         **({"speed_set": s.speed_set} if s.speed_set is not None else {}),
+        **({"unsped": round(s.unsped, 3)} if s.unsped is not None else {}),
     }
 
 
@@ -279,7 +280,7 @@ def _no_context(clip: Clip, t: float):
 
 
 def _speed(v) -> float:
-    return min(max(float(v), min(speedmod.BY_HAND)), max(speedmod.BY_HAND))
+    return min(max(float(v), speedmod.LEAST), speedmod.MOST)
 
 
 def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, Path],
@@ -342,6 +343,8 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
         v = d.get("speed_set")
         s.speed_set = _speed(v) if v is not None else None
         s.speed = _speed(d.get("speed") or 1.0)    # (a shot fixed by hand keeps it; fit sets the others')
+        if d.get("unsped"):
+            s.unsped, s.speed_short = float(d["unsped"]), True
         if d.get("note") and not s.note:
             s.note = str(d["note"])
         used.add(id(s))

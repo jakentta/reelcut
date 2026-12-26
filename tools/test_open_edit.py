@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -23,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from PySide6.QtCore import QSettings, QTime  # noqa: E402
 from PySide6.QtWidgets import QApplication, QMessageBox  # noqa: E402
 
-from reelcut import ai, paths, pipeline, project  # noqa: E402
+from reelcut import ai, music, paths, pipeline, project, proxies  # noqa: E402
 from reelcut import app as rapp  # noqa: E402
 
 qapp = QApplication(sys.argv[:1])
@@ -44,6 +45,7 @@ def answer(self, model, images, text, timeout=300, schema=None, system=None):
 
 ai.OllamaServer.start = ai.OllamaServer.stop = lambda self: None
 ai.OllamaServer.chat = answer
+ai.OllamaServer.installed = lambda self: ["qwen3-vl:4b-instruct"]
 pipeline.ai.choose_model = lambda *a, **k: ai.ModelChoice("qwen3-vl:4b-instruct", 1.0)
 
 
@@ -199,6 +201,109 @@ def main():
     assert rapp._day(datetime(2024, 3, 7, 21, 44)) == "7 March 2024 at 21:44"
     print("ok   a broken file is not offered")
     assert not problems and not boxes, (problems, boxes)
+    stopped(clips)
+    songs(clips)
+
+
+def new_edit(w, clips):
+    w._add_paths(clips)
+    wait(lambda: len(w.clips) == len(clips) and w.go_btn.isEnabled(), "the clips")
+    w.start_analysis()
+    wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and quiet(w), "the edit", 240)
+
+
+def stopped(clips):
+    """"Stop" goes back to the edit that is open, and what was still missing for its clips is done after all."""
+    w = window()
+    new_edit(w, clips)
+    w._toggle_shot(w.edit.active()[0])
+    e, last = w.edit, next(c for c in w.analysis.clips if c.path == clips[2])
+    w._back()
+    proxies.proxy_path(last).unlink()                                # (as if it hadn't been made yet)
+    w._remove_clips([str(clips[2])])
+    w.interests.setPlainText("boats")                                # (so the AI looks at the clips again)
+    asked, go_on = threading.Event(), threading.Event()
+
+    def slow(self, *a, **k):
+        asked.set()
+        go_on.wait(20)
+        return answer(self, *a, **k)
+    ai.OllamaServer.chat = slow
+    try:
+        w.start_analysis()
+        wait(asked.is_set, "the AI being asked", 60)
+        assert w.pages.currentIndex() == 1
+        w.stop_analysis()
+        assert w.pages.currentIndex() == 2 and w.edit is e
+        go_on.set()
+        wait(lambda: quiet(w) and proxies.ready(last), "the copy of the edit's own clip", 30)
+        wait(lambda: not w._running, "the end of the work", 30)
+    finally:
+        ai.OllamaServer.chat = answer
+    assert w.pages.currentIndex() == 2 and w.edit is e and not w.edit.shots[0].enabled
+    assert w.light_progress is None and w.motion_progress is None
+    print("ok   “Stop” goes back to the edit that is open")
+
+    # A square video in 4K is one in 4K when it is opened again.
+    w.shape_box.setCurrentIndex(w.shape_box.findData("square"))
+    w.size_box.setCurrentIndex(0)
+    assert w._video_size() == (2160, 2160)
+    assert w.close()
+    w = window()
+    w.last_btn.click()
+    wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and quiet(w), "the edit coming back")
+    assert w._video_size() == (2160, 2160), w._video_size()
+    assert w.close()
+    print("ok   a square 4K video stays one")
+
+
+def songs(clips):
+    """Two songs chosen quickly one after the other: the second one is used, however long the first takes to read."""
+    files = [HOME / f"song {n}.wav" for n in "ab"]
+    for n, f in enumerate(files):
+        subprocess.run([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-y", "-f", "lavfi", "-i",
+                        f"sine=f={300 + 100 * n}:d=20", str(f)], check=True)
+    broken = HOME / "not a song.mp3"
+    broken.write_text("nothing to hear", encoding="utf-8")
+    # One clip on the list comes back from the settings as plain text; a Preview of last time that another program has
+    # open can't be deleted. Neither keeps Reelcut from starting.
+    settings = rapp.QSettings()
+    settings.setValue("clips", str(clips[0]))
+    settings.sync()
+    left = paths.cache_dir() / "preview" / "preview-1.mp4"
+    left.parent.mkdir(parents=True, exist_ok=True)
+    with open(left, "wb"):
+        w = window()
+        wait(lambda: len(w.clips) == 1, "the only clip")
+        assert left.exists()
+    new_edit(w, clips[:1])
+    real, go_on = music.load, threading.Event()
+
+    def load(path, *a, **k):
+        if path == files[0]:
+            go_on.wait(20)
+        return real(path, *a, **k)
+    music.load = load
+    try:
+        w._load_song(files[0])
+        w._load_song(files[1])
+        wait(lambda: w.song is not None, "the second song", 20)
+        go_on.set()
+        wait(lambda: not w._running, "the first one, too late", 20)
+    finally:
+        music.load = real
+    assert w.song.path == files[1] and "song b" in w.music_label.text(), w.music_label.text()
+    # One that can't be read: the song there is stays, and is still named.
+    w._load_song(broken)
+    t = time.time()
+    while not problems and time.time() - t < 20:
+        qapp.processEvents()
+        time.sleep(0.005)
+    assert len(problems) == 1 and "not a song" in problems[0], problems
+    assert w.song.path == files[1] and "song b" in w.music_label.text(), w.music_label.text()
+    problems.clear()
+    assert w.close()
+    print("ok   the song chosen last is the one used")
 
 
 if __name__ == "__main__":

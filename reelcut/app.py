@@ -15,9 +15,10 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import fields, replace
 from datetime import date, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 import numpy as np
 from PIL import Image
@@ -26,7 +27,7 @@ from PySide6.QtGui import QColor, QCursor, QIcon, QImage, QKeySequence, QPalette
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QScrollArea,
-                               QSlider, QSpinBox, QSplitter, QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
+                               QSizePolicy, QSlider, QSpinBox, QSplitter, QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
 
 from . import (ai, camera, film, library, light, looks, media, music, paths, pipeline, project, proxies, render,
                shape, sound, space, standout, steady, styles, subtitles, titles, update)
@@ -37,7 +38,7 @@ from . import cutlist, speed, undo, words
 from .saidtab import SaidTab
 from .start import setup_logging                 # noqa: F401 - (the window test starts here)
 from .version import VERSION
-from .widgets import (ACCENT, ClipBar, ClipList, LengthBox, PictureSplit, Player, ShotStrip, Timeline, UndoKeys, guard_wheel,
+from .widgets import (ACCENT, ClipBar, ClipList, LengthBox, NumberBox, PictureSplit, Player, ShotStrip, Timeline, UndoKeys, guard_wheel,
                       mmss, picture_text, short_name)
 
 log = logging.getLogger("reelcut")
@@ -116,10 +117,32 @@ def _day(when: datetime) -> str:
     return f"{day} at {when.hour}:{when:%M}"
 
 
+def _pixmap(im: Image.Image) -> QPixmap:
+    return QPixmap.fromImage(QImage(im.tobytes(), im.width, im.height, 3 * im.width, QImage.Format.Format_RGB888))
+
+
 def heading(text: str) -> QLabel:
     lab = QLabel(text.upper())
     lab.setStyleSheet("color:#9aa0a8; font-weight:bold; letter-spacing:1px; margin-top:6px;")
     return lab
+
+
+class Made(NamedTuple):
+    """A Preview that was made."""
+    path: Path
+    marks: list[float]              # where each shot starts in it
+    spans: list[edits.Span]         # ... and what it shows when: a later change can move or remove shots
+    shots: list[render.Shot]        # what it was made of
+    opts: render.RenderOptions
+    sound: str
+
+    def same(self, shots: list[render.Shot], opts: render.RenderOptions, sound: str, there: bool = True) -> bool:
+        """Whether a Preview of this would come out just the same. `there`: and its file is there."""
+        def alike(a, b):
+            return all(getattr(a, f.name) is getattr(b, f.name) if f.name in ("clip", "steady", "hold") else
+                       getattr(a, f.name) == getattr(b, f.name) for f in fields(render.Shot))
+        return (self.sound == sound and self.opts == opts and len(self.shots) == len(shots)
+                and all(map(alike, self.shots, shots)) and (not there or self.path.is_file()))
 
 
 class MainWindow(QMainWindow):
@@ -153,6 +176,13 @@ class MainWindow(QMainWindow):
         self._copied = False                         # the small copies are made: it can begin
         self._listed: list[media.Clip] = []          # the clips it is written down for
         self._playing_clip: media.Clip | None = None # whose picture the player shows, when it isn't the Preview
+        self._playing: edits.EditShot | None = None  # ... and the shot, if it is one
+        self._captioned = False                      # what the player says under it is about that shot as it is
+        self._waits: tuple | None = None             # (a shot, a moment in its clip) shown as soon as its copy is made
+        self._wanted: tuple | None = None            # (the moment under the mouse on the timeline, the shot there), not shown yet
+        self._plays_on = False                       # ... and the Preview was playing when the mouse went down on it
+        self._speed_asked: tuple | None = None       # (a shot, the speed its slider was moved to a moment ago)
+        self._speed_of: edits.EditShot | None = None # whose speed the slider and the number box show
         self.motion_progress: tuple[int, int] | None = None
         self._steadies: dict[tuple, steady.Steady] = {}
         self.cameras: dict[str, camera.Camera | None] = {}   # the camera's record of each frame (DJI), by clip key
@@ -162,7 +192,11 @@ class MainWindow(QMainWindow):
         self.grade = looks.Grade()                   # the colour look and sliders (not remembered: it suits
                                                      # some footage, so each start begins as filmed)
         self._picture: tuple | None = None           # the still shown before/after: (its file, the image)
-        self.preview_ready: tuple[Path, list[float]] | None = None    # the newest Preview and its shots' starts
+        self.preview_ready: Made | None = None       # the newest Preview
+        self._shown: Made | None = None              # the one in the player (it can be older, until the next is made)
+        self._making: list | None = None             # the one being made, and whether to play it when it is ready
+        self._spans: list[edits.Span] = []           # where every shot is in the video now
+        self._line: tuple[float | None, list] = (None, [])     # the line on the timeline, and the shots it was for
         self._restore: tuple | None = None            # a saved edit waiting for its clips' analysis
         self.reopened: str = ""                      # what the page says about a reopened edit ("" = a new one)
         self.reopen_note: str = ""
@@ -175,7 +209,10 @@ class MainWindow(QMainWindow):
         self.preview_dir = paths.cache_dir() / "preview"
         self.preview_dir.mkdir(parents=True, exist_ok=True)
         for old in self.preview_dir.glob("*.mp4"):
-            old.unlink(missing_ok=True)
+            try:
+                old.unlink()
+            except OSError:                    # (another program has it open: next time, then)
+                pass
         self.gpu = re.sub(r", (\d+) MiB$", lambda m: f" ({round(int(m.group(1)) / 1024)} GB)", pipeline.gpu_name())
 
         self.pages = QStackedWidget()
@@ -194,6 +231,8 @@ class MainWindow(QMainWindow):
         self.compare_timer.timeout.connect(lambda: self._compare())
         self.settle_timer = QTimer(self, singleShot=True, interval=300)     # a slider has come to rest
         self.settle_timer.timeout.connect(self.refresh)
+        self.speed_timer = QTimer(self, singleShot=True, interval=350)      # ... the one for a shot's speed
+        self.speed_timer.timeout.connect(self._speed_settled)
         self.keep_timer = QTimer(self, interval=3000)                       # the open edit is saved by itself
         self.keep_timer.timeout.connect(self._keep_edit)
         self.keep_timer.start()
@@ -260,20 +299,29 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------ jobs
     def run_job(self, name: str, fn, progress=None, done=None, failed=None) -> Job:
-        old = self.jobs.get(name)
-        if old is not None and old.isRunning():
-            old.cancel()
+        """Runs `fn` away from the window. Once another job of the same name has taken its place, nothing is heard of
+        it any more: what it still had to say could come in after the new one began, or even after it ended."""
+        self.drop_job(name)
         job = Job(fn, self)
+
+        def heard(tell):
+            return lambda what: tell(what) if self.jobs.get(name) is job else None
         if progress:
-            job.progress.connect(progress)
+            job.progress.connect(heard(progress))
         if done:
-            job.done.connect(done)
-        job.failed.connect(lambda msg: self._job_failed(name, msg, failed))
+            job.done.connect(heard(done))
+        job.failed.connect(heard(lambda msg: self._job_failed(name, msg, failed)))
         job.finished.connect(lambda: self._running.discard(job))
         self._running.add(job)
         self.jobs[name] = job
         job.start()
         return job
+
+    def drop_job(self, name: str):
+        """Stops a job that isn't wanted any more. Nothing is heard of it."""
+        job = self.jobs.pop(name, None)
+        if job is not None and job.isRunning():
+            job.cancel()
 
     def _job_failed(self, name, msg, handler):
         if handler:
@@ -408,7 +456,8 @@ class MainWindow(QMainWindow):
         self._seen_timer = QTimer(self, singleShot=True, interval=800)
         self._seen_timer.timeout.connect(self._check_seen)
         self.setAcceptDrops(True)
-        saved = [Path(x) for x in (self.settings.value("clips", []) or []) if x]
+        saved = self.settings.value("clips", []) or []      # (a list of one can come back as plain text)
+        saved = [Path(x) for x in ([saved] if isinstance(saved, str) else saved) if x]
         if saved:
             QTimer.singleShot(0, lambda: self._add_paths([x for x in saved if x.exists()], quiet=True))
         QTimer.singleShot(3000, lambda: self._tidy(saved))
@@ -638,7 +687,7 @@ class MainWindow(QMainWindow):
         self.shape_box.blockSignals(False)
         self._size_labels()
         self.size_box.blockSignals(True)
-        self.size_box.setCurrentIndex(0 if max(saved.size) >= 3840 else 1)
+        self.size_box.setCurrentIndex(0 if min(saved.size) >= 2160 else 1)      # (a square one in 4K is 2160 x 2160)
         self.size_box.blockSignals(False)
         for box, text in ((self.title_edit, saved.titles.title), (self.subtitle_edit, saved.titles.subtitle),
                           (self.end_edit, saved.titles.end)):
@@ -959,7 +1008,12 @@ class MainWindow(QMainWindow):
                                        cancel=job.cancelled, server=self.server)
             self.server.stop()      # frees the graphics card; it starts again by itself if needed
             return a
-        self.run_job("analysis", work, self._analysis_progress, self._analysis_done, self._analysis_failed)
+        def done(a):
+            if job.cancelled():                # (stopped at the last moment)
+                self._analysis_failed("")
+            else:
+                self._analysis_done(a)
+        job = self.run_job("analysis", work, self._analysis_progress, done, self._analysis_failed)
         self.start_proxies(clips)
         self.start_light(clips)
 
@@ -967,6 +1021,8 @@ class MainWindow(QMainWindow):
         """Measures the light in the clips not measured before (about 4 s per 80 s of 4K), and
         reads the camera's own record of every frame where there is one (DJI drones; half a second
         a clip), for holding the exposure steady within shots."""
+        self.drop_job("light")                 # (it was for other clips)
+        self.light_progress = None
         for c in clips:
             got = light.cached(c)
             if got is not None:
@@ -1003,7 +1059,15 @@ class MainWindow(QMainWindow):
         def done(_):
             self.light_progress = None
             self._after_light()
-        self.run_job("light", work, progress, done, failed=lambda msg: log.warning("light: %s", msg))
+            self._exact_speeds()
+
+        def failed(msg):
+            self.light_progress = None
+            if msg:
+                log.warning("light: %s", msg)
+                self._after_light()
+                self._exact_speeds()
+        self.run_job("light", work, progress, done, failed)
 
     def start_proxies(self, clips: list[media.Clip]):
         """Makes the small preview copies, then listens for speech in them (sound.py: a fifth of a second
@@ -1093,7 +1157,8 @@ class MainWindow(QMainWindow):
                     self.refresh()
 
         def failed(msg):
-            log.warning("proxies: %s", msg)
+            if msg:
+                log.warning("proxies: %s", msg)
             self.motion_progress = None
             self._listening = False
             self.refresh()
@@ -1132,6 +1197,7 @@ class MainWindow(QMainWindow):
             self.refresh()
             return
         i, n = p
+        self._copy_made()
         text = ("Small preview copies of the clips: all made" if i >= n else
                 f"Making small preview copies of the clips at the same time: {i + 1} of {n}")
         self.work_proxies.setText(text)
@@ -1275,17 +1341,15 @@ class MainWindow(QMainWindow):
         e = self.edit
         if e is None or not self.said_tab.on.isChecked() or self.player.mode != "preview":
             return
-        hit = None
-        for n, (s, st) in enumerate(zip(e.active(), e.starts()), 1):
-            if st <= t + 1e-6:
-                hit = (n, s, st)
         text = ""
-        if hit is not None:
-            n, s, st = hit
-            line = words.at(self.words.get(s.clip.key), s.start + (t - st) * s.speed)
+        x = edits.span_at(t, self._shown.spans) if self._shown is not None else None    # (the video as it is in it)
+        if x is not None:
+            key, until = x.shot.clip.key, x.clip_from + (x.end - x.start) * x.speed
+            line = words.at(self.words.get(key), x.clip_from + (t - x.start) * x.speed)
             if line is not None:
-                text = " ".join(w.text for w in line.heard(s.start, s.end))
-                self.said_tab.mark(s.clip.key, line, n)
+                text = " ".join(w.text for w in line.heard(x.clip_from, until))
+                n = next((n for n, y in enumerate(self._spans, 1) if y.shot is x.shot), None)
+                self.said_tab.mark(key, line, n)
         self.player.said.setText(text)
 
     def _clip_says(self, t: float):
@@ -1305,8 +1369,8 @@ class MainWindow(QMainWindow):
         if self.player.mode == "compare":
             self.player.end_compare()
         shot = row.shot if row.shot is not None and self.edit is not None and row.shot in self.edit.active() else None
-        if shot is not None and self.said_tab.in_video.isChecked() and self.player.mode == "preview":
-            self.player.seek(max(0.0, row.at - 0.2))
+        if shot is not None and self.said_tab.in_video.isChecked() and self.player.mode == "preview" and self._shown:
+            self.player.seek(edits.same_place(max(0.0, row.at - 0.2), self._spans, self._shown.spans))
             self.player.media.play()
             return
         clip = next((c for c in self._listed if c.key == row.key), None)
@@ -1317,7 +1381,7 @@ class MainWindow(QMainWindow):
         elif clip is not None and proxies.ready(clip):
             if self.player.mode == "preview":
                 self.player.media.pause()
-            self._playing_clip = clip
+            self._playing_clip, self._playing = clip, None
             a, b = max(0.0, row.line.start - 0.3), min(clip.duration, row.line.end + 0.5)
             self.player.show_shot(proxies.proxy_path(clip), a, b,
                                   f"Said in {short_name(clip)} at {mmss(row.line.start, True)} (not in the video)")
@@ -1417,24 +1481,35 @@ class MainWindow(QMainWindow):
         self.work_bar.setValue(int(frac * 1000))
 
     def stop_analysis(self):
+        """Back to the edit that was open before, or to the clips."""
         self._restore = None
-        for name in ("analysis", "proxies", "repick", "words"):
+        for name in ("analysis", "proxies", "light", "repick", "words"):
             j = self.jobs.get(name)
             if j:
                 j.cancel()
         self._show_last()
-        self.pages.setCurrentIndex(0 if self.analysis is None else 2)
+        a = self.analysis
+        self.pages.setCurrentIndex(0 if a is None else 2)
+        if a is not None:
+            self.talk_box.blockSignals(True)
+            self.talk_box.setChecked(a.settings.talking)
+            self.talk_box.blockSignals(False)
+            self.start_proxies(a.clips)        # (what was still missing for its own clips)
+            self.start_light(a.clips)
+            self.refresh()
 
     def _analysis_failed(self, msg):
         self._restore = None
         self._show_last()
-        self.pages.setCurrentIndex(0)
+        if msg or self.pages.currentIndex() == 1:       # (stopped: stop_analysis has shown the right page)
+            self.pages.setCurrentIndex(0)
         if msg:
             self.problem(msg)
 
     def _analysis_done(self, a: pipeline.Analysis):
         self.analysis = a
-        self.selected = None
+        self.selected = self._playing = self._speed_asked = None
+        self._drop_preview()
         if self._restore is not None:
             self._restore_edit(a)
         else:
@@ -1442,6 +1517,13 @@ class MainWindow(QMainWindow):
             self._new_edit()
         self.player.release()
         self.pages.setCurrentIndex(2)
+        self._show_folder()
+        self._show_status()
+        if not self.is_busy("light"):           # (otherwise once it is done)
+            self._exact_speeds()
+
+    def _show_folder(self):
+        a = self.analysis
         text = (f"<b>{len(a.clips)} clips</b>  ·  {sum(c.duration for c in a.clips) / 60:.0f} minutes of footage"
                 f"  ·  the video is saved in {a.folder / 'Output'}")
         if self.reopened:
@@ -1449,7 +1531,23 @@ class MainWindow(QMainWindow):
             if self.reopen_note:
                 text += f"<br><span style='color:#e0a35f'>{self.reopen_note[0].upper() + self.reopen_note[1:]}.</span>"
         self.folder_label.setText(text)
-        self._show_status()
+
+    def _exact_speeds(self):
+        """Until version 0.23 a shot played slower than it was set to when its clip had no more footage. In such an
+        edit, opened again, it gets the speed that was set - once its clips are measured: that tells how far a shot
+        can reach."""
+        e = self.edit
+        off = [s for s in e.active() if s.speed_set is not None and abs(s.speed - s.speed_set) > 1e-3] if e and self.reopened else []
+        if not off:
+            return
+        with self._by_itself():
+            self.refit()
+        n = [str(i) for i, s in enumerate(e.active(), 1) if any(s is o for o in off)]
+        if n:
+            note = (f"shot {n[0]} now plays at just the speed you set for it" if len(n) == 1 else
+                    f"shots {', '.join(n[:-1])} and {n[-1]} now play at just the speed you set for them")
+            self.reopen_note = "; ".join(t for t in (self.reopen_note, note) if t)
+            self._show_folder()
 
     def _show_status(self):
         a = self.analysis
@@ -1486,13 +1584,14 @@ class MainWindow(QMainWindow):
         self.player = Player()
         self.player.bigger.connect(lambda _: self._show_parts())
         self.player.full.connect(self._full_screen)
-        self.player.position.connect(lambda t: self.timeline.set_playhead(t))
+        self.player.position.connect(lambda _: self._show_line())
         self.player.position.connect(self._video_says)
+        self.player.shot_position.connect(lambda _: self._show_line())
         self.player.shot_position.connect(self._clip_says)
         self.player.video.moving.connect(self._window_dragged)
         self.player.video.moved.connect(lambda _: self._place_released())
         self.player.compare.connect(self._compare_pressed)
-        self.player.step.connect(self._compare_step)
+        self.player.step.connect(self._step)
         under = QWidget()
         self.picture_split = PictureSplit(self.player, under, self.settings.value("under_height", 0, type=int))
         self.picture_split.pulled.connect(lambda h: self.settings.setValue("under_height", h))
@@ -1505,9 +1604,11 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
         row.addWidget(heading("Shots"))
-        hint = QLabel("Tick or untick · drag to change the order · click to play it and change it · click its speed "
-                      "(1×, ½×) to change that")
+        hint = QLabel("Tick or untick (or press Delete) · drag to change the order · click to play it and change it · "
+                      "click its speed (1×, ½×) to change that")
         hint.setStyleSheet("color:#9aa0a8;")
+        hint.setToolTip(hint.text())
+        hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)     # (cut off, not in the way)
         row.addWidget(hint, 1)
         self.show_all = QCheckBox("Show all good footage")
         self.show_all.setToolTip("Also show further good stretches of the clips that are not in the video")
@@ -1518,12 +1619,17 @@ class MainWindow(QMainWindow):
         self.strip.toggled.connect(self._toggle_shot)
         self.strip.reordered.connect(self._reordered)
         self.strip.chosen.connect(lambda s: self._select(s, play=True))
+        self.strip.stepped.connect(self._stepped)
         self.strip.speed.connect(self._speed_menu)
+        QShortcut(QKeySequence(Qt.Key.Key_Delete), page, activated=self._leave_out,
+                  context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         lay.addWidget(self.strip)
         page_lay.addWidget(self.shots_part)
         self.timeline = Timeline()
-        self.timeline.seek.connect(self.player.seek)
-        self.timeline.picked.connect(lambda s: self._select(s, play=self.player.mode != "preview"))
+        self.timeline.looked.connect(self._look_there)
+        self.timeline.let_go.connect(self._looked)
+        self._look_due = QTimer(self, singleShot=True)
+        self._look_due.timeout.connect(self._look)
         page_lay.addWidget(self.timeline)
         page_lay.addWidget(self.shot_part)
         lay = QVBoxLayout(self.shot_part)
@@ -1603,17 +1709,27 @@ class MainWindow(QMainWindow):
         self.speed_slider = QSlider(Qt.Orientation.Horizontal)
         self.speed_slider.setRange(0, len(speed.BY_HAND) - 1)       # quarter speed ... 4x as fast
         self.speed_slider.setFixedWidth(260)
-        self.speed_slider.setTickPosition(QSlider.TickPosition.TicksBelow)
-        self.speed_slider.setTickInterval(1)
-        self.speed_slider.setPageStep(1)
+        self.speed_slider.setPageStep(5)
         self.speed_slider.setPalette(pal)
-        self.speed_slider.setToolTip("Slower is slow motion, faster speeds the shot up. The shot keeps its length "
-                                     "in the video: it shows less of its clip, or more.")
-        self.speed_slider.valueChanged.connect(self._speed_moved)
+        about = ("Slower is slow motion, faster speeds the shot up. The shot keeps its length in the video: it shows less "
+                 "of its clip, or more. (If you set its start and end yourself, it gets longer or shorter instead.)")
+        self.speed_slider.setToolTip(about)
+        self.speed_slider.valueChanged.connect(lambda i: self._ask_speed(speed.BY_HAND[i]))
+        self.speed_slider.sliderReleased.connect(self._speed_settled)
         row.addWidget(self.speed_slider)
         self.speed_more = QLabel("faster")
         row.addWidget(self.speed_more)
-        row.addSpacing(16)
+        self.speed_box = NumberBox()
+        self.speed_box.setDecimals(2)
+        self.speed_box.setRange(speed.LEAST, speed.MOST)
+        self.speed_box.setSingleStep(0.05)
+        self.speed_box.setSuffix("×")
+        self.speed_box.setKeyboardTracking(False)        # (a number half typed is no speed yet)
+        self.speed_box.setToolTip(f"The exact speed, from {speed.LEAST:g} to {speed.MOST:g}: type it, or use the arrows. "
+                                  f"1 is as filmed, 0.5 is half speed, 2 is twice as fast.")
+        self.speed_box.valueChanged.connect(self._ask_speed)
+        row.addWidget(self.speed_box)
+        row.addSpacing(6)
         self.speed_label = QLabel("")
         self.speed_label.setMinimumWidth(240)
         row.addWidget(self.speed_label)
@@ -1713,7 +1829,7 @@ class MainWindow(QMainWindow):
         grid.setVerticalSpacing(6)
         row = QHBoxLayout()
         row.addWidget(QLabel("Shots:"))
-        self.shortest_box, self.longest_box = QDoubleSpinBox(), QDoubleSpinBox()
+        self.shortest_box, self.longest_box = NumberBox(), NumberBox()
         for box in (self.shortest_box, self.longest_box):
             box.setRange(styles.SHORTEST, styles.LONGEST)
             box.setSingleStep(0.5)
@@ -2573,11 +2689,15 @@ class MainWindow(QMainWindow):
             if st is not None and st.steadied:
                 badges[id(s)] = ("Steadied", True) if e.steady else ("Shakes", False)
         self.strip.set_shots(shown, numbers, tags, self.selected, badges)
-        starts = e.starts()
-        spans = [(st, st + s.length, i + 1, s) for i, (st, s) in enumerate(zip(starts, active))]
+        self._spans = edits.spans(e)
         total = e.total()
         self.timeline.selected = self.selected
-        self.timeline.set_edit(spans, total, self.song, e.music_end, e.beats if e.beat else None)
+        self.timeline.set_edit([(x.start, x.end, i, x.shot) for i, x in enumerate(self._spans, 1)], total, self.song,
+                               e.music_end, e.beats if e.beat else None)
+        self._stay_in_video()
+        self._show_line()
+        if self.player.mode == "shot" and self._captioned and self._playing in e.shots:
+            self.player.caption.setText(self._caption(self._playing))      # (it may have been left out, or taken in)
 
         # The length line
         n_extra = sum(1 for s in active if s.kind == "extra")
@@ -2765,6 +2885,7 @@ class MainWindow(QMainWindow):
                 self._say("Undone: " + ("the style" if said == self.talk_box.isChecked() else
                                         self._option_names()["talking"]))
             return
+        self._speed_settled(play=False)         # (a speed chosen a moment ago is a step too)
         self._note()                            # (what a slider has just changed)
         ends = self.history.back() if step < 0 else self.history.forth()
         if ends is None:
@@ -2779,8 +2900,10 @@ class MainWindow(QMainWindow):
 
     def _put_back(self, st: undo.State, shot: edits.EditShot | None = None):
         """Everything as it stood then. `shot`: the one that changes, to show it."""
-        now, shows = st.window, self.selected
+        now, shows, was = st.window, self.selected, self._spans
         self.settle_timer.stop()
+        self.speed_timer.stop()
+        self._speed_asked = None
         self.edit = None                        # nothing reacts to the controls while they are set
         self.analysis = now["analysis"]
         for key, v in now["settings"].items():
@@ -2826,13 +2949,18 @@ class MainWindow(QMainWindow):
             self._itself = False
         if s is not None:
             self.strip.select(s)
+        elif shows is not None:
+            self._choose_instead(shows, was)
         if self.player.mode == "shot":
-            if s is None:
+            if self.selected is None:
                 self.player.release()
+            elif s is None:
+                pass                            # (the one instead is shown already)
             elif s is not shows or self.player.window_ != (s.start, s.end):
                 end = s is shows and abs(self.player.window_[0] - s.start) < 1e-3       # (only its end moved)
                 self._show_shot(s, still="end" if end else "start")
             else:
+                self.player.set_rate(s.speed)
                 self._show_window(s)
 
     def _set_order_box(self, key):
@@ -3033,8 +3161,10 @@ class MainWindow(QMainWindow):
             self._picking = False
             self._busy(None)
             self.analysis = b
-            self.selected = None
+            shot, was, self.selected = self.selected, self._spans, None
             self._new_edit(self.edit)
+            if shot is not None:
+                self._choose_instead(shot, was)
             if not self._picks_are_right():
                 self._repick_timer.start()     # changed again while picking
 
@@ -3056,7 +3186,31 @@ class MainWindow(QMainWindow):
             self._busy(None)
 
     def _toggle_shot(self, shot):
+        """Ticks a shot, or unticks it. When it was the chosen one, the one after it in the video is chosen instead (or
+        the one before, at the end): one goes on at the same place."""
+        out, was = shot.enabled, self._spans
         self._by_hand(shot, lambda: setattr(shot, "user", not shot.enabled))
+        if out and shot is self.selected:
+            self._choose_instead(shot, was, scroll=False)   # (the mouse is on the tick box: another click brings it back)
+
+    def _choose_instead(self, shot, was: list[edits.Span], scroll=True):
+        """The chosen shot isn't in the video any more (as it `was`): the one that is at its place now is chosen."""
+        there = next(((x.start + x.end) / 2 for x in was if x.shot is shot), None)
+        x = edits.span_at(edits.same_place(there, was, self._spans), self._spans) if there is not None else None
+        if x is None:                           # (it was the only one)
+            return
+        self._select(x.shot, scroll=scroll)
+        if self.player.mode == "shot":
+            self._show_shot(x.shot, still="start")
+        elif self.player.mode == "compare":
+            self._compare_soon()
+
+    def _leave_out(self):
+        """The Delete key: the chosen shot is left out of the video. (It stays in the row, to be ticked again.)"""
+        s = self.selected
+        if s is not None and self.edit is not None and s in self.edit.shots and s.enabled:
+            self._toggle_shot(s)
+            self.strip.select(self.selected)
 
     def _reordered(self, shown):
         e = self.edit
@@ -3069,9 +3223,11 @@ class MainWindow(QMainWindow):
             e.order = "custom"
         self._by_hand(None, change)
 
-    def _select(self, shot, play=False):
+    def _select(self, shot, play=False, scroll=True):
+        if self._speed_asked is not None and self._speed_asked[0] is not shot:
+            self._speed_settled(play=False)     # (its slider was moved a moment ago)
         self.selected = shot
-        self.strip.select(shot)
+        self.strip.select(shot, scroll)
         self.timeline.selected = shot
         self.timeline.update()
         self._update_trim()
@@ -3079,6 +3235,94 @@ class MainWindow(QMainWindow):
             self._show_words()
         if play:
             self._play_shot(shot)
+
+    def _stepped(self, shot):
+        """The arrow keys: the shot before or after is chosen, and its first picture shown."""
+        self._select(shot)
+        x = next((x for x in self._spans if x.shot is shot), None)
+        if self.player.mode == "compare":
+            self._compare(shot)
+        elif self.player.mode != "preview":
+            self._show_shot(shot, still="start")
+        elif x is not None:
+            self.player.seek(edits.same_place(x.start, self._spans, self._shown.spans))
+
+    # ------------------------------------------------------------------ the place in the video
+    def _show_line(self):
+        """The line on the timeline stands where the picture is in the video: in the Preview, or in a shot played from
+        its clip. (After a change, the Preview shows the video as it was until the new one is made.) When the picture
+        isn't in the video, the line stays where it was, at the same shot."""
+        p, now = self.player, self._spans
+        mode = p.covered if p.mode == "compare" else p.mode
+        at, was = self._line
+        x = next((x for x in now if x.shot is self._playing), None) if mode == "shot" else None
+        if self._wanted is not None and p.mode != "compare":
+            at = min(self._wanted[0], now[-1].end if now else 0.0)      # (under the mouse, which is ahead of the picture)
+        elif mode == "preview" and self._shown is not None:
+            at = edits.same_place(p.place, self._shown.spans, now)
+        elif x is not None:
+            at = min(max(x.start + (p.place - x.clip_from) / x.speed, x.start), x.end)
+        elif at is not None and was is not now:
+            at = edits.same_place(at, was, now)
+        self._line = (at, now)
+        self.timeline.set_playhead(at)
+        x = edits.span_at(at, now) if at is not None else None
+        if x is None:
+            self.strip.set_place(None)
+        else:
+            self.strip.set_place(x.shot, (at - x.start) / max(x.end - x.start, 0.01), follow=p.preview_playing)
+
+    def _stay_in_video(self):
+        """When the shot the Preview is in has been left out of the video, it goes on with the next one at once."""
+        p, made = self.player, self._shown
+        if p.mode != "preview" or made is None:
+            return
+        x = edits.span_at(p.place, made.spans)
+        if x is not None and not any(y.shot is x.shot for y in self._spans):
+            p.seek(edits.same_place(edits.same_place(p.place, made.spans, self._spans), self._spans, made.spans))
+
+    def _look_there(self, t: float, shot, first: bool):
+        """The mouse is down on the timeline at `t`, where `shot` is (`first`: it just went down there, else it was
+        dragged there): that moment is shown, standing still."""
+        if first:
+            self._plays_on = self.player.preview_playing
+        self._wanted = (t, shot)
+        self._show_line()
+        if not self._look_due.isActive():
+            self._look_due.start(0)
+
+    def _look(self, now: bool = False):
+        """Shows the moment asked for last, in the Preview when that is open, or else from the shot's clip. Opening a
+        clip takes the player a moment, so the mouse can be ahead: then it waits until the clip before has been seen
+        (`now`: it doesn't)."""
+        if self._wanted is None:
+            return
+        (t, shot), p = self._wanted, self.player
+        x = next((x for x in self._spans if x.shot is shot), None)
+        whole = p.mode == "preview" and self._shown is not None
+        if x is not None and not (now or whole or p.mode == "compare" or p.takes(proxies.proxy_path(shot.clip))):
+            self._look_due.start(10)
+            return
+        self._wanted = None
+        if x is None:                           # (it was left out meanwhile)
+            return
+        if shot is not self.selected:
+            self._select(shot, play=p.mode == "compare")
+        if p.mode == "compare":
+            return
+        if whole:
+            p.look(edits.same_place(t, self._spans, self._shown.spans))
+        else:
+            self._show_shot(shot, still="there", at=x.clip_from + (t - x.start) * x.speed)
+
+    def _looked(self, dragged: bool):
+        """The mouse button was let go: the Preview plays on from there if it was playing. A shot shown from its clip
+        plays on after a click, and stands still after a drag."""
+        self._look_due.stop()
+        self._look(now=True)
+        if self._plays_on or not dragged and self.player.mode == "shot":
+            self.player.play_on()
+        self._plays_on = False
 
     def _update_trim(self):
         s = self.selected
@@ -3218,34 +3462,70 @@ class MainWindow(QMainWindow):
             w.setVisible(on)
         if not on:
             return
-        self.speed_slider.blockSignals(True)
-        self.speed_slider.setValue(min(range(len(speed.BY_HAND)), key=lambda i: abs(speed.BY_HAND[i] - s.speed)))
-        self.speed_slider.blockSignals(False)
+        asked = self._speed_asked is not None and self._speed_asked[0] is s
+        v = self._speed_asked[1] if asked else s.speed
+        typing, self._speed_of = self.speed_box.typing() and self._speed_of is s, s
+        for w, value in ((self.speed_slider, min(range(len(speed.BY_HAND)), key=lambda i: abs(speed.BY_HAND[i] - v))),
+                         (self.speed_box, v)):
+            if w is self.speed_box and typing:
+                continue                        # (what is being typed stays)
+            w.blockSignals(True)
+            w.setValue(value)
+            w.blockSignals(False)
+        self.speed_auto.setEnabled(s.speed_set is not None or asked)
         why = {"fast": "Reelcut's choice: the picture moves fast",
                "rate": f"Reelcut's choice: filmed at {s.clip.fps:.0f} frames a second",
                "slow": "Reelcut's choice: a slow, steady pass",
                "beat": "Reelcut's choice: keeps its moment on the beat",
                "hand": "set by you"}.get(s.speed_why, "")
-        if s.speed_short:
-            why = f"the clip only has footage for {speed.describe(s.speed)}" if s.speed > 1 else \
-                "the clip hasn't the footage for it"
+        if asked:
+            why = "set by you"
+        elif s.speed_short:
+            why += (f". The shot is shorter for it ({s.length:.1f} s instead of {s.unsped:.1f}): "
+                    f"its clip has no more footage")
         elif not why and s.speed_set is None and not s.fixed:
             why = "Reelcut's choice"
-        if s.speed < 1 and not speed.smooth_enough(s.clip, s.speed):
+        if v < 1 and not speed.smooth_enough(s.clip, v):
             why += (f"; filmed at {s.clip.fps:.0f} frames a second, so it won't be smooth"
                     if s.clip.fps else "; it won't be smooth")
-        text = speed.describe(s.speed)
-        self.speed_label.setText(text + (f"  ·  <span style='color:#9aa0a8'>{why}</span>" if why else ""))
-        self.speed_auto.setEnabled(s.speed_set is not None)
+        elif abs(v - 1) > speed.SOUND_FOLLOWS + 1e-6 and s.clip.audio and (
+                e.clip_sound == "all" or e.clip_sound == "speech" and edits.speaks(e, s)):
+            why += "; its own sound isn't heard at this speed"
+        self.speed_label.setText(speed.describe(v) + (f"  ·  <span style='color:#9aa0a8'>{why}</span>" if why else ""))
 
-    def _set_speed(self, s, v: float | None):
+    def _ask_speed(self, v: float):
+        """The slider or the number box was moved to a speed. If the shot is playing, it plays at that speed at once;
+        the edit follows when the slider has come to rest."""
+        if self.selected is None:
+            return
+        self._speed_asked = (self.selected, speed.as_set(v))
+        self._show_speed()
+        if self._playing is self.selected:
+            self.player.set_rate(self._speed_asked[1])
+        self.speed_timer.start()
+
+    def _speed_settled(self, play: bool = True):
+        if self.speed_slider.isSliderDown() and play:
+            return                              # (once it is let go)
+        self.speed_timer.stop()
+        asked, self._speed_asked = self._speed_asked, None
+        if asked is not None:
+            self._set_speed(*asked, play=play)
+
+    def _set_speed(self, s, v: float | None, play: bool = True):
         """The user's speed for a shot, or None for Reelcut's own choice."""
-        if s is not None and self.edit is not None and s in self.edit.shots:
-            self._by_hand(s, lambda: edits.set_speed_by_hand(self.edit, s, v))
-            self._play_shot(s)
-
-    def _speed_moved(self, v):
-        self._set_speed(self.selected, speed.BY_HAND[v])
+        e, p = self.edit, self.player
+        self._speed_asked = None
+        if s is None or e is None or s not in e.shots:
+            return
+        on = p.mode == "shot" and self._playing is s and p.media.isPlaying()
+        self._by_hand(s, lambda: edits.set_speed_by_hand(e, s, v))
+        if not play:
+            return
+        if p.mode == "compare":
+            self._compare(s)
+        else:
+            self._show_shot(s, go_on=on)        # (played from its start, unless it is playing already)
 
     def _speed_reset(self):
         self._set_speed(self.selected, None)
@@ -3267,17 +3547,28 @@ class MainWindow(QMainWindow):
     def _speeds_to_choose(self, s) -> QMenu:
         menu = QMenu(self)
         menu.addSection("Speed of this shot")
-        for v in speed.BY_HAND:
+        listed = s.speed in speed.QUICK
+        for v in sorted({*speed.QUICK, s.speed}):
             name = speed.describe(v)
             a = menu.addAction(name[0].upper() + name[1:])
             a.setCheckable(True)
-            a.setChecked(abs(s.speed - v) < 1e-3)
-            a.triggered.connect(lambda _=False, v=v: self._set_speed(s, v))
+            a.setChecked(v == s.speed)
+            if v == s.speed and not listed:
+                a.setText(f"{speed.number(v)} (now)")
+            a.triggered.connect(lambda _=False, v=v: self._set_speed(s, speed.as_set(v)))
+        menu.addAction("Another speed…").triggered.connect(lambda: self._another_speed(s))
         menu.addSeparator()
         a = menu.addAction("Let Reelcut choose")
         a.setEnabled(s.speed_set is not None)
         a.triggered.connect(lambda: self._set_speed(s, None))
         return menu
+
+    def _another_speed(self, s):
+        v, ok = QInputDialog.getDouble(
+            self, "The speed of this shot", f"How fast shall it play, from {speed.LEAST:g} to {speed.MOST:g}?\n"
+            "1 is as filmed, 0.5 is half speed, 2 is twice as fast.", s.speed, speed.LEAST, speed.MOST, 2, step=0.05)
+        if ok:
+            self._set_speed(s, speed.as_set(v))
 
     def _speed_note(self):
         e = self.edit
@@ -3472,17 +3763,14 @@ class MainWindow(QMainWindow):
             return None
         if self.selected is not None and self.selected in e.shots:
             return self.selected
-        act = e.active() or e.shots
-        if self.preview_ready and self.player.source == self.preview_ready[0] and len(self.preview_ready[1]) == len(act):
-            at = self.player.media.position() / 1000
-            return act[max(0, sum(m <= at + 0.05 for m in self.preview_ready[1]) - 1)]
-        return act[0]
+        x = edits.span_at(self._line[0] or 0.0, self._spans)
+        return x.shot if x is not None else e.shots[0]
 
-    def _still_of(self, s: edits.EditShot):
-        """A still from the middle of the shot, in normal colour as filmed."""
+    def _still_of(self, s: edits.EditShot, at: float | None = None):
+        """A still from the middle of the shot (or the one nearest to `at` in its clip), in normal colour as filmed."""
         try:
             st = self.analysis.stills_for(s.clip)
-            file = st.files[st.nearest((s.start + s.end) / 2)]
+            file = st.files[st.nearest((s.start + s.end) / 2 if at is None else at)]
         except (KeyError, ValueError, IndexError, AttributeError):
             file = s.still
         if self._picture is None or self._picture[0] != file:
@@ -3516,8 +3804,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"The before/after picture can't be shown: {ex}", 8000)
             return
         n = next((i for i, x in enumerate(e.active(), 1) if x is s), None)
-        self.player.show_compare(*(QPixmap.fromImage(QImage(i.tobytes(), i.width, i.height, 3 * i.width,
-                                                            QImage.Format.Format_RGB888)) for i in (im, after)),
+        self.player.show_compare(_pixmap(im), _pixmap(after),
                                  f"{f'Shot {n}' if n else 'A shot'} from {short_name(s.clip)}: drag the line to compare  "
                                  f"·  click another shot to see it the same way")
 
@@ -3528,21 +3815,20 @@ class MainWindow(QMainWindow):
                 self.player.end_compare()
             return
         self.compare_timer.stop()
-        at, play = self.player.media.position() / 1000, self.player.resume
+        play = self.player.resume
         self.player.end_compare()
-        if self.player.mode == "preview" and self.preview_ready and self.player.source != self.preview_ready[0]:
-            path, marks = self.preview_ready        # it was made again meanwhile
-            self.player.show_preview(path, marks, at=min(at, max(0.0, self.edit.total() - 0.5)), play=play)
+        if self.player.mode == "preview" and self.preview_ready is not None and self._shown is not self.preview_ready:
+            self._show_made(self.preview_ready, play)       # it was made again meanwhile
         elif play and self.player.source is not None:
-            self.player.media.play()
+            self.player.toggle()
 
-    def _compare_step(self, d: int):
+    def _step(self, d: int):
+        """The buttons for the shot before (-1) or after (1), beside a shot played alone or the before/after picture."""
         act = self.edit.active() if self.edit is not None else []
         s = self._compared_shot()
         if act:
             i = next((i for i, x in enumerate(act) if x is s), -d)
-            self._select(act[min(len(act) - 1, max(0, i + d))])
-            self._compare()
+            self._select(act[min(len(act) - 1, max(0, i + d))], play=True)
 
     def _even_changed(self, on):
         self.settings.setValue("even_light", on)
@@ -3793,13 +4079,13 @@ class MainWindow(QMainWindow):
         if s is None:
             return
         self._trim_text(s, a, b)
-        if not proxies.ready(s.clip):
-            self.player.caption.setText(f"The preview copy of {short_name(s.clip)} is still being made…")
-            return
+        last = bar == "end"
         if self.player.mode == "compare":       # (from the before/after picture back to the clip)
             self.player.end_compare()
-        last = bar == "end"
-        self._playing_clip = s.clip
+        if not proxies.ready(s.clip):
+            self._stand_in(s, b if last else a)
+            return
+        self._playing_clip, self._playing, self._captioned = s.clip, s, False
         self.player.show_still(proxies.proxy_path(s.clip), a, b, max(a, b - LAST_PICTURE) if last else a,
                                f"The shot {'ends' if last else 'starts'} here, {mmss(b if last else a, True)} into "
                                f"{short_name(s.clip)}  ·  press play to watch it", rate=s.speed)
@@ -3825,29 +4111,59 @@ class MainWindow(QMainWindow):
             return
         self._show_shot(shot)
 
-    def _show_shot(self, shot, still: str = "", at: float | None = None):
-        """Plays the shot from its clip's preview copy (from `at` seconds into the clip on), or shows its first or last picture (`still`: "start"
-        or "end"); the play button then plays it."""
+    def _caption(self, shot) -> str:
+        """What a shot in the player is."""
+        state = "in the video" if shot.enabled else "not in the video"
+        drag = (f"  ·  the {self._video_shape()} video keeps the bright window: drag it to move it"
+                if self._crop(shot.clip) is not None else "")
+        played = "" if abs(shot.speed - 1) < 1e-3 else f", {speed.describe(shot.speed)}"
+        return (f"Shot from {short_name(shot.clip)}, {mmss(shot.start, True)} – {mmss(shot.end, True)} "
+                f"({state}{played}){drag}")
+
+    def _show_shot(self, shot, still: str = "", at: float | None = None, go_on: bool = False):
+        """Plays the shot from its clip's preview copy (from `at` seconds into the clip on, or with `go_on` from where it
+        is playing already), or shows one picture of it: its first or last (`still`: "start" or "end"), from which the
+        play button plays all of it, or the one "there", at `at`, from which it plays on."""
         if not proxies.ready(shot.clip):
-            self.player.caption.setText(f"The preview copy of {short_name(shot.clip)} is still being made…")
+            self._stand_in(shot, shot.start if at is None else at)
             return
         if self.player.mode == "preview":
             self.player.media.pause()
-        state = "in the video" if shot.enabled else "not in the video"
-        crop = self._crop(shot.clip)
-        drag = (f"  ·  the {self._video_shape()} video keeps the bright window: drag it to move it"
-                if crop is not None else "")
-        played = "" if abs(shot.speed - 1) < 1e-3 else f", {speed.describe(shot.speed)}"
-        caption = (f"Shot from {short_name(shot.clip)}, {mmss(shot.start, True)} – "
-                   f"{mmss(shot.end, True)} ({state}{played}){drag}")
         file, a, b = proxies.proxy_path(shot.clip), shot.start, shot.end
-        self._playing_clip = shot.clip
+        self._playing_clip, self._playing, self._captioned = shot.clip, shot, True
         if still:
-            self.player.show_still(file, a, b, a if still == "start" else max(a, b - LAST_PICTURE), caption,
-                                   rate=shot.speed)
+            last = max(a, b - LAST_PICTURE)
+            at = {"start": a, "end": last}[still] if still != "there" else min(max(a, at), last)
+            self.player.show_still(file, a, b, at, self._caption(shot), rate=shot.speed, on=still == "there")
+            self._clip_says(at)
         else:
-            self.player.show_shot(file, a, b, caption, rate=shot.speed, at=at)
+            self.player.show_shot(file, a, b, self._caption(shot), rate=shot.speed, at=at, go_on=go_on)
         self._show_window(shot)
+        self._show_line()
+
+    def _stand_in(self, shot, at: float):
+        """The small copy of the shot's clip isn't made yet, so it can't be played: the still nearest to that moment is
+        shown instead, and the shot itself as soon as there is a copy."""
+        try:
+            picture = _pixmap(self._still_of(shot, at))
+        except OSError as ex:
+            log.warning("still: %s", ex)
+            picture = QPixmap()
+        self._playing_clip = self._playing = None
+        self._waits = (shot, at)
+        self.player.show_picture(picture, f"A still from {short_name(shot.clip)}. The small copy it is played from is "
+                                          "still being made…")
+        x = next((x for x in self._spans if x.shot is shot), None)
+        if x is not None:
+            self._line = (min(max(x.start + (at - x.clip_from) / x.speed, x.start), x.end), self._spans)
+        self._show_line()
+
+    def _copy_made(self):
+        """Another small copy may be ready: the shot that is waited for is shown (it doesn't start to play by itself)."""
+        if self.player.stands_in and self._waits is not None and proxies.ready(self._waits[0].clip):
+            (shot, at), self._waits = self._waits, None
+            if self.edit is not None and shot in self.edit.shots:
+                self._show_shot(shot, still="there", at=at)
 
     # ------------------------------------------------------------------ music
     def _choose_music(self):
@@ -3872,7 +4188,7 @@ class MainWindow(QMainWindow):
                 if switch_to_song and not self.len_target.isChecked():
                     self.len_song.setChecked(True)
         self.run_job("music", lambda job: music.load(path, with_beats=True), done=done,
-                     failed=lambda msg: (self.music_label.setText("No music"), msg and self.problem(msg)))
+                     failed=lambda msg: (self._show_song(self.song), msg and self.problem(msg)))
 
     def _find_music(self):
         """Asks the AI the video's mood (a few seconds), then shows the songs that suit it."""
@@ -3947,7 +4263,7 @@ class MainWindow(QMainWindow):
             self._load_song(path, switch_to_song=self.song is None)
 
         def failed(msg):
-            self._set_song(self.song)
+            self._show_song(self.song)
             if msg:
                 self.problem(msg)
         self.run_job("music", work, progress, done, failed)
@@ -4082,6 +4398,8 @@ class MainWindow(QMainWindow):
         self.busy_bar.setVisible(on)
         self.busy_bar.setValue(0)
         self.busy_stop.setVisible(on and stop)
+        if not on and self.edit is not None and (self.player.mode == "preview" or self.preview_wanted):
+            self.preview_timer.start()          # (it waited, if something was changed meanwhile)
         self.make_btn.setEnabled(not on)
         self.premiere_btn.setEnabled(not on)
         for w in (self.preset_box, self.details):
@@ -4099,23 +4417,72 @@ class MainWindow(QMainWindow):
                             hold=self._video_hold(s), warmth=s.warmth, at=self.window_at(s), speed=s.speed)
                 for s in e.active()]
 
+    def _drop_preview(self):
+        """There is another edit: the Preview was of the old one."""
+        self.preview_timer.stop()
+        if self.is_busy("preview"):
+            self.jobs["preview"].cancel()
+        self.preview_wanted = False
+        self.preview_ready = self._shown = self._making = None
+        self._spans, self._line = [], (None, [])
+        self.preview_btn.setText("Preview")
+
+    def _show_made(self, made: Made, play: bool | None = None):
+        """Shows a Preview from the place where one is: where the one before it was, at the beginning of the shot that was
+        being looked at, or where the line on the timeline stands. `play`: whether to play it (None: go on as before)."""
+        p = self.player
+        mode = p.covered if p.mode == "compare" else p.mode
+        over, x = False, None
+        if mode == "preview" and self._shown is not None:
+            at, over = edits.same_place(p.place, self._shown.spans, made.spans), p.over
+            play = p.preview_playing if play is None else play
+        elif self._line[0] is not None:         # (a place looked for on the timeline is where one wants to be)
+            x = next((x for x in made.spans if x.shot is self._playing), None) if mode == "shot" and not p.looked else None
+            at = x.start if x is not None else edits.same_place(self._line[0], self._line[1], made.spans)
+        else:
+            at = 0.0
+        if over and play:
+            at, over = 0.0, False               # (it had come to its end: from the beginning)
+        if self._shown is made and mode == "preview" and p.mode != "compare":
+            if play and not p.preview_playing:
+                p.toggle()
+            return
+        self._shown, self._playing, self._playing_clip = made, None, None
+        p.show_preview(made.path, made.marks, at=at, play=bool(play), over=over)
+        self._show_line()
+        self._video_says(p.place)
+
     def make_preview(self, autoplay=True):
+        """Makes the Preview, unless there is one of just this already, and shows it (`autoplay`: the button was
+        pressed) or puts it in the place of the one that is showing."""
         e = self.edit
-        if e is None or not e.active() or self.is_busy("render"):
+        if e is None or not e.active():
             return
         self.preview_wanted = True
-        shots = self._video_shots()
+        shots, mode = self._video_shots(), self._sound_mode()
         opts = render.preview_options(self._video_shape(), joins=e.joins(), titles=self._titles(), grade=self.grade,
                                       **self._music_options())
-        burn, mode = "picture" in self._subtitles(), self._sound_mode()
-        if burn:                                # (as far as it has been written down: more comes when it is)
+        if "picture" in self._subtitles():      # (as far as it has been written down: more comes when it is)
             opts.subtitles = self._cues(shots, opts, mode)
-        marks = e.starts()
+        ready = self.preview_ready
+        if ready is not None and ready.same(shots, opts, mode):
+            if self.is_busy("preview"):         # (of something that was taken back meanwhile)
+                self.jobs["preview"].cancel()
+                self.preview_btn.setText("Preview")
+            if autoplay or self.player.mode == "preview" and self._shown is not ready:
+                self._show_made(ready, play=True if autoplay else None)
+            return
+        if self.is_busy("render"):
+            if autoplay:
+                self._say("The Preview is made as soon as the video is ready.")
+            return
         self.preview_n += 1
         out = self.preview_dir / f"preview-{self.preview_n}.mp4"
-        was_preview = self.player.mode == "preview"
-        at = self.player.media.position() / 1000 if was_preview else 0.0
-        playing = was_preview and self.player.media.isPlaying()
+        made = Made(out, e.starts(), list(self._spans), shots, replace(opts), mode)
+        if self._making is not None and self.is_busy("preview") and self._making[0].same(shots, opts, mode, there=False):
+            self._making[1] |= autoplay         # just this one is being made
+            return
+        self._making = wish = [made, autoplay]
         self.preview_btn.setText("Making the preview…")
 
         def work(job):
@@ -4144,11 +4511,12 @@ class MainWindow(QMainWindow):
                 self.preview_btn.setText(f"Making the preview… {p[1]:.0%}")
 
         def done(path):
+            if job.cancelled():
+                return
             self.preview_btn.setText("Preview")
-            self.preview_ready = (path, marks)
-            if autoplay or (was_preview and self.player.mode == "preview"):
-                self.player.show_preview(path, marks, at=min(at, e.total() - 0.5) if was_preview else 0.0,
-                                         play=autoplay or playing)
+            self.preview_ready, self._making = made, None
+            if wish[1] or self.player.mode == "preview":
+                self._show_made(made, play=True if wish[1] else None)
             for old in self.preview_dir.glob("preview-*.mp4"):
                 if old != path and old != self.player.source:
                     try:
@@ -4157,8 +4525,7 @@ class MainWindow(QMainWindow):
                         pass
 
         def failed(msg):
-            if self.jobs.get("preview") is None or not self.jobs["preview"].isRunning():
-                self.preview_btn.setText("Preview")
+            self.preview_btn.setText("Preview")
             if msg:
                 self.problem(f"The Preview could not be made.\n\n{msg}", job.log)
         job = self.run_job("preview", work, progress, done, failed)

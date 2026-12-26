@@ -3,19 +3,28 @@ song's waveform, the bar for nudging a shot's start and end, and the video playe
 from __future__ import annotations
 
 import math
+import os
 import re
 import time
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, QSizeF, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QKeySequence, QPainter, QPainterPath, QPen, QPixmap
+# Qt's player reads the small copies on the processor. On the graphics card it sets up a decoder for every file it
+# opens, and the window stood still for a fifth of a second at each click on a shot. (Measured for a 960 x 540 copy: the
+# first picture after 7 ms instead of 40, the window held up for 3 ms instead of 200, the same pictures to the last
+# bit, and 5 % of one core while it plays.) It must be set before the player is loaded.
+os.environ.setdefault("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", ",")
+
+from PySide6.QtCore import (QEvent, QItemSelectionModel, QLocale, QObject, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer,
+                            QUrl, Signal)
+from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetrics, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap,
+                           QTransform)
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox,
-                               QApplication, QComboBox, QFrame, QGraphicsRectItem, QGraphicsScene, QGraphicsView,
-                               QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
+                               QApplication, QComboBox, QDoubleSpinBox, QFrame, QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene,
+                               QGraphicsView, QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
                                QScrollArea, QScrollBar, QSlider, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate,
-                               QTimeEdit, QToolButton, QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
+                               QStyleOptionSlider, QTimeEdit, QToolButton, QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import music
 from . import speed as speedmod
@@ -30,6 +39,7 @@ PANEL_2 = QColor("#30333a")
 def mmss(t: float, tenths: bool = False) -> str:
     t = max(0.0, t)
     if tenths:
+        t = round(t, 1)                 # (first, or 59.96 would be "0:60.0")
         return f"{int(t // 60)}:{t % 60:04.1f}"
     t = round(t)
     return f"{int(t // 60)}:{int(t % 60):02d}"
@@ -41,6 +51,32 @@ def short_name(clip) -> str:
 
 
 _pixmaps: dict[Path, QPixmap] = {}
+
+
+class ClickSlider(QSlider):
+    """A slider that goes straight to where it is clicked, and can be dragged on from there. (Qt's own takes one
+    step that way. Under the picture a step is a hundredth of a second, so a click did nothing one could see.)"""
+
+    def value_at(self, x: float) -> int:
+        o = QStyleOptionSlider()
+        self.initStyleOption(o)
+        groove, handle = (self.style().subControlRect(QStyle.ComplexControl.CC_Slider, o, part, self)
+                          for part in (QStyle.SubControl.SC_SliderGroove, QStyle.SubControl.SC_SliderHandle))
+        return QStyle.sliderValueFromPosition(self.minimum(), self.maximum(),
+                                              int(x - groove.x() - handle.width() / 2), groove.width() - handle.width())
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self.setSliderDown(True)
+            self.setSliderPosition(self.value_at(e.position().x()))
+
+    def mouseMoveEvent(self, e):
+        if self.isSliderDown():
+            self.setSliderPosition(self.value_at(e.position().x()))
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and self.isSliderDown():
+            self.setSliderDown(False)
 
 
 class LengthBox(QTimeEdit):
@@ -125,6 +161,24 @@ class UndoKeys(QObject):
         return False
 
 
+class NumberBox(QDoubleSpinBox):
+    """A number with decimals, typed with a point or a comma, whichever Windows itself uses."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setLocale(QLocale.c())             # (it shows a point, as the rest of Reelcut does)
+
+    def validate(self, text, pos):
+        return super().validate(text.replace(",", "."), pos)
+
+    def valueFromText(self, text):
+        return super().valueFromText(text.replace(",", "."))
+
+    def typing(self) -> bool:
+        """A number is being typed in it, and isn't taken yet."""
+        return self.hasFocus() and self.text() != f"{self.prefix()}{self.textFromValue(self.value())}{self.suffix()}"
+
+
 class WheelGuard(QObject):
     """Turning the mouse wheel over a choice box, a number box or a slider in a scrolling column
     scrolls the column, instead of quietly changing the choice the pointer happens to pass over.
@@ -202,6 +256,12 @@ class ClipList(QTreeWidget):
             self.header().setSectionResizeMode(i, QHeaderView.ResizeMode.ResizeToContents)
 
     def set_clips(self, clips, seen: dict[str, bool]):
+        """The clips on the list. It stays where it was scrolled to, and the chosen ones stay chosen; when they are
+        gone, the one that came after them is, so several can be taken off one after the other."""
+        was, chosen = self.paths(), set(self.selected_paths())
+        bar = self.verticalScrollBar()
+        before, top = bar.value(), self.itemAt(1, 1)
+        top = top.data(0, Qt.ItemDataRole.UserRole) if top is not None and before else None
         self.clear()
         for c in clips:
             done = seen.get(str(c.path))
@@ -213,7 +273,29 @@ class ClipList(QTreeWidget):
             for col in (1, 2):
                 it.setTextAlignment(col, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
             self.addTopLevelItem(it)
+        there = {it.data(0, Qt.ItemDataRole.UserRole): it for it in self._items()}
+        keep = [p for p in was if p in chosen and p in there]
+        if chosen and not keep:
+            i = next(i for i, p in enumerate(was) if p in chosen)
+            keep = [p for p in was[i:] if p in there][:1] or [p for p in was[:i] if p in there][-1:]
+        if keep:
+            self.setCurrentItem(there[keep[0]], 0, QItemSelectionModel.SelectionFlag.NoUpdate)
+        for p in keep:
+            there[p].setSelected(True)
+        self.doItemsLayout()                    # (at once: until then the list can't be scrolled as far as it is long)
+        if top in there:
+            self.scrollToItem(there[top], QAbstractItemView.ScrollHint.PositionAtTop)
+        else:
+            bar.setValue(before)
+        if keep and not chosen.intersection(there):
+            self.scrollToItem(there[keep[0]])
         self.viewport().update()
+
+    def _items(self) -> list[QTreeWidgetItem]:
+        return [self.topLevelItem(i) for i in range(self.topLevelItemCount())]
+
+    def paths(self) -> list[str]:
+        return [it.data(0, Qt.ItemDataRole.UserRole) for it in self._items()]
 
     def selected_paths(self) -> list[str]:
         return [it.data(0, Qt.ItemDataRole.UserRole) for it in self.selectedItems()]
@@ -263,7 +345,6 @@ TILE_W, TILE_H = THUMB_W + 16, THUMB_H + 92
 
 
 class ShotDelegate(QStyledItemDelegate):
-    toggled = Signal(object)
     speed = Signal(object)          # the mark with its speed was clicked
 
     def __init__(self, strip: "ShotStrip"):
@@ -276,6 +357,11 @@ class ShotDelegate(QStyledItemDelegate):
     @staticmethod
     def check_rect(r) -> QRectF:
         return QRectF(r.x() + 14, r.y() + 14, 24, 24)
+
+    @classmethod
+    def on_check(cls, tile, pos) -> bool:
+        """Whether `pos` is on the tick box (or just beside it) of the shot shown at `tile`."""
+        return cls.check_rect(tile.adjusted(3, 3, -3, -3)).adjusted(-4, -4, 4, 4).contains(QPointF(pos))
 
     @staticmethod
     def small(font) -> QFont:
@@ -312,8 +398,13 @@ class ShotDelegate(QStyledItemDelegate):
         if not pm.isNull():
             p.drawPixmap(tr.toRect(), pm, QRectF((pm.width() - THUMB_W) / 2, (pm.height() - THUMB_H) / 2,
                                                   THUMB_W, THUMB_H).toRect())
-        p.setClipping(False)
         p.setOpacity(1.0)
+        # Where one is in the video: how much of this shot has been played, along the foot of its picture
+        if self.strip.place is not None and self.strip.place[0] is shot:
+            foot = QRectF(tr.x(), tr.bottom() - 4, tr.width(), 4)
+            p.fillRect(foot, QColor(0, 0, 0, 160))
+            p.fillRect(QRectF(foot.topLeft(), QSizeF(self.strip.place[1], 4)), ACCENT)
+        p.setClipping(False)
 
         # Tick box
         cr = self.check_rect(r)
@@ -396,15 +487,6 @@ class ShotDelegate(QStyledItemDelegate):
         p.restore()
 
     def editorEvent(self, event, model, option, index):
-        if (event.type() == QEvent.Type.MouseButtonRelease
-                and self.check_rect(option.rect.adjusted(3, 3, -3, -3)).adjusted(-4, -4, 4, 4)
-                .contains(event.position())):
-            self.toggled.emit(index.data(Qt.ItemDataRole.UserRole))
-            return True
-        if (event.type() == QEvent.Type.MouseButtonPress
-                and self.check_rect(option.rect.adjusted(3, 3, -3, -3)).adjusted(-4, -4, 4, 4)
-                .contains(event.position())):
-            return True
         if (event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton
                 and self._on_speed(option, index, event.position())):
             self.speed.emit(index.data(Qt.ItemDataRole.UserRole))
@@ -445,17 +527,23 @@ def _wrap(text: str, fm: QFontMetrics, width: float, max_lines: int) -> list[str
 class ShotStrip(QListWidget):
     """The shots as a row of pictures: tick or untick them, drag them into another order, click one
     to play it and to change it. (Resting the mouse on one used to play it as well: the pictures
-    are on the way to everything below them, so shots started playing that nobody asked for.)"""
+    are on the way to everything below them, so shots started playing that nobody asked for.)
+
+    The row stays where it is whatever happens to the shots: it is only filled anew when other shots, or
+    another order, are to be shown, and then a shot that was in view stays in its place on the screen."""
     toggled = Signal(object)        # EditShot
     reordered = Signal(list)        # EditShots in their new order
     chosen = Signal(object)         # EditShot clicked
     speed = Signal(object)          # EditShot whose speed is to be changed (its mark, or the right mouse button)
+    stepped = Signal(object)        # EditShot come to with the arrow keys
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._tick: EditShot | None = None      # the shot on whose tick box the mouse button went down
         self.numbers: dict[int, int] = {}
         self.tags: dict[int, str] = {}
         self.badges: dict[int, tuple[str, bool]] = {}
+        self.place: tuple[EditShot, int] | None = None      # see set_place
         self.setViewMode(QListView.ViewMode.ListMode)
         self.setFlow(QListView.Flow.LeftToRight)
         self.setWrapping(False)
@@ -469,10 +557,9 @@ class ShotStrip(QListWidget):
         self.setMouseTracking(True)
         self.setFixedHeight(TILE_H + 26)
         self.delegate = ShotDelegate(self)
-        self.delegate.toggled.connect(self.toggled)
         self.delegate.speed.connect(self.speed)
         self.setItemDelegate(self.delegate)
-        # (Ticking a shot redraws the row before the click ends, so the click can end on no shot.)
+        # (What a click does can fill the row anew before it ends, so it can end on no shot.)
         self.itemClicked.connect(lambda it: it is not None and self.chosen.emit(it.data(Qt.ItemDataRole.UserRole)))
 
     def tag(self, shot) -> str:
@@ -482,8 +569,29 @@ class ShotStrip(QListWidget):
                   badges: dict[int, tuple[str, bool]] | None = None):
         """badges: a word shown on the picture (bottom left), and whether it is good news."""
         self.numbers, self.tags, self.badges = numbers, tags, badges or {}
-        bar = self.horizontalScrollBar().value()
+        old = self.shots()
         self.blockSignals(True)
+        if len(old) != len(shots) or any(a is not b for a, b in zip(old, shots)):
+            self._fill(shots, old, selected)
+        i = next((i for i, s in enumerate(shots) if s is selected), -1)
+        if i < 0:
+            self.setCurrentItem(None)
+            self.clearSelection()
+        elif self.currentRow() != i or not self.item(i).isSelected():
+            self._choose(i)
+        self.blockSignals(False)
+        self.viewport().update()
+
+    def _fill(self, shots: list[EditShot], old: list[EditShot], selected):
+        """Puts other shots in the row, or the same ones in another order. One that is in view before and after
+        stays just where it is: the chosen one, or else the one nearest the middle."""
+        bar, view = self.horizontalScrollBar(), self.viewport().rect()
+        there = {id(s) for s in shots}
+        at = {id(s): self.visualItemRect(self.item(i)).x() for i, s in enumerate(old)}
+        seen = [s for s in old if id(s) in there and view.left() - TILE_W < at[id(s)] < view.right()]
+        middle = view.center().x() - TILE_W / 2
+        keep = min(seen, key=lambda s: (s is not selected, abs(at[id(s)] - middle)), default=None)
+        was = bar.value()
         self.clear()
         for s in shots:
             it = QListWidgetItem()
@@ -491,25 +599,92 @@ class ShotStrip(QListWidget):
             it.setSizeHint(QSize(TILE_W, TILE_H))
             it.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsDragEnabled)
             self.addItem(it)
-            if s is selected:
-                it.setSelected(True)
-        self.blockSignals(False)
-        self.horizontalScrollBar().setValue(bar)
+        self.doItemsLayout()                    # (at once: until then the row can't be scrolled as far as it is long)
+        bar.setValue(was)
+        if keep is not None:
+            i = next(i for i, s in enumerate(shots) if s is keep)
+            bar.setValue(bar.value() + self.visualItemRect(self.item(i)).x() - at[id(keep)])
 
     def shots(self) -> list[EditShot]:
         return [self.item(i).data(Qt.ItemDataRole.UserRole) for i in range(self.count())]
 
-    def select(self, shot):
-        for i in range(self.count()):
-            it = self.item(i)
-            if it.data(Qt.ItemDataRole.UserRole) is shot:
-                self.setCurrentItem(it)
-                self.scrollToItem(it)
-                return
+    def _tile(self, shot) -> QRect | None:
+        i = next((i for i, s in enumerate(self.shots()) if s is shot), -1)
+        return self.visualItemRect(self.item(i)) if i >= 0 else None
+
+    def set_place(self, shot: EditShot | None, share: float = 0.0, follow: bool = False):
+        """Marks where one is in the video: in this shot, this far into it (0 to 1). `follow`: the video is playing, so
+        when it goes on into a shot out of view, the row comes along; but not when it had been scrolled to other shots,
+        nor under the mouse, which may be about to tick one."""
+        was, now = self.place, (shot, round(min(1.0, max(0.0, share)) * THUMB_W)) if shot is not None else None
+        if now == was:
+            return
+        self.place = now
+        old = self._tile(was[0]) if was is not None else None
+        new = self._tile(shot) if shot is not None else None
+        for r in (old, new):
+            if r is not None:
+                self.viewport().update(r)
+        if follow and old is not None and new is not None and was[0] is not shot and not self.underMouse():
+            view = self.viewport().rect()
+            if view.intersects(old) and not view.contains(new.center()):
+                bar = self.horizontalScrollBar()
+                bar.setValue(bar.value() + new.x() - TILE_W)        # (the one before it stays in view)
+
+    def _choose(self, i: int):
+        """The i-th shot is the chosen one, and the row stays where it is (Qt would scroll it there by itself)."""
+        self.setAutoScroll(False)
+        self.selectionModel().setCurrentIndex(self.model().index(i, 0), QItemSelectionModel.SelectionFlag.ClearAndSelect)
+        self.setAutoScroll(True)                # (needed while a shot is dragged past the row's edge)
+
+    def select(self, shot, scroll: bool = True):
+        """scroll: also brings it into view. (Not after a click on a tick box: the row would move under the mouse.)"""
+        i = next((i for i, s in enumerate(self.shots()) if s is shot), -1)
+        if i >= 0:
+            self._choose(i)
+            if scroll:
+                self.scrollToItem(self.item(i))
 
     def dropEvent(self, event):
+        before = self.shots()
         super().dropEvent(event)
-        self.reordered.emit(self.shots())
+        after = self.shots()
+        if any(a is not b for a, b in zip(before, after)):      # (let go where it was: nothing changed)
+            self.reordered.emit(after)
+
+    # A click on a tick box is about that alone: it doesn't choose the shot, play it or drag it.
+    def _on_tick(self, e) -> EditShot | None:
+        it = self.itemAt(e.position().toPoint())
+        on = it is not None and self.delegate.on_check(self.visualItemRect(it), e.position())
+        return it.data(Qt.ItemDataRole.UserRole) if on else None
+
+    def mousePressEvent(self, e):
+        self._tick = self._on_tick(e) if e.button() == Qt.MouseButton.LeftButton else None
+        if self._tick is None:
+            super().mousePressEvent(e)
+
+    def mouseDoubleClickEvent(self, e):
+        self._tick = self._on_tick(e) if e.button() == Qt.MouseButton.LeftButton else None
+        if self._tick is None:                  # (ticked and unticked again quickly: two clicks)
+            super().mouseDoubleClickEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if self._tick is None:
+            super().mouseMoveEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        shot, self._tick = self._tick, None
+        if shot is None:
+            super().mouseReleaseEvent(e)
+        elif self._on_tick(e) is shot:
+            self.toggled.emit(shot)
+
+    def keyPressEvent(self, e):
+        before = self.currentItem()
+        super().keyPressEvent(e)
+        now = self.currentItem()
+        if now is not None and now is not before:
+            self.stepped.emit(now.data(Qt.ItemDataRole.UserRole))
 
     def contextMenuEvent(self, e):
         it = self.itemAt(e.pos())
@@ -529,9 +704,11 @@ class ShotStrip(QListWidget):
 # --- the timeline: shots and the song's waveform --------------------------------------------------
 class Timeline(QWidget):
     """The whole video from start to end: where each shot sits, with the song's waveform under it,
-    its beats (taller marks where a bar starts) and its big moment."""
-    seek = Signal(float)
-    picked = Signal(object)
+    its beats (taller marks where a bar starts) and its big moment. The yellow line is the place in the
+    video: click anywhere to go there, or drag along to look through the video."""
+    looked = Signal(float, object, bool)    # the mouse is down at this moment, where this shot is; and whether it just
+                                            # went down (else it was dragged there)
+    let_go = Signal(bool)                   # ... and up again; whether it was dragged (else it was a click)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -542,17 +719,20 @@ class Timeline(QWidget):
         self.beats = None                # the song's beats (beats.Beats), when the cuts are on them
         self.playhead: float | None = None
         self.selected = None
+        self._held: float | None = None         # the mouse is down: where it went down (None: it isn't)
+        self._drags = False                     # ... and has been moved from there
         self.setMinimumHeight(86)
-        self.setMouseTracking(True)
+        self.setToolTip("Click to go to that moment, or drag along here to look through the video")
 
     def set_edit(self, spans, total, song, song_end, beats=None):
         self.spans, self.total, self.song, self.song_end = spans, total, song, song_end
         self.beats = beats
         self.update()
 
-    def set_playhead(self, t):
-        self.playhead = t
-        self.update()
+    def set_playhead(self, t: float | None):
+        if t != self.playhead:
+            self.playhead = t
+            self.update()
 
     def axis(self) -> float:
         a = self.total
@@ -577,7 +757,7 @@ class Timeline(QWidget):
         f = p.font()
         f.setPointSizeF(f.pointSizeF() * 0.85)
         p.setFont(f)
-        step = next(s for s in (5, 10, 15, 30, 60, 120, 300) if self.axis() / s <= 12)
+        step = next((s for s in (5, 10, 15, 30, 60, 120, 300, 600) if self.axis() / s <= 12), 1800)
         t = 0.0
         while t <= self.axis() + 0.01:
             x = self._x(t)
@@ -639,6 +819,9 @@ class Timeline(QWidget):
             x = self._x(self.playhead)
             p.setPen(QPen(ACCENT, 2))
             p.drawLine(QPointF(x, 12), QPointF(x, H))
+            p.setPen(QPen(QColor("#15171a"), 1))    # (a handle on it: it can be taken hold of)
+            p.setBrush(ACCENT)
+            p.drawPolygon([QPointF(x - 7, 1), QPointF(x + 7, 1), QPointF(x + 7, 10), QPointF(x, 18), QPointF(x - 7, 10)])
 
     def _draw_beats(self, p: QPainter, wave: QRectF):
         b = self.beats
@@ -669,13 +852,28 @@ class Timeline(QWidget):
                 if b.duration <= 0:
                     break
 
+    def _look(self, x: float, first: bool = False):
+        t = min(max(0.0, self._t(x)), self.total)
+        # (Where two shots mix, the later one: it is the one that begins there.)
+        shot = next((s for a, b, _, s in reversed(self.spans) if a <= t < b), self.spans[-1][3])
+        self.looked.emit(t, shot, first)
+
     def mousePressEvent(self, e):
-        t = min(max(0.0, self._t(e.position().x())), self.total)
-        self.seek.emit(t)
-        for a, b, n, shot in self.spans:
-            if a <= t < b:
-                self.picked.emit(shot)
-                break
+        if e.button() == Qt.MouseButton.LeftButton and self.spans:
+            self._held, self._drags = e.position().x(), False
+            self._look(self._held, first=True)
+
+    def mouseMoveEvent(self, e):
+        if self._held is None or not self.spans:
+            return
+        x = e.position().x()
+        self._drags = self._drags or abs(x - self._held) >= DRAWN       # (a hand that shakes a little only clicks)
+        self._look(x)
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and self._held is not None:
+            self._held = None
+            self.let_go.emit(self._drags)
 
 
 # --- nudging a shot's start and end ---------------------------------------------------------------
@@ -845,7 +1043,7 @@ class ClipBar(QWidget):
         return None
 
     def mousePressEvent(self, e):
-        if not self.shot:
+        if not self.shot or e.button() != Qt.MouseButton.LeftButton:
             return
         x = e.position().x()
         kind = self._hit(x)
@@ -910,6 +1108,8 @@ class ClipBar(QWidget):
         return float(min(fits, key=lambda v: abs(v - length))) if fits else None
 
     def mouseReleaseEvent(self, e):
+        if e.button() != Qt.MouseButton.LeftButton:
+            return
         drag, self.drag = self.drag, None
         self.update()
         if drag and drag[0] == "new":
@@ -952,6 +1152,11 @@ class VideoView(QGraphicsView):
         self.edge.setZValue(2)
         self.edge.hide()
         self.scene().addItem(self.edge)
+        self.kept = QGraphicsPixmapItem()       # the last picture, while another file opens (keep_picture)
+        self.kept.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+        self.kept.setZValue(0.5)
+        self.kept.hide()
+        self.scene().addItem(self.kept)
         self.setBackgroundBrush(QColor("#000"))
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -974,7 +1179,36 @@ class VideoView(QGraphicsView):
         self.scene().setSceneRect(r)
         self.item.setPos(0, 0)
         self.item.setSize(r.size())
+        self._fit_kept()
         self._show_window()
+
+    def _fit_kept(self):
+        size = QSizeF(self.kept.pixmap().size())
+        if self.kept.isVisible() and not size.isEmpty():
+            r, much = self.viewport().rect(), min(self.viewport().width() / size.width(),
+                                                  self.viewport().height() / size.height())
+            self.kept.setTransform(QTransform.fromScale(much, much))
+            self.kept.setPos((r.width() - size.width() * much) / 2, (r.height() - size.height() * much) / 2)
+
+    def keep_picture(self):
+        """The picture stays as it is until `let_picture_go`: while a file opens there would be none, for half a
+        second."""
+        frame = self.item.videoSink().videoFrame()
+        image = frame.toImage() if frame.isValid() else QImage()
+        if not image.isNull():                  # (else an older one may still be kept: it stays)
+            self.kept.setPixmap(QPixmap.fromImage(image))
+            self.kept.show()
+            self._fit_kept()
+
+    def show_picture(self, picture: QPixmap):
+        """Shows this picture, until `let_picture_go`."""
+        self.kept.setPixmap(picture)
+        self.kept.setVisible(not picture.isNull())
+        self._fit_kept()
+
+    def let_picture_go(self):
+        self.kept.hide()
+        self.kept.setPixmap(QPixmap())
 
     def set_window(self, share: float | None, at: float = 0.5, axis: str = "x"):
         """Shows the window kept for a video of another shape: `share` of the picture's width
@@ -1193,7 +1427,7 @@ class Player(QWidget):
     shows one shot's picture before and after its colours are changed."""
     position = Signal(float)        # seconds into the Preview (None when showing one shot)
     compare = Signal(bool)          # "Before / after" pressed: show it, or go back
-    step = Signal(int)              # previous (-1) or next (1) shot, while comparing
+    step = Signal(int)              # previous (-1) or next (1) shot: while comparing, or beside a shot played alone
     shot_position = Signal(float)   # seconds into the clip, while one shot plays
     bigger = Signal(bool)           # "Bigger" pressed: more room for the picture, or as it was
     full = Signal(bool)             # "Full screen" pressed, or the picture double-clicked
@@ -1230,9 +1464,10 @@ class Player(QWidget):
         self.prev_btn = button(QStyle.StandardPixmap.SP_MediaSkipBackward, "Previous shot", self.prev_shot)
         self.play_btn = button(QStyle.StandardPixmap.SP_MediaPlay, "Play / pause (space)", self.toggle)
         self.next_btn = button(QStyle.StandardPixmap.SP_MediaSkipForward, "Next shot", self.next_shot)
-        self.slider = QSlider(Qt.Orientation.Horizontal)
+        self.slider = ClickSlider(Qt.Orientation.Horizontal)
+        self.slider.setFocusPolicy(Qt.FocusPolicy.NoFocus)      # (the arrow keys stay with the row of shots)
+        self.slider.sliderPressed.connect(lambda: setattr(self, "_plays_on", self.media.isPlaying()))
         self.slider.sliderMoved.connect(self._slider_moved)
-        self.slider.sliderPressed.connect(lambda: setattr(self, "_dragging", True))
         self.slider.sliderReleased.connect(self._slider_released)
         self.time = QLabel("0:00 / 0:00")
         self.time.setMinimumWidth(110)
@@ -1278,13 +1513,20 @@ class Player(QWidget):
         self.window_ = (0.0, 0.0)   # the shot's start and end, in "shot" mode
         self._from = 0.0            # where in it playing begins, when its file has just opened
         self._finished = False      # the shot has played to its end (or stands still, see show_still), and waits
-        self._still: float | None = None        # the one picture shown (seconds), while a yellow bar is pulled
+        self._on = False            # ... at a picture from which it is to play on, not from the beginning
+        self._plays_on = False      # the bar is dragged: it was playing, and plays on when let go
+        self.stands_in = False      # a picture is shown instead of a shot (show_picture)
+        self._still: float | None = None        # the one picture shown (seconds), while it stands still
         self._next_still: float | None = None   # ... and the one wanted after it, while it is on its way
         self._still_due = QTimer(self, singleShot=True, interval=250)
         self._still_due.timeout.connect(self._still_shown)
         self.source: Path | None = None
-        self._dragging = False
-        self._pending = None
+        self._leaving = False       # the old file is being let go of, for another one
+        self._pending = None        # a file is opening: (where it is to begin, whether to play)
+        self._aim: float | None = None          # ... it has opened: where it is on its way to
+        self._tries = 0
+        self._kept_due = QTimer(self, singleShot=True, interval=4000)   # (the last picture is never kept for good)
+        self._kept_due.timeout.connect(self.video.let_picture_go)
         for w in (self.hint, self.video.viewport(), self.sides):
             w.installEventFilter(self)
         self.media.positionChanged.connect(self._position)
@@ -1300,15 +1542,59 @@ class Player(QWidget):
         return super().eventFilter(obj, event)
 
     # Loading
-    def show_preview(self, path: Path, marks: list[float], at: float = 0.0, play: bool = True):
+    @property
+    def place(self) -> float:
+        """Where in its file the picture is, or is about to be (seconds)."""
+        for t in (self._next_still, self._still, self._pending[0] if self._pending else None, self._aim):
+            if t is not None:
+                return t
+        return self.media.position() / 1000
+
+    @property
+    def over(self) -> bool:
+        """What was shown has played to its end."""
+        return self._finished and self._still is None
+
+    @property
+    def looked(self) -> bool:
+        """It stands at a picture that was looked for (see look and show_still), and would play on from there."""
+        return self._finished and self._on
+
+    @property
+    def ends(self) -> tuple[float, float]:
+        """Where what is shown begins and ends in its file."""
+        return self.window_ if self.mode == "shot" else (0.0, max(0.0, self.media.duration() / 1000))
+
+    def takes(self, path: Path) -> bool:
+        """Whether a picture from this file can be asked for now: from the one that is open, or when that one has
+        shown its first. (Opening each takes Qt's player a moment: one after the other, or none is ever seen.)"""
+        return self.source == path or self._pending is None and not self._still_due.isActive()
+
+    @property
+    def covered(self) -> str | None:
+        """What is under the before/after picture: "preview", "shot" or None."""
+        return self._covered[0] if self.mode == "compare" else None
+
+    def show_preview(self, path: Path, marks: list[float], at: float = 0.0, play: bool = True, over: bool = False):
+        """The whole video, from `at` on. `over`: it has played to its end, and its last picture shows."""
         self.mode = "preview"
         self.video.set_window(None)
         self.marks = marks
         self.caption.setText("Preview of the whole video (small copy; the real video is made from the originals)")
-        self._load(path, at, play)
+        self._load(path, max(0.0, at - 0.15) if over else at, play and not over)
+        self._finished = over
 
-    def show_shot(self, path: Path, start: float, end: float, caption: str, rate: float = 1.0, at: float | None = None):
-        """Plays from `start` to `end`, or from `at` in between."""
+    def show_shot(self, path: Path, start: float, end: float, caption: str, rate: float = 1.0, at: float | None = None,
+                  go_on: bool = False):
+        """Plays from `start` to `end`, or from `at` in between. `go_on`: when it is playing already, it just goes on (it
+        ends elsewhere now, or plays at another speed)."""
+        if go_on and self.mode == "shot" and self.source == path and self._pending is None and \
+                self.media.isPlaying() and start <= self.place < end - 0.1:
+            self.window_ = (start, end)
+            self.caption.setText(caption)
+            self.media.setPlaybackRate(rate)
+            self._duration(self.media.duration())
+            return
         self.mode = "shot"
         self.window_ = (start, end)
         self._from = start if at is None else min(max(at, start), end)
@@ -1317,9 +1603,10 @@ class Player(QWidget):
         self.said.clear()
         self._load(path, self._from, True, rate)
 
-    def show_still(self, path: Path, start: float, end: float, at: float, caption: str, rate: float = 1.0):
+    def show_still(self, path: Path, start: float, end: float, at: float, caption: str, rate: float = 1.0,
+                   on: bool = False):
         """One picture of a shot, standing still: the one at the yellow bar while that is pulled. The play
-        button then plays the shot from `start` to `end`."""
+        button then plays the shot from `start` to `end`, or with `on` from this picture on."""
         if self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.media.pause()
         self.mode = "shot"
@@ -1335,14 +1622,42 @@ class Player(QWidget):
             self.stack.setCurrentWidget(self.video)
             self.media.setPlaybackRate(rate)
             self._duration(self.media.duration())
-        self._finished = True               # (as after playing it: play begins at its start)
-        self.slider.setValue(int((at - start) * 1000))
-        self.time.setText(f"{mmss(at - start, True)} / {mmss(end - start, True)}")
+        self._finished, self._on = True, on     # (as after playing it: play begins at its start)
+        self._tell(at)
         self._show_at(at)
+
+    def look(self, at: float):
+        """The picture at `at` in what is shown, standing still, while a place is looked for with the mouse. The play
+        button goes on from there."""
+        if self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
+            self.media.pause()
+        self._finished = self._on = True
+        a, b = self.ends
+        at = max(a, min(at, b) if b > a else at)
+        self._tell(at)
+        self._show_at(at)
+        (self.shot_position if self.mode == "shot" else self.position).emit(at)
+
+    def _tell(self, at: float):
+        """The bar and the time beside it, for a picture that stands still."""
+        a, b = self.ends
+        if not self.slider.isSliderDown():
+            self.slider.setValue(int((at - a) * 1000))
+        tenths = self.mode == "shot"
+        self.time.setText(f"{mmss(at - a, tenths)} / {mmss(b - a, tenths)}")
+
+    def show_picture(self, picture: QPixmap, caption: str):
+        """A picture that stands in for a shot which can't be played yet."""
+        self.release()                      # (nothing plays on behind it)
+        self.stands_in = True
+        self.video.show_picture(picture)
+        self.stack.setCurrentWidget(self.video)
+        self.caption.setText(caption)
 
     def _show_at(self, at: float):
         """One picture after the other: the next is asked for when the last one has come. Asked for
         every picture the mouse passes, Qt's player falls behind and shows nothing until it stops."""
+        self._aim = None
         if self._pending:                       # the file is still opening
             self._pending = (at, False)
         elif self._still_due.isActive():
@@ -1361,7 +1676,13 @@ class Player(QWidget):
         if self.media.playbackState() == QMediaPlayer.PlaybackState.StoppedState:
             self.media.pause()                  # a file just opened shows nothing until it plays or waits
 
-    def _frame_came(self, _frame):
+    def _frame_came(self, frame):
+        if self.video.kept.isVisible() and frame.isValid() and self._pending is None and self.source is not None and \
+                abs(frame.startTime() / 1e6 - self.place) < 1:
+            self._kept_due.stop()
+            QTimer.singleShot(0, self.video.let_picture_go)     # (the new one is there)
+        if self._aim is not None and frame.isValid() and not self.media.isPlaying():    # (standing still)
+            QTimer.singleShot(0, lambda at=frame.startTime() / 1e6: self._came_to(at))      # (no place is told then)
         if self._still_due.isActive():
             self._still_due.stop()
             QTimer.singleShot(0, self._still_shown)     # (not from inside Qt's own signal)
@@ -1401,26 +1722,31 @@ class Player(QWidget):
         self.time.setEnabled(not on)
 
     def _load(self, path: Path, at: float, play: bool, rate: float = 1.0):
-        self._finished = False
-        self._still = self._next_still = None
+        self._finished = self._on = self.stands_in = False
+        self._still = self._next_still = self._aim = None
         self._still_due.stop()
         self._set_comparing(False)
         self.media.setPlaybackRate(rate)          # a shot at its own speed; the Preview has it built in
         self.stack.setCurrentWidget(self.video)
         if self.source != path:
-            # Stop first: switching files while playing leaves Qt's player stuck at the start.
-            self.media.stop()
+            self.video.keep_picture()
+            self._kept_due.start()
             self.source = path
             self._pending = (at, play)
+            # Stop first: switching files while playing leaves Qt's player stuck at the start.
+            self._leaving = True                  # (it then says that the old file is loaded, and at 0:00)
+            self.media.stop()
+            self._leaving = False
             self.media.setSource(QUrl.fromLocalFile(str(path)))
+        elif self._pending:                       # (the same file, still opening)
+            self._pending = (at, play)
         else:
             self._jump(int(at * 1000))
-            if play:
-                self.media.play()
+            self._play_or_wait(play)
         self._duration(self.media.duration())
 
     def _status(self, status):
-        if self._pending and status in (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia):
+        if self._pending and not self._leaving and status in (QMediaPlayer.MediaStatus.LoadedMedia, QMediaPlayer.MediaStatus.BufferedMedia):
             pending, self._pending = self._pending, None
             # Not from inside Qt's own signal: doing it there can leave the player stuck.
             QTimer.singleShot(0, lambda: self._start_at(*pending))
@@ -1429,13 +1755,26 @@ class Player(QWidget):
         if self._still is not None:
             self._seek_still(self._still)
             return
+        d = self.media.duration() / 1000
+        if d > 0:                                 # (at the file's very end the player shows black)
+            at = min(at, max(0.0, d - 0.12))
+        self._aim, self._tries = at, 3
         self._jump(int(at * 1000))
+        self._play_or_wait(play)
+
+    def _play_or_wait(self, play: bool):
         if play:
             self.media.play()
+        elif self.media.playbackState() != QMediaPlayer.PlaybackState.PausedState:
+            self.media.pause()                    # (a file just opened shows nothing until it plays or waits)
 
     def release(self):
         """Lets go of the file being shown (so it can be replaced)."""
-        self._still = self._next_still = self._pending = None
+        self._still = self._next_still = self._pending = self._aim = None
+        self._finished = self._on = self.stands_in = False
+        self._still_due.stop()
+        self._kept_due.stop()
+        self.video.let_picture_go()
         self.media.stop()
         self.media.setSource(QUrl())
         self.source = None
@@ -1450,6 +1789,20 @@ class Player(QWidget):
         self._jumped = time.monotonic()
         self.media.setPosition(ms)
 
+    def _go_to(self, t: float):
+        """To `t` seconds into the file, playing on if it plays."""
+        self._finished = self._on = False
+        self._still = self._next_still = self._aim = None
+        if self._pending:                    # the file is still opening
+            self._pending = (t, self._pending[1])
+        else:
+            self._jump(int(t * 1000))
+
+    def set_rate(self, rate: float):
+        """How fast the shot plays, from now on (while its speed is being chosen)."""
+        if self.mode == "shot":
+            self.media.setPlaybackRate(rate)
+
     def toggle(self):
         if self.mode == "compare":           # play: back to the Preview or the shot, playing
             self.resume = True
@@ -1458,49 +1811,61 @@ class Player(QWidget):
             return
         if self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.media.pause()
-        elif self.source is not None:
-            if self._finished:               # the shot was played to its end (or stood still): from its start
-                self._finished = False
-                self._still = self._next_still = None
-                self._jump(int(self.window_[0] * 1000) if self.mode == "shot" else 0)
-            self.media.play()
+            return
+        if self.place > self.ends[1] - 0.2:
+            self._on = False                 # (at its very end: from the beginning)
+        self.play_on()
+
+    def play_on(self):
+        """Plays from where it stands. What has played to its end, or stands still only to show a picture, plays from its
+        beginning."""
+        if self.source is None:
+            return
+        at = None
+        if self._finished:
+            at = self.place if self._on else self.ends[0]
+            self._finished = self._on = False
+            self._still = self._next_still = None
+        if self._pending is not None:        # (the file is still opening)
+            self._pending = (self._pending[0] if at is None else at, True)
+            return
+        if at is not None:
+            self._jump(int(at * 1000))
+        self.media.play()
 
     def seek(self, t: float):
         if self.mode == "preview":
-            self._finished = False
-            self._jump(int(t * 1000))
+            self._go_to(t)
 
     def prev_shot(self):
-        if self.mode == "compare":
+        # (A shot played alone begins again first, when it has played a little.)
+        if self.mode == "compare" or self.mode == "shot" and self.place < self.window_[0] + 1:
             self.step.emit(-1)
             return
-        pos = self.media.position() / 1000
         if self.mode == "preview":
-            self._finished = False
-            earlier = [m for m in self.marks if m < pos - 0.6]
-            self._jump(int((earlier[-1] if earlier else 0) * 1000))
-        else:
-            self._finished = False
-            self._jump(int(self.window_[0] * 1000))
+            earlier = [m for m in self.marks if m < self.place - 0.6]
+            self._go_to(earlier[-1] if earlier else 0.0)
+        elif self.mode == "shot":
+            self._go_to(self.window_[0])
 
     def next_shot(self):
-        if self.mode == "compare":
+        if self.mode in ("compare", "shot"):
             self.step.emit(1)
             return
-        pos = self.media.position() / 1000
         if self.mode == "preview":
-            later = [m for m in self.marks if m > pos + 0.05]
+            later = [m for m in self.marks if m > self.place + 0.05]
             if later:
-                self._finished = False
-                self._jump(int(later[0] * 1000))
+                self._go_to(later[0])
 
     def _slider_moved(self, v):
-        self._finished = False
-        self._jump(v + (int(self.window_[0] * 1000) if self.mode == "shot" else 0))
+        if self.source is not None:
+            self.look(self.ends[0] + v / 1000)
 
     def _slider_released(self):
-        self._dragging = False
+        """Let go: it plays on if it was playing."""
         self._slider_moved(self.slider.value())
+        if self._plays_on and self.place < self.ends[1] - 0.2:
+            self.play_on()
 
     def _duration(self, d):
         if self.mode == "shot":
@@ -1508,13 +1873,19 @@ class Player(QWidget):
             self.slider.setRange(0, int((b - a) * 1000))
         else:
             self.slider.setRange(0, max(0, d))
+        if self.mode == "preview" and d > 0:        # (standing still, it says nothing of where it is)
+            at = d / 1000 if self._finished else self.place
+            self.slider.setValue(int(at * 1000))
+            self.time.setText(f"{mmss(at)} / {mmss(d / 1000)}")
 
     def _position(self, ms):
-        if self.mode == "compare":
+        if self.mode == "compare" or self._pending is not None:     # (another file is opening: this is the old one's)
             return
         t = ms / 1000
+        if not self._came_to(t):
+            return
         whole, was, self._was = self.media.duration(), self._was, ms
-        if whole > 0 and not self._finished and not self._dragging and self._pending is None \
+        if whole > 0 and not self._finished and self._pending is None \
                 and was > whole - 1000 and ms < 500 and self.media.isPlaying() \
                 and time.monotonic() - self._jumped > 1:
             self._over(back=True)               # it ran past its end and began again
@@ -1528,28 +1899,38 @@ class Player(QWidget):
                 return
             # Played once: stop on its last picture. (Before the file's own end: there Qt's player
             # lets go of the picture and shows black.)
-            if t >= min(b - 0.03, self.media.duration() / 1000 - 0.12) and not self._dragging:
+            if t >= min(b - 0.03, self.media.duration() / 1000 - 0.12):
                 self._over()
                 return
-            if not self._dragging:
+            if not self.slider.isSliderDown():
                 self.slider.setValue(int((t - a) * 1000))
             self.time.setText(f"{mmss(t - a, True)} / {mmss(b - a, True)}")
             self.shot_position.emit(t)
         else:
             if self._finished:
                 return
-            if whole > 0 and ms >= whole - 120 and not self._dragging and self.media.isPlaying():
+            if whole > 0 and ms >= whole - 120 and self.media.isPlaying():
                 self._over()
                 return
-            if not self._dragging:
+            if not self.slider.isSliderDown():
                 self.slider.setValue(ms)
             self.time.setText(f"{mmss(t)} / {mmss(self.media.duration() / 1000)}")
             self.position.emit(t)
 
+    def _came_to(self, t: float) -> bool:
+        """Whether the player is where it was sent when the file opened. It can open at its beginning: then it is
+        sent there once more."""
+        if self._aim is not None and t < self._aim - 0.5 and self._tries:
+            self._tries -= 1
+            self._jump(int(self._aim * 1000))
+            return False
+        self._aim = None
+        return True
+
     def _over(self, back: bool = False):
         """The shot or the Preview has played to its end. `back`: a little too far, so its last picture
         has to be fetched again."""
-        self._finished = True
+        self._finished, self._on = True, False
         self.slider.setValue(self.slider.maximum())
         a, b = self.window_ if self.mode == "shot" else (0.0, self.media.duration() / 1000)
         tenths = self.mode == "shot"

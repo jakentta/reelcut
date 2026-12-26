@@ -14,7 +14,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from reelcut import edit, media, paths, render, sound, speed, steady  # noqa: E402
+from reelcut import edit, media, paths, render, sound, speed, steady, styles  # noqa: E402
 from test_edit import DISSOLVES, clip, made_up_beats, make, shot  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="reelcut-speed-"))
@@ -59,6 +59,10 @@ def test_reelcuts_choice():
     assert speed.choose(c60, motion(30, across=0.02), 5, 11, True, False) == (1.0, "")  # speeding up off
     assert speed.choose(c60, None, 5, 11, True, True) == (1.0, "")
     assert speed.badge(0.5) == "½×" and speed.badge(3) == "3×" and speed.badge(1) == ""
+    assert speed.badge(1.35) == "1.35×" and speed.badge(1.5) == "1.5×" and speed.badge(0.8) == "0.8×"
+    assert speed.describe(1.35) == "1.35× as fast" and speed.describe(0.8) == "0.8× speed"
+    assert speed.as_set(1.2345) == 1.23 and speed.as_set(9) == 4 and speed.as_set(0) == 0.25
+    assert list(speed.BY_HAND) == sorted(speed.BY_HAND) and set(speed.QUICK) <= set(speed.BY_HAND)
     assert speed.describe(2) == "2× as fast" and speed.describe(0.5) == "half speed" and speed.describe(1.06) == "6 % faster"
 
 
@@ -107,11 +111,85 @@ def test_no_footage_no_speeding_up():
     edit.fit(e)
     s = e.active()[0]
     assert s.speed == 1 and (s.start, s.end) == (3, 9)          # 12 s or 18 s of clip needed, 11.4 there
-    # Set by hand, it goes as fast as the clip allows, and says so.
+    # Set by hand, it plays at just that speed, so it is only as long as the clip has footage for, and says so.
     s.speed_set = 4.0
     edit.fit(e)
-    assert s.speed_short and s.speed == 1.9 and abs(s.length - 6) < 1e-6, s.speed
+    assert s.speed_short and s.speed == 4 and abs(s.length - 11.4 / 4) < 1e-3 and s.unsped == 6, (s.speed, s.length)
     _check_room(e)
+
+
+def test_a_moment_from_the_very_beginning_of_a_clip():
+    """It starts a little later (MARGIN), and is as long as asked all the same."""
+    for start in (0.0, 0.1, 5.0):
+        s = shot(clip(1, duration=20.0), start, start + 4, 7, good=(0, 20))
+        e = edit.Edit([s, shot(clip(2, duration=20.0), 3, 7, 7)], style=styles.PRESETS["upbeat"], length_mode="picks")
+        e.views = edit.viewmod.Views({})
+        edit.fit(e)
+        for v in (1.35, 2.5):
+            edit.by_hand(e, s, lambda: edit.set_speed_by_hand(e, s, v))
+            assert not s.speed_short and abs(s.length - 4) < 2e-3 and s.start >= min(start, edit.MARGIN), (start, v, s.length)
+
+
+def test_a_speed_set_by_hand_is_kept_to_exactly():
+    """Whatever the length, the music and the footage: a shot plays at the speed that was set, and stays in the video."""
+    rng = np.random.default_rng(5)
+    short = 0
+    for n in range(60):
+        k, style = int(rng.integers(3, 13)), list(styles.PRESETS.values())[n % 4]
+        e = make(k, style)
+        if n % 4 != 3:                           # (short clips: little footage to spare)
+            e = edit.Edit([shot(clip(i, duration=12.0), 3, 9, 6 + 0.2 * i, good=(0, 12)) for i in range(k)], style=style)
+        e.length_mode, e.target, e.music_length = ("picks", "target", "song")[n % 3], 45.0, 75.0
+        if n % 2:
+            e.beats = made_up_beats()
+        e.speed_up = n % 5 == 0
+        e.motions = {s.clip.key: motion(90, across=0.4 if i % 3 == 0 else 0.0, forward=0.02 if i % 3 == 1 else 0.0)
+                     for i, s in enumerate(e.shots)}
+        edit.fit(e)
+        s = e.active()[int(rng.integers(len(e.active())))]
+        for v in (1.5, 2.35, 0.8, 4.0, 0.25):
+            edit.set_speed_by_hand(e, s, v)
+            edit.fit(e)                          # (as when the length is pinned: the others make up for it)
+            assert s.enabled and s.speed == s.speed_set == v and s.speed_why == "hand", (n, v, s.speed)
+            assert abs(s.source_length - v * s.length) < 2e-3
+            wanted = e.wanted_length()
+            assert wanted is None or abs(e.total() - wanted) < 0.06 or e.shortfall or e.unfit, (n, v, e.total())
+            short += s.speed_short
+            _check_room(e)
+    assert short > 20, short                     # (many of these clips haven't the footage for it)
+
+
+def test_trying_speeds_changes_nothing_for_good():
+    """A slider moved through many speeds, by hand: the other shots stay, and the shot comes back as it was."""
+    for beats in (None, made_up_beats()):
+        e = make(8, styles.PRESETS["upbeat"])
+        e.beats, e.length_mode, e.target = beats, "target", 40.0
+        edit.fit(e)
+        s = e.active()[3]
+        was, others = (s.start, s.end), [(o.start, o.end) for o in e.active() if o is not s]
+        for v in (1.05, 1.1, 1.5, 2.6, 4.0, 3.0, 0.3, 0.95):
+            edit.by_hand(e, s, lambda: edit.set_speed_by_hand(e, s, v))
+            assert s.speed == v and [(o.start, o.end) for o in e.active() if o is not s] == others
+        edit.by_hand(e, s, lambda: edit.set_speed_by_hand(e, s, None))
+        assert abs(s.start - was[0]) < 2e-3 and abs(s.end - was[1]) < 2e-3 and s.speed == 1 and s.speed_set is None
+        assert not s.speed_short and s.unsped is None
+
+
+def test_an_older_edit_gets_the_speed_that_was_set():
+    """Until version 0.23 a shot played slower than it was set to when its clip hadn't the footage for its length."""
+    e = make(8, styles.PRESETS["upbeat"])
+    e.beats, e.length_mode, e.target = made_up_beats(), "target", 40.0
+    edit.fit(e)
+    s = e.active()[2]
+    s.end = s.start + 1.3 * s.length
+    s.speed_set, s.speed, s.speed_why = 1.5, 1.3, "hand"
+    others = [(o.start, o.end) for o in e.active() if o is not s]
+    e.held = True
+    edit.keep(e)
+    assert s.speed == 1.5 and [(o.start, o.end) for o in e.active() if o is not s] == others
+    grid = e.beats.grid("beat", e.total() + 5)
+    off = [float(np.abs(grid - (t + x.length)).min()) for t, x in zip(e.starts(), e.active())]
+    assert max(off[:-1]) <= edit.ON_IT, off
 
 
 def test_set_by_hand():

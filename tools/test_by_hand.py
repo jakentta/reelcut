@@ -407,6 +407,14 @@ def test_drawing_another_part_in_the_bar():
     fresh(step=0.47)
     [(_, a, b)] = mouse((down, 5), (move, 8), (move, 10), (up, 10))
     assert a == 5 and abs((b - a) / 0.47 - 11) < 0.01, (a, b)
+    # The other mouse buttons do nothing, whatever they are over
+    fresh([(5.0, 10.0)])
+    for t in (7, 15, 27, 30, 33.9):
+        for button in (Qt.MouseButton.RightButton, Qt.MouseButton.MiddleButton):
+            for kind, held in ((down, button), (up, Qt.MouseButton.NoButton)):
+                p = QPointF(bar._x(t), 30)
+                app.sendEvent(bar, QMouseEvent(kind, p, bar.mapToGlobal(p), button, held, Qt.KeyboardModifier.NoModifier))
+    assert not got and bar.drag is None and (bar.a, bar.b) == (s.start, s.end)
     # Where no part can be added, as before
     fresh(new=None)
     assert not mouse((move, 10), (down, 10), (move, 15), (up, 15)) and bar.ghost is None

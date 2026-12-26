@@ -171,7 +171,8 @@ def in_the_window():
 
     def calm():
         return base.quiet(w) and not w.is_busy("music") and not w._repick_timer.isActive() and not w._picking \
-            and not w.settle_timer.isActive() and not w.note_timer.isActive() and w.target_box.settled
+            and not w.settle_timer.isActive() and not w.note_timer.isActive() and not w.speed_timer.isActive() \
+            and w.target_box.settled
     base.wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and calm(), "the first edit", 240)
     h = w.history
     assert len(h.states) == 1 and not w.undo_btn.isEnabled() and not w.redo_btn.isEnabled()

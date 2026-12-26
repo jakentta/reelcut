@@ -49,11 +49,12 @@ its clip it shows, so the edit is fitted at the clips' own speed, and then shots
 moves fast are slowed down, slow steady passes are sped up (when chosen), and a shot that a cut
 on the beat would trim a little plays up to 10 % faster instead, each as far as its clip has the
 footage. At another speed a shot's own sound isn't heard, so shots in which someone speaks keep theirs.
+A speed the user set comes first instead, and is kept to exactly: such a shot is fitted at its speed,
+and where its clip hasn't the footage to be as long as it was, it is shorter in the video.
 """
 from __future__ import annotations
 
 import copy
-import math
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 
@@ -113,7 +114,8 @@ class EditShot:
     speed_why: str = ""             # why it has its speed: "fast" (slow motion), "rate" (filmed at 100 or
                                     # 120 fps, all slowed), "slow" (sped up), "beat"
                                     # (a little faster, to keep its footage on the beat), "hand", "" (as filmed)
-    speed_short: bool = False       # the speed set by hand was more than the clip had footage for
+    speed_short: bool = False       # at the speed set by hand its clip hasn't the footage for its length: it is shorter
+    unsped: float | None = None     # ... and this is how long it was in the video, to go back to
     unpulled: tuple | None = None   # start, end, speed and speed_why before it was set by hand, to go back to
     talk: "to_camera.Talk | None" = None   # someone talks to the camera in it: what is said, sentence by sentence
     whole_talk: "to_camera.Talk | None" = field(default=None, repr=False)   # ... all of it (`talk`: the part used)
@@ -152,7 +154,8 @@ class EditShot:
         return float(self.scores[int(np.abs(self.times - t).argmin())])
 
     def most_possible(self) -> float:
-        return max(0.0, self.clip.duration - 2 * MARGIN)
+        """How long it can be in the video at the very most."""
+        return max(0.0, self.clip.duration - 2 * MARGIN) / self.speed
 
     def correction(self, even: bool) -> tuple[float, float]:
         """(stops, black) for the video: set by hand, or Reelcut's when evening out is on."""
@@ -252,11 +255,56 @@ class Edit:
         return None
 
 
+@dataclass(frozen=True)
+class Span:
+    """Where a shot is in the video, as the video was cut at some time: from `start` to `end` it shows its clip from
+    `clip_from` on, at `speed`."""
+    start: float
+    end: float
+    shot: EditShot
+    clip_from: float
+    speed: float
+
+
+def spans(edit: Edit) -> list[Span]:
+    return [Span(t, t + s.length, s, s.start, s.speed) for t, s in zip(edit.starts(), edit.active())]
+
+
+def span_at(t: float, spans: list[Span]) -> Span | None:
+    """The shot at `t` in the video (where two of them mix: the later one, which begins there)."""
+    return next((x for x in reversed(spans) if x.start <= t + 1e-6), spans[0] if spans else None)
+
+
+def same_place(t: float, was: list[Span], now: list[Span]) -> float:
+    """Where the moment `t` of the video as it `was` is in the video as it is `now`: at the same picture. Where that
+    isn't in it any more, as near to it as its shot goes; and when the whole shot is gone, where the one after it
+    starts (or the one before it, at the end). In a video of other shots (picked again), the one filmed nearest to
+    that moment."""
+    x = span_at(t, was)
+    if x is None or not now:
+        return 0.0
+    at = x.clip_from + (t - x.start) * x.speed              # (in its clip)
+    there = {id(y.shot): y for y in now}
+    y = there.get(id(x.shot)) or next((y for y in now if y.shot.clip is x.shot.clip
+                                       and y.clip_from <= at <= y.clip_from + (y.end - y.start) * y.speed), None)
+    if y is None and 2 * sum(id(z.shot) in there for z in was) < len(was):
+        def away(y):
+            begins = viewmod.real_time(y.shot.clip, y.clip_from)
+            return max(begins - when, when - begins - (y.end - y.start) * y.speed)
+        when = viewmod.real_time(x.shot.clip, at)
+        y = min(now, key=away)
+    if y is not None:
+        return min(max(y.start + (at - y.clip_from) / y.speed, y.start), y.end) if y.shot.clip is x.shot.clip else y.start
+    i = was.index(x)
+    y = next((there[id(z.shot)] for z in was[i + 1:] + was[:i][::-1] if id(z.shot) in there), now[-1])
+    return y.start
+
+
 def picks_length(edit: Edit) -> float:
     """How long the video would be with "all the good moments", without changing the edit:
     every pick, each as long as it was picked, plus shots ticked by hand, minus shots unticked.
     With the cuts on the music, the lengths change a little, so it is worked out on a copy."""
-    if edit.beat is not None or any(s.talk is not None for s in edit.shots):
+    if edit.beat is not None or any(s.talk is not None or s.speed_set is not None for s in edit.shots):
         trial = replace(edit, shots=[copy.copy(s) for s in edit.shots], length_mode="picks")
         _reset_speeds(trial)
         _fit(trial)                  # (speeds don't change the length)
@@ -379,15 +427,16 @@ def _bounds(shot: EditShot, chosen: list[EditShot], views: viewmod.Views | None 
     prev = max((o for o in others if _when(o) < here), key=_when, default=None)
     nxt = min((o for o in others if _when(o) > here), key=_when, default=None)
     reach = length if length is not None else hi - lo
+    a0, b0 = max(a, lo), min(b, hi)          # (a moment picked from a clip's very first frame starts a little later)
     # (When the shot's own moment already carries on from its neighbour, both were wanted - by
     # hand - and that is left alone.)
     if prev is not None and not views.same(prev.clip, prev.end, shot.clip, a):
-        t = _reach(lambda x: not views.same(prev.clip, prev.end, shot.clip, x), a, max(lo, b - reach))
+        t = _reach(lambda x: not views.same(prev.clip, prev.end, shot.clip, x), a, max(lo, b0 - reach))
         lo = max(lo, min(t, a))
     if nxt is not None and not views.same(shot.clip, b, nxt.clip, nxt.start):
         share = pending is not None and id(nxt) in pending
         t = _reach(lambda x: not views.same(shot.clip, x, nxt.clip, nxt.start), b,
-                   min(hi, a + reach * (2 if share else 1)))
+                   min(hi, a0 + reach * (2 if share else 1)))
         hi = min(hi, max(b + (t - b) / 2 if share else t, b))
     return lo, hi
 
@@ -419,8 +468,8 @@ def _reach(ok, start: float, stop: float) -> float:
 
 def _cut(free: list[EditShot], chosen: list[EditShot], lengths: dict[int, float],
          views: viewmod.Views | None) -> None:
-    """Cuts each shot in `free` from its clip at its length (by id), in the order they were filmed,
-    so neighbours from one clip never overlap and no two shots meet where the camera carried on."""
+    """Cuts each shot in `free` from its clip at its length in the video (by id), in the order they were
+    filmed, so neighbours from one clip never overlap and no two shots meet where the camera carried on."""
     order = sorted(free, key=lambda s: viewmod.real_time(s.clip, s.pick_start))
     for s in order:
         s.start, s.end = s.pick_start, s.pick_end
@@ -429,17 +478,24 @@ def _cut(free: list[EditShot], chosen: list[EditShot], lengths: dict[int, float]
     pending = set(map(id, order))
     for s in order:
         pending.discard(id(s))
-        left, right = _bounds(s, chosen, views, lengths[id(s)], pending)
-        resize(s, lengths[id(s)], left, right)
+        need = lengths[id(s)] * s.speed
+        left, right = _bounds(s, chosen, views, need, pending)
+        resize(s, need, left, right)
     if views is not None:
         for s in order:
-            if s.length < lengths[id(s)] - 1e-3:
-                left, right = _bounds(s, chosen, views, lengths[id(s)])
-                resize(s, lengths[id(s)], left, right)
+            if _too_short(s, lengths[id(s)]):
+                need = lengths[id(s)] * s.speed
+                left, right = _bounds(s, chosen, views, need)
+                resize(s, need, left, right)
+
+
+def _too_short(s: EditShot, length: float) -> bool:
+    """Whether a shot came out shorter than `length` in the video. (Its start and end are whole milliseconds.)"""
+    return s.source_length < length * s.speed - 1e-3
 
 
 def resize(shot: EditShot, length: float, left: float, right: float) -> None:
-    """Grows or trims a shot to `length` seconds, towards whichever side has better footage."""
+    """Grows or trims a shot to `length` seconds of its clip, towards whichever side has better footage."""
     a = max(shot.pick_start, left)
     b = min(shot.pick_end, right)
     if b - a < STEP:   # the pick itself does not fit between its neighbours
@@ -490,7 +546,7 @@ def _distribute(chosen: list[EditShot], need: float, lo: float, hi: float,
         _cut(list(limits), chosen, {id(s): lengths[s] for s in limits}, views)
         # A shot that could not grow as far as asked (a neighbour was in the way): try again
         # with its real limit, so the others make up the difference.
-        short = [s for s in limits if s.length < lengths[s] - 1e-3]
+        short = [s for s in limits if _too_short(s, lengths[s])]
         if not short:
             return
         for s in short:
@@ -504,19 +560,48 @@ def fit(edit: Edit) -> None:
     _reset_speeds(edit)
     _fit(edit)
     _speeds(edit)
+    _mark_short(edit)
+
+
+def _stays_in(edit: Edit, s: EditShot) -> bool:
+    """In the video whatever Reelcut would choose: ticked by hand, or there already with a speed set by hand (a shot
+    that is left out because its speed was changed would be a surprise)."""
+    return s.user is True or (s.user is None and s.auto and s.speed_set is not None
+                              and not (edit.hdr_only and s.clip.colour != "hlg"))
 
 
 def _reset_speeds(edit: Edit) -> None:
-    """Back to the clips' own speed, which the edit is fitted at. A shot whose start and end were
-    set by hand keeps its speed as it was (or the user's, if they set one): its length in the
-    video follows from them."""
+    """Back to the clips' own speed, which the edit is fitted at, or to the speed the user set. A shot whose
+    start and end were set by hand keeps its speed as it was: its length in the video follows from them."""
     for s in edit.shots:
-        if s.locked or s.talk is not None and s.speed_set is not None:
-            if s.speed_set is not None:
-                s.speed, s.speed_why = s.speed_set, "hand"
-        else:
+        if s.speed_set is not None:
+            s.speed, s.speed_why = s.speed_set, "hand"
+        elif not s.locked:
             s.speed, s.speed_why = 1.0, ""
-        s.speed_short = False
+        s.speed_short, s.unsped = False, None
+
+
+def _as_picked(edit: Edit) -> None:
+    """The shots with a speed set by hand as long in the video as they were picked: they show more of their clip
+    for it, or less - as far as there is footage."""
+    act = edit.active()
+    for s in act:
+        if not s.fixed and s.speed_set is not None:
+            need = (s.pick_end - s.pick_start) * s.speed
+            resize(s, need, *_bounds(s, act, edit.views or viewmod.Views(), need))
+
+
+def _mark_short(edit: Edit) -> None:
+    """Finds the shots that are shorter than they were picked because their clip hasn't more footage for the speed
+    set by hand."""
+    act, views = edit.active(), edit.views or viewmod.Views()
+    for s in act:
+        L = s.pick_end - s.pick_start
+        if s.fixed or s.speed_set is None or s.speed <= 1 or s.length >= L - 0.05:
+            continue
+        left, right = _bounds(s, act, views, L * s.speed)
+        if (right - left) / s.speed < L - 0.05:
+            s.speed_short, s.unsped = True, L
 
 
 def _room_for_words(edit: Edit, shots: list[EditShot], placed: bool = False) -> None:
@@ -582,7 +667,8 @@ def _fit_with(edit: Edit, L: float | None, talk_room: float) -> tuple[float, boo
             s.start, s.end = s.pick_start, s.pick_end
             if s.talk is not None:
                 s.talk = s.whole_talk
-    free = [s for s in edit.shots if s.user is None]
+    must = [s for s in edit.shots if _stays_in(edit, s)]
+    free = [s for s in edit.shots if s.user is None and s not in must]
     if edit.hdr_only:
         # Footage in normal colour goes in only when ticked by hand (the video then can't be HDR).
         for s in free:
@@ -593,7 +679,6 @@ def _fit_with(edit: Edit, L: float | None, talk_room: float) -> tuple[float, boo
     edit.stretch = 1.0
     for s in edit.shots:
         s.carries_on = None
-    must = [s for s in edit.shots if s.user is True]
     if L is None:
         picks = sorted((s for s in free if s.kind == "pick"), key=lambda s: -s.priority)
         used = set(map(id, _different(edit, picks, must)))
@@ -601,6 +686,7 @@ def _fit_with(edit: Edit, L: float | None, talk_room: float) -> tuple[float, boo
             s.auto = id(s) in used
         apply_order(edit)
         _room_for_words(edit, edit.active())
+        _as_picked(edit)
         on_the_music(edit)
         return 0.0, False
 
@@ -856,14 +942,14 @@ def on_the_music(edit: Edit, end: float | None = None) -> bool:
             free = [k for k, s in enumerate(act) if not s.fixed]
             _cut([act[k] for k in free], act, {id(act[k]): lengths[k] for k in free},
                  edit.views or viewmod.Views())
-            short = [k for k in free if act[k].length < lengths[k] - 1e-3]
+            short = [k for k in free if _too_short(act[k], lengths[k])]
             if not short:
                 # Shots are cut to the millisecond: take up the rounding in video order, so it
                 # can't add up over many shots.
                 t = 0.0
                 for k, s in enumerate(act):
                     if not s.fixed:
-                        s.end = s.start + (ends[k] - t)
+                        s.end = s.start + (ends[k] - t) * s.speed
                     t += s.length - D[k]
                 return True
             for k in short:                         # a neighbour was in the way: its real limit
@@ -905,7 +991,7 @@ def _keep_footage(edit: Edit, before: dict[int, tuple[float, float]]) -> None:
     act = edit.active()
     views = edit.views or viewmod.Views()
     for s in act:
-        if s.fixed or id(s) not in before:
+        if s.fixed or s.speed_set is not None or id(s) not in before:
             continue
         a, b = before[id(s)]
         L = s.length
@@ -935,6 +1021,19 @@ def _set_speed(s: EditShot, v: float, act: list[EditShot], views: viewmod.Views)
     return True
 
 
+def _at_speed(s: EditShot, v: float, act: list[EditShot], views: viewmod.Views) -> None:
+    """Plays a shot at just the speed the user set, for as long in the video as before (before another speed made
+    it shorter, if one did). Where its clip hasn't the footage for that, it is as long as there is."""
+    L = s.unsped or s.length
+    need = L * v
+    resize(s, need, *_bounds(s, act, views, need))
+    short = s.source_length < need - 1e-3
+    if not short:
+        s.end = s.start + need
+    s.speed, s.speed_why = v, "hand"
+    s.speed_short, s.unsped = short, L if short else None
+
+
 def speaks(edit: Edit, s: EditShot) -> bool | None:
     """Whether someone is heard speaking in this part of the clip (a cough or a single word doesn't count).
     None when the clip hasn't been listened to yet."""
@@ -961,7 +1060,8 @@ def _speeds(edit: Edit, shots: list[EditShot] | None = None) -> None:
         if s.fixed:
             continue
         if s.speed_set is not None:
-            plans.append((s, s.speed_set, "hand"))
+            if abs(s.speed - s.speed_set) > 1e-6:
+                plans.append((s, s.speed_set, "hand"))
             continue
         silent = speaks(edit, s) is False
         if edit.slow_high_rate and speedmod.high_rate(s.clip):
@@ -976,14 +1076,7 @@ def _speeds(edit: Edit, shots: list[EditShot] | None = None) -> None:
             plans.append((s, v, why))
     for s, v, why in sorted(plans, key=lambda p: (p[1] > 1, -p[0].priority)):
         if why == "hand":
-            if not _set_speed(s, v, act, views):
-                left, right = _bounds(s, act, views, s.length * v)
-                # As fast as there is footage for, in steps of 0.05:
-                most = math.floor(min(v, (right - left) / s.length) * 20 + 1e-6) / 20
-                if most > 1:
-                    _set_speed(s, most, act, views)
-                s.speed_short = True
-            s.speed_why = "hand"
+            _at_speed(s, v, act, views)
         elif why in ("fast", "rate"):
             if _set_speed(s, v, act, views):
                 s.speed_why = why
@@ -1031,7 +1124,7 @@ def by_hand(edit: Edit, shot: EditShot | None, change, afresh: bool = False) -> 
         for o in act:                       # (a neighbour shows the footage next to it instead, for as long)
             if o is not shot and not o.fixed:
                 _move_clear(o, act, shot)
-    _speeds(edit, [s for s in new if not s.speed_why])
+    _speeds(edit, [s for s in new if not s.speed_why or s.speed_set is not None])
     own = {id(shot)} if shot is not None and shot.locked and abs(shot.speed - speed) > 1e-6 else set()
     _settle(edit, on_beat | {id(s) for s in new}, own)
     _follow(edit)
@@ -1044,12 +1137,12 @@ def keep(edit: Edit, beats_moved: bool = False) -> None:
     cut goes to the beat nearest to it."""
     act = edit.active()
     views = edit.views or viewmod.Views()
+    on_beat, long = _on_a_beat(edit), [s.length for s in act]
     was = {id(s): (s.start, s.end, s.speed) for s in act}
     for s in act:
-        if not s.fixed and s.speed_why and not (s.speed_why == "beat" and edit.beat_speed):
+        if not s.fixed and s.speed_set is None and s.speed_why and not (s.speed_why == "beat" and edit.beat_speed):
             if _set_speed(s, 1.0, act, views):
                 s.speed_why = ""
-        s.speed_short = False
     _speeds(edit)
     same = [s for s in act if s.speed == was[id(s)][2]]
     while True:                             # (not where a shot with a new speed shows that footage now)
@@ -1063,21 +1156,26 @@ def keep(edit: Edit, beats_moved: bool = False) -> None:
         s.start, s.end, s.speed = was[id(s)]
     if beats_moved:
         _settle(edit, set(map(id, act)), near=0.0)
+    elif any(abs(s.length - L) > 1e-6 for s, L in zip(act, long)):
+        _settle(edit, on_beat)              # (one saved by an older version now plays at just the speed set for it)
     _follow(edit)
 
 
 def set_speed_by_hand(edit: Edit, s: EditShot, v: float | None) -> None:
     """The speed the user chose for a shot, or None for Reelcut's own choice. A shot set by hand, or of someone
     talking, goes on showing the same part of its clip, so it gets longer or shorter; any other keeps its length
-    in the video."""
-    s.speed_set, s.speed_short = v, False
+    in the video, if its clip has the footage."""
+    s.speed_set = v
     if s.fixed:
         s.speed, s.speed_why = (v, "hand") if v is not None else (1.0, "")
-    elif s.enabled:
-        act = edit.active()
-        if abs(s.speed - 1) < 1e-6 or _set_speed(s, 1.0, act, edit.views or viewmod.Views()):
-            s.speed_why = ""
-        _speeds(edit, [s])
+        s.speed_short, s.unsped = False, None
+        return
+    act, views = edit.active(), edit.views or viewmod.Views()
+    _at_speed(s, 1.0 if v is None else v, act, views)
+    if v is None:
+        s.speed_why, s.speed_short, s.unsped = "", False, None
+        if s.enabled:
+            _speeds(edit, [s])
 
 
 def pull(s: EditShot, start: float, end: float) -> None:
@@ -1085,6 +1183,7 @@ def pull(s: EditShot, start: float, end: float) -> None:
     if not s.locked:
         s.unpulled = (s.start, s.end, s.speed, s.speed_why)
     s.start, s.end, s.locked = start, end, True
+    s.speed_short, s.unsped = False, None
     if s.user is None:
         s.user = True
 
@@ -1098,6 +1197,8 @@ def let_go(s: EditShot) -> None:
     s.locked = False
     if s.unpulled is not None:
         (s.start, s.end, s.speed, s.speed_why), s.unpulled = s.unpulled, None
+        if s.speed_why == "hand" and s.speed_set is None:       # (that speed was taken back meanwhile)
+            s.end, s.speed, s.speed_why = s.start + (s.end - s.start) / s.speed, 1.0, ""
     else:
         s.start, s.end, s.speed, s.speed_why = s.pick_start, s.pick_end, 1.0, ""
 
