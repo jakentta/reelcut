@@ -9,12 +9,15 @@ every shot back as it was. If the AI's moments have changed since (new interests
 Reelcut), a shot that no longer matches one of them is kept exactly as it was in the video.
 
 The edit that is open in the window is saved the same way, by itself, a few seconds after every
-change (open_edit_file), so closing Reelcut, an update or a crash loses nothing.
+change (open_edit_file), so closing Reelcut, an update or a crash loses nothing. When another edit is begun,
+or opened, the one before goes with the earlier ones, if anything in it was changed by hand (keep_open).
 """
 from __future__ import annotations
 
 import json
 import os
+import re
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -33,6 +36,7 @@ SUFFIX = ".reelcut"
 VERSION = 1
 KEPT_NOTE = "As in the saved video"
 LEFT_NOTE = "As you left it"             # the same, for an edit that no video was made of yet
+EARLIER = 30                             # how many of the edits one was in before are kept
 
 
 class NotAnEdit(Exception):
@@ -77,6 +81,7 @@ class Saved:
     talking: bool = False          # the parts where someone talks to the camera kept whole (to_camera.py)
     before_talking: bool = False   # saved by a version (0.15 or older) that didn't look for them
     pinned: bool = False           # "Keep this length": the other shots make up for one changed by hand
+    work: str = ""                 # which edit it is (see new_work): one saved before 0.23 goes by when that was
 
 
 def edit_file(video: Path) -> Path:
@@ -91,8 +96,9 @@ def open_edit_file() -> Path:
 def about(path: Path) -> dict | None:
     """What a saved edit is, in short, for the first page: how many `clips` and `shots`, its `length`
     in seconds and when it was `saved`; the `paths` of its clips and the `interests` they were looked at for; how many
-    shots were changed `by_hand`, and what else is the user's `own` (in words); and whether it keeps its length whatever
-    shots are in it (`pinned`). None when there is none, or it can't be opened."""
+    shots were changed `by_hand`, what else is the user's `own` (in words), and so whether anything in it was `changed` by
+    the user; whether it keeps its length whatever shots are in it (`pinned`); its `title`; and which edit it is (`work`).
+    None when there is none, or it can't be opened."""
     try:
         saved = load(path)
         d = json.loads(saved.path.read_text(encoding="utf-8"))
@@ -110,7 +116,62 @@ def about(path: Path) -> dict | None:
                                     ("the title", saved.titles != Titles()), ("the colours", saved.grade != Grade())) if there]
     return {"clips": len(saved.clips), "shots": len(used), "length": length, "saved": when, "video": saved.video,
             "paths": saved.clips, "interests": saved.interests, "by_hand": by_hand, "own": own,
+            "changed": bool(by_hand or own), "title": saved.titles.title.strip(), "work": saved.work,
             "pinned": saved.length_mode == "song" or saved.length_mode == "target" and saved.pinned}
+
+
+def folder_name(clips: list[str]) -> str:
+    """The folder most of these clips are in: the user's own, as "2026-09-12", not the one the camera made in it (as
+    "DJI_001" or "100GOPRO")."""
+    folder = Path(Counter(str(Path(c).parent) for c in clips).most_common(1)[0][0])
+    while re.fullmatch(r"DCIM|DJI_\d+|\d{3}(?!\d{5})[A-Z0-9_]{5}", folder.name):
+        folder = folder.parent
+    return folder.name or str(folder)
+
+
+# ---------------------------------------------------------------------------------- the edits one was in before
+
+def earlier_dir() -> Path:
+    return paths.data_dir() / "edits"
+
+
+def new_work() -> str:
+    """A name for an edit that is begun now: it is the same one for as long as one goes on with it, also when it is
+    opened again."""
+    return f"{datetime.now():%Y-%m-%d %H-%M-%S-%f}"
+
+
+def keep_open(data: dict) -> None:
+    """Saves the edit that is open in the window as the last one. When that was another edit until now, that one goes
+    with the earlier ones."""
+    put_aside(but=data["work"])
+    save(data, open_edit_file())           # (it may have been one of those itself: an edit is in one place only)
+    (earlier_dir() / f"{data['work']}{SUFFIX}").unlink(missing_ok=True)
+
+
+def put_aside(but: str | None = None) -> None:
+    """The last edit goes with the earlier ones, if anything in it was changed by hand, unless it is the one called
+    `but`."""
+    got = about(open_edit_file())
+    if got is None or got["work"] == but or not got["changed"]:
+        return
+    earlier_dir().mkdir(parents=True, exist_ok=True)
+    os.replace(open_edit_file(), earlier_dir() / f"{got['work']}{SUFFIX}")
+    for old in earlier()[EARLIER:]:
+        old["file"].unlink(missing_ok=True)
+
+
+def earlier() -> list[dict]:
+    """The edits one was in before, the one changed last first: what `about` tells of each, and its `file`."""
+    got = [(about(f), f) for f in earlier_dir().glob(f"*{SUFFIX}")]
+    return sorted(({**a, "file": f} for a, f in got if a is not None), key=lambda a: a["saved"], reverse=True)
+
+
+def take_back(file: Path) -> Path:
+    """One of the earlier edits is the last one again, and the one that was goes with the earlier ones."""
+    put_aside()
+    os.replace(file, open_edit_file())
+    return open_edit_file()
 
 
 def find_edit(path: Path) -> Path | None:
@@ -243,7 +304,8 @@ def load(path: Path) -> Saved:
             beat_speed=bool(d.get("beat_speed", False)), slow_high_rate=bool(d.get("slow_high_rate", False)),
             slow_speech=bool(d.get("slow_speech", d.get("slow_high_rate", False))),
             pinned=bool(d.get("pinned", False)), talking=bool(d.get("talking", False)),
-            before_talking="talking" not in d)
+            before_talking="talking" not in d,
+            work=re.sub(r"[^0-9 -]", "", str(d.get("work") or d.get("saved") or "").translate({ord("T"): " ", ord(":"): "-"})))
     except (KeyError, TypeError, ValueError, IndexError, AttributeError) as ex:
         raise NotAnEdit(f"{f.name} is damaged and can't be opened ({ex}).") from None
 

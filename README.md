@@ -186,12 +186,18 @@ video into the window), change anything, and make it again. The edit you are wor
 itself as well, a few seconds after every change: when you start Reelcut again, **Carry on with it**
 on the first page puts it back as you left it.
 
+You can have several videos on the go. When you begin another one, or start afresh, the edit you were in stays behind
+the button **Earlier edits…** on the first page, if you had changed its shots, their order, its text or its colours by
+hand: choose it there and go on where you were. Reelcut keeps the last 30. A video of wholly other clips begins without
+the text and the colours of the one before.
+
 **More clips for a video you have begun.** "← Change the clips" goes back to the list. Drop more clips there and press
 **Add the new clips to it**: Reelcut finds their best moments and puts them in the edit, each after the shot filmed
 before it, marked "New". The shots that were there stay just as you made them. (If the video is to keep its length or
 match a song, the ones you haven't changed make room.) That works for the edit of last time too, right after Reelcut
 starts. When you take clips off the list, or write something else to look for, and press the big button, Reelcut asks
-first: keep the changes you made by hand, or start afresh. Undo brings back the edit as it was.
+first: keep the changes you made by hand, or start afresh. Undo brings back the edit as it was, and so does "Earlier
+edits…".
 
 **A bigger picture.** Drag the line under the picture up or down: what is below it then scrolls, and Reelcut
 remembers the height. "Bigger", under the picture, puts the shots and the sliders away for as long as you want.

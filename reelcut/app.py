@@ -22,7 +22,7 @@ from typing import NamedTuple
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import QSettings, Qt, QThread, QTime, QTimer, Signal
+from PySide6.QtCore import QPoint, QSettings, Qt, QThread, QTime, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QIcon, QImage, QKeySequence, QPalette, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
@@ -118,6 +118,12 @@ def _day(when: datetime) -> str:
     return f"{day} at {when.hour}:{when:%M}"
 
 
+def _which(clips: list[str], title: str) -> str:
+    """Which edit it is: the folder its clips are in, and its title if it has one."""
+    title = " ".join(title.split())
+    return project.folder_name(clips) + (f"  ·  “{title if len(title) < 40 else title[:38].rstrip() + '…'}”" if title else "")
+
+
 def _pixmap(im: Image.Image) -> QPixmap:
     return QPixmap.fromImage(QImage(im.tobytes(), im.width, im.height, 3 * im.width, QImage.Format.Format_RGB888))
 
@@ -205,6 +211,8 @@ class MainWindow(QMainWindow):
         self._whole = True                           # ... in which nothing was missing
         self._page: tuple[dict, str] = ({}, "")      # the list of clips and the words on the first page before that
         self._origin: tuple[int, str] = (0, "")      # which edit this is, by number, and what made it (for Undo)
+        self._work = ""                              # ... and the name it is saved under (see project.new_work)
+        self._unkept = False                         # it couldn't be saved by itself
         self.added_note = ""                         # what the page says about clips that were added to the edit
         self.reopened: str = ""                      # what the page says about a reopened edit ("" = a new one)
         self.reopen_note: str = ""
@@ -368,6 +376,11 @@ class MainWindow(QMainWindow):
         row.setContentsMargins(12, 8, 8, 8)
         self.last_label = QLabel("")
         row.addWidget(self.last_label, 1)
+        self.earlier_btn = QPushButton("Earlier edits…")
+        self.earlier_btn.setToolTip(f"The edits you were in before, with the changes you made in them by hand.\n"
+                                    f"Reelcut keeps the last {project.EARLIER} by itself.")
+        self.earlier_btn.clicked.connect(self._show_earlier)
+        row.addWidget(self.earlier_btn)
         self.last_btn = QPushButton("Carry on with it")
         self.last_btn.setToolTip("Puts the edit back as you left it: the same clips, shots, order, trims and settings.\n"
                                  "Reelcut saves the open edit by itself, a few seconds after every change.")
@@ -626,7 +639,7 @@ class MainWindow(QMainWindow):
         except project.NotAnEdit as ex:
             QMessageBox.information(self, "Reelcut", str(ex))
             return
-        if saved.path != project.open_edit_file():
+        if saved.path.parent not in (project.open_edit_file().parent, project.earlier_dir()):
             self.settings.setValue("last_dir", str(saved.path.parent))
         self._adding += 1
         self._then = then
@@ -673,6 +686,12 @@ class MainWindow(QMainWindow):
     def _apply_saved(self, saved: project.Saved, clips: dict, notes: list[str], song):
         """Puts the saved settings in the controls, then has the clips read (seconds, when the AI
         has seen them before); _analysis_done then puts the shots back."""
+        self._keep_edit()                      # (all that was changed in the edit that is open until now)
+        if saved.path.parent == project.earlier_dir():
+            try:
+                saved.path = project.take_back(saved.path)     # (it is the last one from now on)
+            except OSError:
+                log.exception("could not take the earlier edit back")
         self._drop_repick()                    # (it is for the old edit)
         self.history.clear()
         self.added_note, self.strip.fresh = "", set()
@@ -711,11 +730,7 @@ class MainWindow(QMainWindow):
         self.size_box.blockSignals(True)
         self.size_box.setCurrentIndex(0 if min(saved.size) >= 2160 else 1)      # (a square one in 4K is 2160 x 2160)
         self.size_box.blockSignals(False)
-        for box, text in ((self.title_edit, saved.titles.title), (self.subtitle_edit, saved.titles.subtitle),
-                          (self.end_edit, saved.titles.end)):
-            box.blockSignals(True)
-            box.setText(text)
-            box.blockSignals(False)
+        self._set_titles(saved.titles)
         if saved.subtitles and words.ready():       # (they need the text; without its AI, see the note below)
             self.said_tab.on.setChecked(True)
         for name, box in self._subtitle_boxes().items():
@@ -770,6 +785,8 @@ class MainWindow(QMainWindow):
         base = edits.from_analysis(a, style=saved.style)
         self.edit, kept = project.restore(base, a.clips, saved, found, project.analysis_context(a))
         mine = saved.path == project.open_edit_file()        # the open edit, saved by itself
+        # (With something missing it is another one, once anything is changed in it: the whole one then stays as well.)
+        self._work = saved.work if mine and not notes else project.new_work()
         self.from_video = saved.video
         self.reopened = "Your last edit" if mine else f"Reopened {saved.video or saved.path.name}"
         self._sync_edit()
@@ -820,7 +837,7 @@ class MainWindow(QMainWindow):
             return None
         data = self._snapshot(Path(self.from_video), [])
         data.pop("saved")
-        return data
+        return {**data, "work": self._work}
 
     def _keep_edit(self):
         """Saves the open edit by itself when something in it changed (every 3 seconds, and on closing),
@@ -829,31 +846,69 @@ class MainWindow(QMainWindow):
             now = self._edit_now()
             if now is None or now == self._kept:
                 return
-            self._kept = now                   # (a save that fails is tried again after the next change)
-            project.save({**now, "saved": datetime.now().isoformat(timespec="seconds")}, project.open_edit_file())
-        except Exception:                      # never in the way of the work
-            log.exception("could not save the open edit")
+            project.keep_open({**now, "saved": datetime.now().isoformat(timespec="seconds")})
+            self._kept, self._unkept = now, False
+        except Exception:                      # never in the way of the work (and tried again in 3 seconds)
+            if not self._unkept:
+                log.exception("could not save the open edit")
+            self._unkept = True
 
     def _show_last(self):
-        """The row about the last edit on the first page, if there is one."""
+        """The row about the last edit on the first page, if there is one, and the ones before it."""
         got = self._last = project.about(project.open_edit_file())
-        self.last_row.setVisible(got is not None)
-        if got is None:
+        before = self._another(got) or any(project.earlier_dir().glob(f"*{project.SUFFIX}"))
+        self.earlier_btn.setVisible(before)
+        open_now = self.edit is not None and self.analysis is not None
+        self.last_row.setVisible(open_now or got is not None or before)
+        for x in (self.last_label, self.last_btn, self.add_btn):
+            x.setVisible(open_now or got is not None)
+        if not open_now and got is None:
             return
-        n, m = got["shots"], got["clips"]
-        open_now = self.edit is not None
+        # (The open one may be another than the one saved last: a video's, say, in which nothing was changed yet.)
+        n, m, length, which = (
+            (len(self.edit.active()), len(self.analysis.clips), self.edit.total(),
+             _which([str(c.path) for c in self.analysis.clips], self.title_edit.text()))
+            if open_now else (got["shots"], got["clips"], got["length"], _which(got["paths"], got["title"])))
         text = (f"<b>{'The edit you were in' if open_now else 'Your last edit'}</b>: {n} shot{'s' if n != 1 else ''} from "
-                f"{m} clip{'s' if m != 1 else ''}, {mmss(got['length'])} long")
-        self.last_label.setText(text if open_now else f"{text}  ·  {_day(got['saved'])}")
+                f"{m} clip{'s' if m != 1 else ''}, {mmss(length)} long")
+        which = html.escape(which if open_now else f"{which}  ·  changed {_day(got['saved'])}", quote=False)
+        self.last_label.setText(f"{text}<br><span style='color:#9aa0a8'>{which}</span>")
         self.last_btn.setText("Back to it" if open_now else "Carry on with it")
         self._show_new()
+
+    def _another(self, last: dict | None) -> bool:
+        """Whether the edit that was saved last (project.about) is another than the one that is open, with something
+        changed in it by hand. (An edit that is opened isn't saved before anything is changed in it.)"""
+        return self.edit is not None and last is not None and last["work"] != self._work and last["changed"]
+
+    def _show_earlier(self):
+        menu = self._earlier_edits()
+        self.keep_timer.stop()                 # (the files stay where they are while it is open)
+        menu.exec(self.earlier_btn.mapToGlobal(QPoint(0, self.earlier_btn.height())))
+        self.keep_timer.start()
+
+    def _earlier_edits(self) -> QMenu:
+        """The edits one was in before, to go on with one of them."""
+        self._keep_edit()
+        menu, got, last = QMenu(self), project.earlier(), project.about(project.open_edit_file())
+        if self._another(last):
+            got = sorted([{**last, "file": project.open_edit_file()}, *got], key=lambda a: a["saved"], reverse=True)
+        for a in got:
+            n, m = a["shots"], a["clips"]
+            text = (f"{_which(a['paths'], a['title'])}  ·  {n} shot{'s' if n != 1 else ''} from {m} clip{'s' if m != 1 else ''}, "
+                    f"{mmss(a['length'])} long  ·  {_day(a['saved'])}")
+            act = menu.addAction(text.replace("&", "&&"))
+            act.triggered.connect(lambda _=False, f=a["file"]: self.open_edit(f))
+        if menu.isEmpty():
+            menu.addAction("None of them can be read").setEnabled(False)
+        return menu
 
     def _show_new(self):
         """Clips on the list that the last edit isn't made of can be added to it."""
         n = len(self._new_clips())
         self.add_btn.setVisible(n > 0)
         self.add_btn.setText(f"Add the {n} new clips to it" if n != 1 else "Add the new clip to it")
-        for b in (self.last_btn, self.add_btn):
+        for b in (self.earlier_btn, self.last_btn, self.add_btn):
             b.setEnabled(not self._adding)
 
     def _new_clips(self) -> list[media.Clip]:
@@ -1141,8 +1196,8 @@ class MainWindow(QMainWindow):
         return self._ask("Keep the changes you made?", " ".join(text), [
             ("keep" if len(text) > 1 else "back", keep, what),
             ("afresh", "Start afresh", "Reelcut chooses all the shots anew. " + (
-                "Undo brings this edit back, until you close Reelcut." if open_now else
-                "Your last edit is then gone. (Videos you made of it stay.)"))])
+                "Undo brings this edit back, and it stays on the first page, under “Earlier edits”." if open_now else
+                "Your last edit stays on the first page, under “Earlier edits”."))])
 
     def _ask(self, title: str, text: str, answers: list[tuple[str, str, str]]) -> str:
         return AskBox(self, title, text, answers).ask()
@@ -1716,7 +1771,7 @@ class MainWindow(QMainWindow):
         if how != "new" and self.edit is not None:
             self._go_on_with(a, how)
         else:
-            self.analysis = a
+            old, self.analysis = self.analysis, a
             self.selected = self._playing = self._speed_asked = None
             self._drop_preview()
             if self._restore is not None:
@@ -1724,6 +1779,10 @@ class MainWindow(QMainWindow):
             else:
                 self.reopened = self.reopen_note = self.from_video = ""
                 self._origin = (self._origin[0] + 1, "choosing all the shots anew")
+                self._work = project.new_work()
+                if old is not None and not {c.path for c in old.clips} & {c.path for c in a.clips}:
+                    self._set_titles(titles.Titles())       # (another video: these were about the one before)
+                    self._set_grade(looks.Grade())
                 self._tick_talking(a)
                 self._new_edit()
             self.player.release()
@@ -3108,7 +3167,7 @@ class MainWindow(QMainWindow):
                 "order": self.order_box.currentIndex(), "length": self.len_group.checkedId(),
                 "seconds": self._target_seconds(), "exact": self._exact, "end": self.end_group.checkedId(),
                 "boxes": {name: shown(box) for name, box in self._boxes().items()},
-                "origin": self._origin, "fresh": frozenset(self.strip.fresh),
+                "origin": self._origin, "work": self._work, "fresh": frozenset(self.strip.fresh),
                 "about": (self.reopened, self.reopen_note, self.from_video, self.added_note),
                 "settings": {key: self.settings.value(key) for key in REMEMBERED}}
 
@@ -3223,7 +3282,7 @@ class MainWindow(QMainWindow):
         self._speed_asked = None
         self.edit = None                        # nothing reacts to the controls while they are set
         self.analysis = now["analysis"]
-        self._origin, self.strip.fresh = now["origin"], set(now["fresh"])
+        self._origin, self._work, self.strip.fresh = now["origin"], now["work"], set(now["fresh"])
         self.reopened, self.reopen_note, self.from_video, self.added_note = now["about"]
         for key, v in now["settings"].items():
             if v is None:
@@ -4402,6 +4461,12 @@ class MainWindow(QMainWindow):
             if self.player.mode == "shot":
                 self._show_window(self.selected)
             self.refresh()
+
+    def _set_titles(self, t: titles.Titles):
+        for box, text in ((self.title_edit, t.title), (self.subtitle_edit, t.subtitle), (self.end_edit, t.end)):
+            box.blockSignals(True)
+            box.setText(text)
+            box.blockSignals(False)
 
     def _titles(self) -> titles.Titles:
         return titles.Titles(self.title_edit.text(), self.subtitle_edit.text(), self.end_edit.text())

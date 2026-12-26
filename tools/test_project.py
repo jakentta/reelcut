@@ -281,6 +281,69 @@ def test_the_open_edit_saved_by_itself():
             assert project.about(f) is None, broken
 
 
+def test_the_edits_one_was_in_before():
+    """When another edit is begun, the one before isn't lost, if there was any work in it."""
+    real = project.paths.data_dir
+    with tempfile.TemporaryDirectory() as d:
+        project.paths.data_dir = lambda: Path(d)
+        try:
+            def one(n, work=None, minute=0, by_hand=True):
+                e = make(n)
+                edit.fit(e)
+                e.active()[0].user = True if by_hand else None
+                clips = list({s.clip.key: s.clip for s in e.shots}.values())
+                data = project.snapshot(e, clips, "x", None, (3840, 2160), "hevc", "hdr", Path(""), [])
+                return {**data, "saved": f"2026-12-26T14:{minute:02}:00", **({"work": work} if work else {})}
+
+            def names():
+                return [(a["work"], a["shots"]) for a in project.earlier()]
+
+            def last():
+                return project.about(project.open_edit_file())["work"]
+            assert project.earlier() == []
+            project.keep_open(one(4, "1", by_hand=False))
+            project.keep_open(one(5, "2", 2))                       # nothing was changed in the first one
+            assert (last(), names()) == ("2", [])
+            project.keep_open(one(5, "2", 3))                       # the same edit once more
+            assert (last(), names()) == ("2", [])
+            project.keep_open(one(6, "3", 4))
+            assert (last(), names()) == ("3", [("2", 5)])
+            project.keep_open(one(5, "2", 5))                       # back to the one before, with Undo: it is there once
+            assert (last(), names()) == ("2", [("3", 6)])
+            project.keep_open(one(4, "4", 6))
+            assert (last(), names()) == ("4", [("2", 5), ("3", 6)])
+            assert project.take_back(project.earlier()[1]["file"]) == project.open_edit_file()
+            assert (last(), names()) == ("3", [("4", 4), ("2", 5)])
+            # One saved by an older Reelcut has no name: it goes by the time it was saved then.
+            project.save(one(6, minute=7), project.open_edit_file())
+            old = "2026-12-26 14-07-00"
+            assert last() == project.load(project.open_edit_file()).work == old
+            project.keep_open(one(6, old, 8))
+            assert (last(), names()) == (old, [("4", 4), ("2", 5)])
+            project.keep_open(one(5, "5", 9))
+            assert (last(), names()) == ("5", [(old, 6), ("4", 4), ("2", 5)])
+            assert project.earlier()[0]["file"].name == f"{old}.reelcut"
+            # A damaged one is left out, and there are never more than a few dozen: the oldest go.
+            (project.earlier_dir() / "broken.reelcut").write_text("{", encoding="utf-8")
+            for i in range(10, 10 + project.EARLIER):
+                project.keep_open(one(4, str(i), i))
+            assert last() == str(9 + project.EARLIER) and len(names()) == project.EARLIER
+            assert names()[0] == (str(8 + project.EARLIER), 4) and names()[-1] == ("5", 5), names()
+            # Its title or colours are the user's own as well; the title helps to tell which one it is.
+            project.save({**one(4, "8", by_hand=False), "titles": {"title": " Kesä "}}, project.open_edit_file())
+            got = project.about(project.open_edit_file())
+            assert got["changed"] and got["own"] == ["the title"] and got["title"] == "Kesä" and not got["by_hand"]
+            # A name can't lead out of the folder.
+            project.save(one(4, "../../7"), project.open_edit_file())
+            assert last() == "7"
+        finally:
+            project.paths.data_dir = real
+    assert project.folder_name(["D:/Flights/2026-09-12/a.mp4", "D:/Flights/2026-09-12/b.mp4", "E:/c.mp4"]) == "2026-09-12"
+    assert project.folder_name(["D:/Flights/2026-12-10/DJI_001/a.mp4"]) == "2026-12-10"
+    assert project.folder_name(["D:/Flights/20260912/a.mp4"]) == "20260912"              # (a date, not a camera's folder)
+    assert project.folder_name(["E:/DCIM/100GOPRO/a.mp4"]) == project.folder_name(["E:/a.mp4"]) == str(Path("E:/"))
+
+
 def test_a_reopened_edit_keeps_its_order():
     # Since it was saved, Reelcut has learnt better when some of the clips were filmed, or scores them differently:
     # sorted anew, the shots would change places. They don't, until one asks for it.

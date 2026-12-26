@@ -267,7 +267,7 @@ def afresh(w):
     w.talk_box.setChecked(False)                                            # (as in some edit that was opened again)
     w.settings.setValue("talking", True)
     wait(lambda: base.quiet(w) and w._picks_are_right() and not w._repick_timer.isActive(), "the moments")
-    before = everything(w)
+    before, mine = everything(w), sum(map(edits.touched, w.edit.shots))
     w._back()
     w.interests.setPlainText("trees")
     answers.append("afresh")
@@ -276,6 +276,9 @@ def afresh(w):
     assert len(asked) == 1 and not any(edits.touched(s) for s in w.edit.shots) and in_time(w) and w.edit.order == "time"
     assert w.talk_box.isChecked() and "choosing all the shots anew" in w.undo_btn.toolTip() and not w.added_note
     asked.clear()
+    # The edit as it was is among the earlier ones too, for as long as it isn't brought back.
+    wait(lambda: w._kept == w._edit_now(), "the new edit being saved", 8)
+    assert [a["by_hand"] for a in project.earlier()] == [mine], project.earlier()
     # Nothing in this one was changed by hand: no question.
     w._back()
     w.go_btn.click()
@@ -284,6 +287,8 @@ def afresh(w):
     w._undo()
     w._undo()
     as_before(w, before)
+    wait(lambda: w._kept == w._edit_now(), "the edit being saved", 8)
+    assert not project.earlier()
     # Nor when none of its clips is on the list any more: that is another video.
     w._back()
     listed = dict(w.clips)
@@ -462,7 +467,7 @@ def the_last_edit(w):
     there(w)
     text, options = asked.pop()
     assert text.startswith("In your last edit, you changed") and "1 clip on the list is new." in text and "look for" in text, text
-    assert "Your last edit is then gone" in options["afresh"][1]
+    assert "Your last edit stays on the first page" in options["afresh"][1]
     assert w.analysis.settings.interests == "clouds" == w._interests() != asks
     assert late in {c.path for c in w.analysis.clips} and w.reopened
     assert {x[0] for x in shots if x[5] is not None} <= {s.clip.path.name for s in w.edit.shots if s.user is not None}

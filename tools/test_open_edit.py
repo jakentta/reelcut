@@ -202,6 +202,7 @@ def main():
     print("ok   a broken file is not offered")
     assert not problems and not boxes, (problems, boxes)
     stopped(clips)
+    earlier_ones(clips)
     songs(clips)
 
 
@@ -257,6 +258,135 @@ def stopped(clips):
     assert w._video_size() == (2160, 2160), w._video_size()
     assert w.close()
     print("ok   a square 4K video stays one")
+
+
+def earlier_ones(clips):
+    """Another video is begun: the edit one was in stays among the earlier ones, and one can go on with it."""
+    file = project.open_edit_file()
+    file.unlink()
+    w = window()
+    assert not w.last_row.isVisible()
+
+    def begin(paths):
+        w._back()
+        w._remove_clips(list(w.clips))
+        w._add_paths(paths)
+        wait(lambda: len(w.clips) == len(paths) and w.go_btn.isEnabled(), "the clips")
+        old = w.edit
+        w.start_analysis()                                           # (with none of its clips, there is nothing to ask)
+        wait(lambda: w.edit is not None and w.edit is not old and w.pages.currentIndex() == 2 and quiet(w), "the edit", 240)
+
+    def saved():
+        wait(lambda: w._kept == w._edit_now() and project.about(file)["work"] == w._work, "the edit being saved", 8)
+
+    def ask(*a):
+        raise AssertionError(a)
+    w._ask = ask
+    begin(clips[:2])
+    assert not w.earlier_btn.isVisible()
+    w._toggle_shot(w.edit.active()[0])
+    w.title_edit.setText("The first one")
+    w._set_grade(rapp.looks.Grade(contrast=0.2), show=True)
+    first = state(w)
+    begin(clips[2:])
+    # Another video: the text and the colours of the one before aren't for it. (Undo brings all of it back.)
+    assert not w.title_edit.text() and w.grade == rapp.looks.Grade() and w.edit.active()
+    w._undo()
+    assert state(w) == first and w.title_edit.text() == "The first one"
+    assert w.grade == w.edit.grade == rapp.looks.Grade(contrast=0.2)
+    saved()
+    assert not project.earlier()
+    w._redo()
+    assert not w.title_edit.text() and len(w.analysis.clips) == 1
+    saved()
+    w._back()
+    menu = w._earlier_edits()
+    assert w.earlier_btn.isVisible() and w.last_row.isVisible() and "from 1 clip," in w.last_label.text(), w.last_label.text()
+    n = sum(x[3] for x in first[0])
+    text = [a.text() for a in menu.actions()]
+    assert len(text) == 1 and text[0].startswith(f"clips  ·  “The first one”  ·  {n} shot") and "from 2 clips" in text[0] \
+        and "today at" in text[0], text
+    assert "Christmas" not in w.last_label.text()
+    w.title_edit.setText("Christmas <2026>")
+    w._show_last()
+    assert "clips  ·  “Christmas &lt;2026&gt;”" in w.last_label.text() and "changed" not in w.last_label.text()
+    w.title_edit.setText("")
+    menu.actions()[0].trigger()
+    wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and quiet(w) and state(w) == first, "the earlier edit", 60)
+    assert "Your last edit" in w.folder_label.text() and {c.path for c in w.clips.values()} == set(clips[:2])
+    assert not project.earlier() and project.about(file)["clips"] == 2     # (nothing was changed in the other one)
+    # ... and there and back again, each as it was left.
+    w._toggle_shot(w.edit.shots[0])
+    first = state(w)
+    begin(clips[2:])
+    w._by_hand(w.edit.active()[0], lambda: setattr(w.edit.active()[0], "exposure", 0.5))
+    second = state(w)
+    for want in (first, second, first):
+        w._back()
+        acts = w._earlier_edits().actions()
+        assert len(acts) == 1, [a.text() for a in acts]
+        acts[0].trigger()
+        wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and quiet(w) and state(w) == want, "the other edit", 60)
+    # The one that is open is the last one after a restart, though nothing was changed in it.
+    assert w.close()
+    w = window()
+    assert "from 2 clips" in w.last_label.text() and "clips  ·  “The first one”  ·  changed today at" in w.last_label.text()
+    assert w.earlier_btn.isVisible()
+    w.last_btn.click()
+    wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and quiet(w), "the edit coming back")
+    assert state(w) == first
+    # One of its clips can't be found (its disk is off): one goes on with the rest, and the whole edit stays as well.
+    assert w.close()
+    clips[1].rename(clips[1].with_name("away.mp4"))
+    was = project.about(file)["work"]
+    w = window()
+    w.last_btn.click()
+    wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and quiet(w), "the edit coming back")
+    assert "clip2.mp4" in w.reopen_note and project.about(file)["work"] == was and len(project.earlier()) == 1
+    # (As long as nothing is changed, the whole one is the last one still, and can be opened from the page.)
+    w._back()
+    text = [a.text() for a in w._earlier_edits().actions()]
+    assert sorted("from 2 clips" in x for x in text) == [False, True] and "from 1 clip," in w.last_label.text(), text
+    w.pages.setCurrentIndex(2)
+    s = w.edit.active()[0]
+    w._by_hand(s, lambda: setattr(s, "exposure", 0.3))
+    saved()
+    assert project.about(file)["clips"] == 1 and sorted(a["clips"] for a in project.earlier()) == [1, 2]
+    clips[1].with_name("away.mp4").rename(clips[1])
+    w._back()
+    next(a for a in w._earlier_edits().actions() if "from 2 clips" in a.text()).trigger()
+    wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and quiet(w) and state(w) == first, "the whole edit", 60)
+    # All of its clips are gone: it says so, and it is still there afterwards.
+    w._back()
+    clips[2].rename(clips[2].with_name("away.mp4"))
+    there = [[Path(x) for x in a["paths"]] for a in project.earlier()]
+    assert sorted(there) == [[clips[0]], [clips[2]]], there
+    w._earlier_edits().actions()[there.index([clips[2]])].trigger()
+    wait(lambda: boxes, "the message")
+    assert "None of the clips" in boxes.pop() and len(project.earlier()) == 2 and w.edit is not None and state(w) == first
+    clips[2].with_name("away.mp4").rename(clips[2])
+    # An edit that is saved next to a video is a new one: the one it was made from isn't replaced by it. That one is
+    # among the earlier ones at once, though it is the last one until something is changed.
+    video = clips[0].with_name("made.mp4")
+    project.save({**w._snapshot(video, []), "work": w._work}, project.edit_file(video))
+    was, n = w._work, len(project.earlier())
+    w.open_edit(project.edit_file(video))
+    wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and quiet(w) and w.reopened.startswith("Reopened"), "it")
+    assert w._work != was and project.about(file)["work"] == was
+    w._back()
+    acts = w._earlier_edits().actions()
+    assert w.earlier_btn.isVisible() and len(acts) == n + 1 and len(project.earlier()) == n
+    next(a for a in acts if "from 2 clips" in a.text()).trigger()
+    wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and quiet(w) and w._work == was, "the last one")
+    w.open_edit(project.edit_file(video))
+    wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and quiet(w) and w._work != was, "the video's again")
+    w._toggle_shot(w.edit.active()[0])
+    saved()
+    assert was in {a["work"] for a in project.earlier()} and len(project.earlier()) == n + 1
+    assert w.close() and not boxes
+    shutil.rmtree(project.earlier_dir())
+    project.edit_file(video).unlink()
+    print("ok   the edits one was in before are kept, and one can go on with them")
 
 
 def songs(clips):

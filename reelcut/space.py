@@ -13,6 +13,7 @@ Everything is in Reelcut's own folder (%USERPROFILE%\\.reelcut), never next to t
                   for 2 minutes of 4K).
       words-*.json
                   what is said in the clip, as text, with the user's corrections. Always kept.
+  edits\\          the edits one was in before, with the changes made by hand (project.keep_open): small, the last 30.
   models\\         the AI models (Ollama's own files, and the speech AI in a folder of its own).
   music\\          songs downloaded from the free music libraries.
 
