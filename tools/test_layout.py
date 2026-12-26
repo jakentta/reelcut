@@ -1,0 +1,364 @@
+"""Tests that everything in the window can be seen, from a small laptop's screen to a wide one: on every page, every
+tab of the options and in the boxes it opens, nothing lies on top of anything else, sticks out or is cut off, and
+nothing stands about where it doesn't belong. And that the window opens the way it was left. With the real window,
+small made-up clips and a stand-in for the AI, in a throw-away folder.
+
+    python tools/test_layout.py [a folder for pictures]
+"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+PICTURES = Path(sys.argv.pop()).resolve() if len(sys.argv) > 1 else None
+
+# A screen of 3440x1440 at 150 %, as in test_bigger.
+SCREEN = Path(tempfile.mkdtemp(prefix="reelcut-screen-"))
+WIDE, HIGH = 2293, 960
+(SCREEN / "screen.json").write_text(json.dumps({"screens": [{
+    "name": "one", "x": 0, "y": 0, "width": WIDE, "height": HIGH, "logicalDpi": 96, "logicalBaseDpi": 96, "dpr": 1}]}))
+os.chdir(SCREEN)                                # (a path with a colon can't be given here)
+os.environ["QT_QPA_PLATFORM"] = "offscreen:configfile=screen.json"
+
+import test_open_edit as base  # noqa: E402 - (first: it sets the throw-away folder)
+from PySide6.QtCore import QPoint, QRectF, Qt  # noqa: E402
+from PySide6.QtGui import QFont, QFontMetricsF, QPainter  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QLabel, QLineEdit, QScrollArea,  # noqa: E402
+                               QStackedLayout, QTabBar, QWidget)
+from test_undo import make_song  # noqa: E402
+
+from reelcut import askbox, finder, library, space, spacebox  # noqa: E402
+
+# A wide screen at 150 %, full HD, a laptop with full HD at 150 %, and less than any screen has (each less the taskbar).
+SIZES = (WIDE, 912), (1920, 1010), (1280, 641), (1024, 480)
+
+
+# --- what can be wrong ------------------------------------------------------------------------------------------
+def name(x) -> str:
+    text = x.text() if hasattr(x, "text") else x.currentText() if isinstance(x, QComboBox) else x.objectName()
+    return f"{type(x).__name__} “{text[:60]}”"
+
+
+def placed(lay):
+    """What a layout puts in its place, also through the layouts inside it."""
+    for i in range(lay.count()):
+        it = lay.itemAt(i)
+        if it.widget() is not None:
+            if it.widget().isVisible():
+                yield it.widget()
+        elif it.layout() is not None:
+            yield from placed(it.layout())
+
+
+def faults(top: QWidget) -> list[str]:
+    """Parts that lie on each other, stick out of their place, or have less room than their words need."""
+    out = []
+    for w in [top, *top.findChildren(QWidget)]:
+        if not w.isVisible():
+            continue
+        if w.layout() is not None and not isinstance(w.layout(), QStackedLayout):
+            parts = list(placed(w.layout()))
+            for i, a in enumerate(parts):
+                for b in parts[i + 1:]:
+                    c = a.geometry() & b.geometry()
+                    if c.width() > 1 and c.height() > 1:
+                        out.append(f"{name(a)} and {name(b)} lie on each other")
+                if not w.rect().adjusted(-1, -1, 1, 1).contains(a.geometry()):
+                    out.append(f"{name(a)} sticks out: {a.geometry()} in {w.rect()}")
+        if isinstance(w, QScrollArea) and w.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff:
+            if w.widget().width() > w.viewport().width() + 1:
+                out.append(f"{w.widget().width() - w.viewport().width()} points at the right can't be reached")
+        need = 0
+        if isinstance(w, QLabel) and w.text() and w.pixmap().isNull():
+            if w.wordWrap():
+                if w.heightForWidth(w.width()) > w.height() + 1:
+                    out.append(f"{name(w)} is {w.height()} high, and needs {w.heightForWidth(w.width())}")
+            else:
+                need = w.sizeHint().width()
+        elif isinstance(w, (QAbstractButton, QTabBar)) and not isinstance(w.parentWidget(), QLineEdit):
+            need = w.sizeHint().width()         # (the cross in a text field is Qt's own)
+        elif isinstance(w, QComboBox):
+            need = w.fontMetrics().horizontalAdvance(w.currentText()) + 26
+        elif isinstance(w, QAbstractSpinBox):
+            need = w.fontMetrics().horizontalAdvance(w.text()) + 22
+        if need > w.width() + 1:
+            out.append(f"{name(w)} is {w.width()} wide, and needs {need}")
+    return out
+
+
+cut_off = []                                    # the words Reelcut draws itself, where they don't fit in their box
+draws = QPainter.drawText
+
+
+def measured(p, *a):
+    if len(a) == 3 and isinstance(a[2], str) and a[2].strip() and "\n" not in a[2]:
+        box, how, fm = QRectF(a[0]), a[1].value if hasattr(a[1], "value") else int(a[1]), QFontMetricsF(p.font())
+        ink = fm.tightBoundingRect(a[2])
+        base_line = (box.top() if how & Qt.AlignmentFlag.AlignTop.value else box.center().y() - fm.height() / 2) + fm.ascent()
+        much = max(box.top() - base_line - ink.top(), base_line + ink.bottom() - box.bottom(),
+                   fm.horizontalAdvance(a[2]) - box.width())
+        if much > 0.6 and not how & (Qt.TextFlag.TextDontClip.value | Qt.TextFlag.TextWordWrap.value):
+            cut_off.append(f"“{a[2]}”: {much:.1f} points of it")
+    return draws(p, *a)
+
+
+QPainter.drawText = measured
+
+
+def events(n: int = 10):
+    for _ in range(n):
+        base.qapp.processEvents()
+
+
+def look(w, what: str, sizes=SIZES):
+    """The window at every size, with every tab of the options in turn."""
+    tabs, was = w.option_tabs, w.option_tabs.currentIndex()
+    for size in sizes:
+        w.resize(*size)
+        events()
+        assert (w.width(), w.height()) == size, (what, size, "can't be made that small", w.minimumSizeHint())
+        for i in range(tabs.count()) if tabs.isVisible() else (was,):
+            tabs.setCurrentIndex(i)
+            events(4)
+            wrong = faults(w)
+            if PICTURES and (i == was or wrong):
+                w.grab().save(str(PICTURES / f"{what}-{size[0]}{'-' + tabs.tabText(i) if wrong else ''}.png"))
+            assert not wrong, (what, size, tabs.tabText(i) if tabs.isVisible() else "", wrong)
+        assert not w.fit_timer.isActive(), (what, size, "the options never come to rest")
+        w.grab()                                # (what is drawn is only drawn when it is shown)
+        assert not cut_off, (what, size, sorted(set(cut_off)))
+        tabs.setCurrentIndex(was)
+
+
+# --- the pages --------------------------------------------------------------------------------------------------
+def first_page(w, clips):
+    look(w, "nothing yet")
+    w._add_paths(clips)
+    base.wait(lambda: len(w.clips) == 3 and w.go_btn.isEnabled(), "the clips on the list")
+    look(w, "clips")
+    # As much as can stand on it at once: an edit to go on with, clips to add to it, flat clips, and long words.
+    for c in w.clips.values():
+        c.log = "D-Log M"
+    w.skipped_notes = ["a rather long name of something that is no video.docx (not a video)", "another one.txt (not a video)"]
+    w._show_clips()
+    w.last_label.setText("<b>Your last edit</b>: 38 shots from 21 clips, 3:07 long<br>"
+                         "<span style='color:#9aa0a8'>2026-09-12 · “A day in the hills” · changed yesterday at 17:03</span>")
+    w.add_btn.setText("Add the 12 new clips to it")
+    for x in (w.last_row, w.last_label, w.earlier_btn, w.last_btn, w.add_btn):
+        x.show()
+    w.clip_summary.setText("<b>33 clips</b>, 34 minutes of footage. The AI has seen 21 of them before and won't look at those "
+                           "again. For the other 12 it needs about 12 minutes on this graphics card." + w.clip_summary.text())
+    look(w, "a full first page")
+    for c in w.clips.values():
+        c.log = ""
+    w.skipped_notes = []
+    w._show_last()
+    w._show_clips()
+    print("ok   the first page")
+
+
+def edit_page(w):
+    assert w.selected is None
+    around = {w.trim_label, w.clipbar, w.untrim}
+    look(w, "no shot chosen")
+    left = [name(x) for x in w.shot_part.findChildren(QWidget) if x.isVisible() and x not in around
+            and x.parentWidget() is w.shot_part]
+    assert not left, left                       # (sliders and numbers are about a shot: without one there are none)
+    s = w.edit.active()[1]
+    w._select(s)
+    w._set_speed(s, 0.35, play=False)           # (it says that it won't be smooth: the longest words there are)
+    look(w, "a shot chosen")
+    w._show_details(True)
+    w._load_song(make_song("drums.wav", 120, 40))
+    base.wait(lambda: w.edit.beat is not None and base.quiet(w), "the beat")
+    w.shape_box.setCurrentIndex(1)
+    base.wait(lambda: base.quiet(w), "the tall video")
+    w.said_tab.on.setChecked(True)
+    w.title_edit.setText("A rather long title for a video about a day in the hills")
+    events()
+    assert w.place.isVisible() and not w.nudge.isHidden() and w.player.said.isVisible()
+    look(w, "with everything on")
+    for b in (w.player.bigger_btn, w.player.full_btn):
+        b.click()
+        events()
+        assert not faults(w), (b.text(), faults(w))
+        b.click()
+        events()
+    w.said_tab.on.setChecked(False)
+    w.shape_box.setCurrentIndex(0)
+    base.wait(lambda: base.quiet(w), "the wide video")
+    print("ok   the edit, without a shot chosen, with one, and with everything on")
+
+
+def a_low_window(w):
+    """The picture keeps enough room to see something in it, and what is under it can be reached by scrolling. Pulled
+    up over the picture, it stays there."""
+    p, split = w.player, w.picture_split
+    area, bar = split.area, split.area.verticalScrollBar()
+    for said in (True, False):                  # (the lines with what is said take some of the room as well)
+        w.said_tab.on.setChecked(said)
+        for size in SIZES:
+            w.resize(*size)
+            events()
+            full = area.height() >= split.full() and not bar.maximum()
+            least = 150 if size[1] < 600 else split.LOWEST if full else split.PICTURE       # (in 480 there isn't room for both)
+            assert p.stack.height() >= least and split.asked == 0, (said, size, p.stack.height())
+            assert full == (size[1] > 900), (said, size, area.height(), split.full())
+    # A window a little too low for all of it: the picture gives way, down to its lowest, before anything scrolls.
+    w.resize(WIDE, 1010)
+    events()
+    spare = p.stack.height() - split.LOWEST
+    assert spare > 40
+    for less, all_of_it in ((spare - 2, True), (spare + 2, False)):
+        w.resize(WIDE, 1010 - less)
+        events()
+        assert (area.height() >= split.full()) == all_of_it, (less, area.height(), split.full(), p.stack.height())
+        assert abs(p.stack.height() - (split.LOWEST + 2 if all_of_it else split.PICTURE)) <= 1, (less, p.stack.height())
+    w.resize(1280, 641)
+    events()
+    line = split.handle(1)
+    at = line.rect().center()
+    QTest.mousePress(line, Qt.MouseButton.LeftButton, pos=at)
+    QTest.mouseMove(line, at - QPoint(0, 60))
+    QTest.mouseMove(split.handle(1), at - QPoint(0, 60))
+    QTest.mouseRelease(split.handle(1), Qt.MouseButton.LeftButton, pos=at)
+    events()
+    pulled = area.height()
+    assert split.asked == pulled and p.stack.height() < 200, (split.asked, pulled, p.stack.height())
+    w.refresh()
+    events()
+    w.resize(1290, 641)
+    events()
+    assert area.height() == pulled
+    split.asked = 0
+    split.fit()
+    events()
+    print("ok   a low window: the picture has its room, and the rest scrolls")
+
+
+def the_boxes(w):
+    """The boxes it opens, as they come and as small as they can be made, with the longest texts there are."""
+    def check(box, what):
+        for size in {(box.width(), box.height()), (box.minimumSizeHint().expandedTo(box.minimumSize())).toTuple()}:
+            box.resize(*size)
+            events()
+            if PICTURES:
+                box.grab().save(str(PICTURES / f"{what}-{size[0]}.png"))
+            box.grab()
+            assert box.height() <= 641 and not faults(box) and not cut_off, (what, size, faults(box), cut_off)
+    note = "The shots you have stay just as they are. The best moments of the new clips come in between them, marked “New”."
+    box = askbox.AskBox(w, "Keep the changes you made?", "Reelcut looks for something else in the clips now. " * 3,
+                        [("keep", "Keep my changes and add the new clips", note), ("afresh", "Start afresh", note)])
+    box.show()
+    check(box, "the question")
+    box.close()
+    used = space.Usage(folder=Path("C:/A folder with a rather long name/.reelcut"), speech=660_000_000, music=900_000_000,
+                       clips=[space.ClipCache(Path(f"clip{i}"), 0.0, 90_000_000, 3_000_000) for i in range(30)],
+                       models=[space.Model("qwen3-vl:4b-instruct", 3_300_000_000, True),
+                               space.Model("qwen3-vl:8b-instruct", 6_100_000_000, False)])
+    box = spacebox.SpaceBox(w, used, set(), lambda name: None, lambda: None)
+    box.show()
+    check(box, "free up space")
+    box.close()
+    songs = library.free_catalogue() + library.credited_catalogue()
+    box = finder.MusicFinder(w, songs, library.Wanted(["Bright"], "balanced", 200), ["Bright", "Uplifting", "Epic"],
+                             "Wide green fields and a long road through them under a bright sky, which feels open and free.")
+    box.audio.setMuted(True)
+    box.show()
+    for source in (library.FREE, library.CREDITED):
+        box.source_buttons[source].setChecked(True)
+        most = sorted((t for t in songs if t.source == source), key=lambda t: len(t.description + t.genre + t.advice))[-3:]
+        for t in most:
+            box.search.setText(t.title)
+            events()
+            box.list.setCurrentItem(box.list.topLevelItem(next(i for i, x in enumerate(box.shown) if x is t)))
+            check(box, f"music {source} {len(t.title)}")
+            box.resize(860, 620)
+    box.close()
+    events()
+    print("ok   the boxes it opens")
+
+
+def as_it_was_left():
+    """The size and place of the window, from one time to the next."""
+    def another(settings=None):
+        w = base.rapp.MainWindow()
+        if settings is not None:
+            w.settings.setValue("window", settings)
+        w.as_it_was()
+        w.show()
+        events()
+        return w
+
+    def fills(w):                               # (all but its frame)
+        return w.isMaximized() and w.width() > WIDE - 20 and w.height() > HIGH - 60
+
+    # The first time: it was made for 1500x950 and its title bar. This screen is lower than that, so it fills it.
+    settings = base.rapp.QSettings()
+    settings.remove("window")
+    w = another()
+    assert fills(w), (w.windowState(), w.size())
+    w.showNormal()
+    events()
+    assert w.width() <= WIDE * 0.9 and w.height() <= HIGH * 0.9, w.size()       # (made smaller, it fits on the screen)
+    w.setGeometry(120, 40, 1700, 800)
+    events()
+    assert w.close()
+    # With a size and place of its own.
+    w = another()
+    g = w.geometry()
+    assert not w.isMaximized() and (g.x(), g.y(), g.width(), g.height()) == (120, 40, 1700, 800), g
+    w.showMaximized()
+    events()
+    assert w.close()
+    # Filling the screen: and made smaller again, it is as large as before that.
+    w = another()
+    assert fills(w), w.size()
+    w.showNormal()
+    events()
+    assert (w.width(), w.height()) == (1700, 800), w.size()
+    # Closed while the picture is on the whole screen, or while it is put away: it opens as it was before that.
+    w.pages.setCurrentIndex(2)
+    w.player.full_btn.click()
+    events()
+    assert w.isFullScreen() and w.close()
+    w = another()
+    assert not w.isFullScreen() and (w.width(), w.height()) == (1700, 800) and w.statusBar().isVisible(), w.size()
+    w.showMinimized()
+    events()
+    assert w.close()
+    w = another()
+    assert not w.isMinimized() and (w.width(), w.height()) == (1700, 800), w.size()
+    assert w.close()
+    # What was kept can't be read: as the first time.
+    w = another("nonsense")
+    assert fills(w) and w.close()
+    print("ok   the window opens as it was left")
+
+
+if __name__ == "__main__":
+    try:
+        base.qapp.setFont(QFont("Segoe UI", 9))             # (Windows' own: how wide things are depends on it)
+        w = base.rapp.MainWindow()
+        w.show()
+        events()
+        clips = base.make_clips()
+        first_page(w, clips)
+        w.start_analysis()
+        look(w, "at work", [(WIDE, 912), (1024, 480)])
+        base.wait(lambda: w.pages.currentIndex() == 2 and base.quiet(w), "the review page", 240)
+        edit_page(w)
+        a_low_window(w)
+        the_boxes(w)
+        assert w.close()
+        as_it_was_left()
+        assert not base.problems and not base.boxes, (base.problems, base.boxes)
+        print("All checks passed")
+    finally:
+        os.chdir(Path(__file__).parent)
+        for d in (SCREEN, base.HOME):
+            shutil.rmtree(d, ignore_errors=True)

@@ -200,9 +200,11 @@ first: keep the changes you made by hand, or start afresh. Undo brings back the 
 edits…".
 
 **A bigger picture.** Drag the line under the picture up or down: what is below it then scrolls, and Reelcut
-remembers the height. "Bigger", under the picture, puts the shots and the sliders away for as long as you want.
+remembers the height. (On a low screen, such as a laptop's, it scrolls from the start, or there would be little left of
+the picture.) "Bigger", under the picture, puts the shots and the sliders away for as long as you want.
 "Full screen" (or F11, or a double click on the picture) shows nothing but the picture; Esc goes back. The Preview
-is made from small copies, so it looks softer that large than the finished video will.
+is made from small copies, so it looks softer that large than the finished video will. The window opens as you left
+it: as large, at the same place, or filling the screen.
 
 **Looking through the video.** Click anywhere on the timeline to go there, or drag along it: the picture
 follows, through the whole video, even while its Preview is still being made. When you untick a shot, change its
@@ -773,6 +775,8 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_cutlist.py` (the timeline for Premiere Pro),
 `tools\test_words.py` (writing down what is said, and the Speech tab), `tools\test_subtitles.py` (subtitles as a file
 and in the picture), `tools\test_bigger.py` (the bigger picture, the full screen, a shot's speed chosen on its picture),
+`tools\test_layout.py` (nothing in the window lies on something else or is cut off, on a wide screen or a laptop's, and it
+opens as it was left),
 `tools\test_place.py` (one stays at the same place when a shot is left out or changed, and a shot plays at just the speed
 it was set to), `tools\test_more_clips.py` (other clips for an edit that has been begun, and what was changed in it by hand
 stays), `tools\test_odd_clips.py` (files that are damaged, or a little out of the ordinary, and an AI engine that

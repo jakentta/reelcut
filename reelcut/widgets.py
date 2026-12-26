@@ -23,7 +23,7 @@ from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox,
                                QApplication, QComboBox, QDoubleSpinBox, QFrame, QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene,
                                QGraphicsView, QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
-                               QScrollArea, QScrollBar, QSlider, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate,
+                               QScrollArea, QScrollBar, QSizePolicy, QSlider, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate,
                                QStyleOptionSlider, QTimeEdit, QToolButton, QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from . import music
@@ -250,10 +250,14 @@ class ClipList(QTreeWidget):
         self.setUniformRowHeights(True)
         self.setAlternatingRowColors(True)
         self.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.setMinimumHeight(self.sizeHint().height())
         self.header().setStretchLastSection(False)
         self.header().setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         for i in range(1, 5):
             self.header().setSectionResizeMode(i, QHeaderView.ResizeMode.ResizeToContents)
+
+    def sizeHint(self):
+        return QSize(600, 90)       # (a few of the clips; it takes all the room there is)
 
     def set_clips(self, clips, seen: dict[str, bool]):
         """The clips on the list. It stays where it was scrolled to, and the chosen ones stay chosen; when they are
@@ -326,16 +330,14 @@ class ClipList(QTreeWidget):
         p.setBrush(QColor(242, 193, 46, 25) if self.highlight else Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(r, 10, 10)
         f = p.font()
-        f.setPointSizeF(f.pointSizeF() * 1.6)
+        f.setPixelSize(21)
         f.setBold(True)
         p.setFont(f)
         p.setPen(QColor("#e6e6e6"))
-        p.drawText(r.adjusted(0, -30, 0, -30), Qt.AlignmentFlag.AlignCenter, "Drop clips or folders here")
-        f.setPointSizeF(f.pointSizeF() / 1.6)
-        f.setBold(False)
-        p.setFont(f)
+        p.drawText(r.adjusted(0, -16, 0, -16), Qt.AlignmentFlag.AlignCenter, "Drop clips or folders here")
+        p.setFont(self.font())
         p.setPen(DIM)
-        p.drawText(r.adjusted(0, 30, 0, 30), Qt.AlignmentFlag.AlignCenter,
+        p.drawText(r.adjusted(0, 16, 0, 16), Qt.AlignmentFlag.AlignCenter,
                    "Only the clips you put here are looked at. Or use Add clips… or Add a folder… below.")
 
 
@@ -363,17 +365,11 @@ class ShotDelegate(QStyledItemDelegate):
         """Whether `pos` is on the tick box (or just beside it) of the shot shown at `tile`."""
         return cls.check_rect(tile.adjusted(3, 3, -3, -3)).adjusted(-4, -4, 4, 4).contains(QPointF(pos))
 
-    @staticmethod
-    def small(font) -> QFont:
-        f = QFont(font)
-        f.setPointSizeF(f.pointSizeF() * 0.9)
-        return f
-
     @classmethod
     def speed_rect(cls, r, font, shot) -> tuple[QRectF, str]:
         """Where a shot's speed stands on its picture (left of the length), and what it says."""
         mark = speedmod.badge(shot.speed) or "1×"
-        w = QFontMetrics(cls.small(font)).horizontalAdvance(mark) + 12
+        w = QFontMetrics(font).horizontalAdvance(mark) + 12
         return QRectF(r.x() + 5 + THUMB_W - 52 - w - 4, r.y() + 5 + THUMB_H - 24, w, 19), mark
 
     def paint(self, p: QPainter, option, index):
@@ -430,7 +426,7 @@ class ShotDelegate(QStyledItemDelegate):
             p.drawText(nr, Qt.AlignmentFlag.AlignCenter, str(number))
         # It came in with the clips added last
         if self.strip.fresh and shot.clip.key in self.strip.fresh:
-            f = self.small(option.font)
+            f = QFont(option.font)
             f.setBold(True)
             p.setFont(f)
             box = QRectF(cr.right() + 6, cr.y() + 2, QFontMetrics(f).horizontalAdvance("New") + 14, 20)
@@ -445,7 +441,7 @@ class ShotDelegate(QStyledItemDelegate):
         p.setBrush(QColor(0, 0, 0, 170))
         p.drawRoundedRect(lr, 5, 5)
         p.setPen(QColor("white"))
-        f = self.small(option.font)
+        f = QFont(option.font)
         p.setFont(f)
         p.drawText(lr, Qt.AlignmentFlag.AlignCenter, f"{shot.length:.1f} s")
         # Its speed, left of the length: click it to change it
@@ -489,11 +485,10 @@ class ShotDelegate(QStyledItemDelegate):
         tag = self.strip.tag(shot)
         if tag:
             f2 = QFont(f)
-            f2.setPointSizeF(f.pointSizeF() * 0.85)
             f2.setItalic(True)
             p.setFont(f2)
             p.setPen(DIM)
-            p.drawText(QRectF(x, r.bottom() - 20, w, 16), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+            p.drawText(QRectF(x, r.bottom() - 21, w, 18), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
                        QFontMetrics(f2).elidedText(tag, Qt.TextElideMode.ElideRight, int(w)))
         p.restore()
 
@@ -766,9 +761,6 @@ class Timeline(QWidget):
         lane = QRectF(0, 18, W, 26)
         wave = QRectF(0, 48, W, H - 52)
         # Time marks
-        f = p.font()
-        f.setPointSizeF(f.pointSizeF() * 0.85)
-        p.setFont(f)
         step = next((s for s in (5, 10, 15, 30, 60, 120, 300, 600) if self.axis() / s <= 12), 1800)
         t = 0.0
         while t <= self.axis() + 0.01:
@@ -892,6 +884,11 @@ class Timeline(QWidget):
 DRAWN = 6           # the mouse moved this many points with its button down: a part is drawn, not just clicked
 
 
+# What a click on a clip's free parts does, in as many words as there is room for.
+FREE_PARTS = ("Click or drag on the green to use another part of this clip too", "Click on the green to use that part too",
+              "Click on the green for more")
+
+
 class ClipBar(QWidget):
     """One clip from start to end, with the AI's score along it. The chosen shot is the yellow
     stretch: drag its edges to change where it starts and ends, or drag the middle to move it.
@@ -915,7 +912,7 @@ class ClipBar(QWidget):
         self.new_len = None             # how long a new shot is when it is just clicked; None = none can be added
         self.step = None                # ... and with the cuts on the beat, whole times this
         self.ghost: tuple[float, float] | None = None       # the new shot, as it would be
-        self.setMinimumHeight(64)
+        self.setMinimumHeight(67)
         self.setMouseTracking(True)
 
     def set_shot(self, shot, others, min_len, max_len, lengths=None, new_len=None, step=None):
@@ -944,8 +941,8 @@ class ClipBar(QWidget):
             p.setPen(DIM)
             p.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, "Click a shot to change where it starts and ends")
             return
-        H = self.height()
-        top, bottom = 6, H - 16
+        line = p.fontMetrics().height()
+        top, bottom = 6, self.height() - line - 2       # (under it, a line of text)
         # The AI's score along the clip
         s = self.shot
         if len(s.times):
@@ -978,9 +975,6 @@ class ClipBar(QWidget):
         p.setBrush(ACCENT)
         for x in (rr.left(), rr.right()):
             p.drawRoundedRect(QRectF(x - 4, top + (bottom - top) / 2 - 12, 8, 24), 3, 3)
-        f = p.font()
-        f.setPointSizeF(f.pointSizeF() * 0.85)
-        p.setFont(f)
         if self.drag and self.drag[0] in ("start", "end", "move"):
             # Where the bar being pulled is, beside it: outside the stretch if there is room. (When all of
             # it is moved: where it starts, as the picture shown is the first one.)
@@ -995,13 +989,14 @@ class ClipBar(QWidget):
             p.setPen(ACCENT)
             p.drawText(QRectF(left, top + 1, w, h), Qt.AlignmentFlag.AlignCenter, mmss(t, True))
         p.setPen(DIM)
-        p.drawText(QRectF(0, H - 15, self.width(), 14), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
-                   "  0:00")
-        p.drawText(QRectF(0, H - 15, self.width() - 6, 14), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                   mmss(s.clip.duration))
-        if self._rooms():
-            p.drawText(QRectF(0, H - 15, self.width(), 14), Qt.AlignmentFlag.AlignCenter,
-                       "Click or drag on the green to use another part of this clip too")
+        words, ends = QRectF(8, bottom + 2, self.width() - 16, line), mmss(s.clip.duration)
+        p.drawText(words, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, "0:00")
+        p.drawText(words, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter, ends)
+        wide = p.fontMetrics().horizontalAdvance
+        for text in FREE_PARTS if self._rooms() else ():
+            if wide(text) + 2 * wide(ends) + 40 < words.width():
+                p.drawText(words, Qt.AlignmentFlag.AlignCenter, text)
+                break
 
     def _rooms(self) -> list[tuple[float, float]]:
         """The free parts of the clip that are long enough for another shot."""
@@ -1377,15 +1372,37 @@ class CompareView(QWidget):
             self._drag(e)
 
 
+class Hints(QLabel):
+    """Short hints in one line: as many of them as there is room for, each one whole. All of them when the mouse
+    rests on it."""
+
+    def __init__(self, *parts: str, parent=None):
+        super().__init__(" · ".join(parts), parent)
+        self.parts = parts
+        self.setStyleSheet("color:#9aa0a8;")
+        self.setToolTip(self.text())
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)        # (never in the way)
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self.ensurePolished()
+        wide = self.fontMetrics().horizontalAdvance
+        fits = (" · ".join(self.parts[:n]) for n in range(len(self.parts), 0, -1))
+        text = next((t for t in fits if wide(t) <= self.width()), self.parts[0])
+        if text != self.text():
+            self.setText(text)
+
+
 class Under(QScrollArea):
     """What is under the picture. It scrolls when the picture is pulled down over it."""
 
 
 class PictureSplit(QSplitter):
     """The picture, and what is under it, with a line between them to pull up and down. Until it is pulled,
-    everything under the picture shows, and the picture gets the rest. After that the part under it keeps
-    the height it was given, and scrolls."""
+    everything under the picture shows, and the picture gets the rest (but in a low window it gets enough to see
+    something in it, and the part under it scrolls). After that the part under it keeps the height it was given."""
     pulled = Signal(int)            # the height of the part under the picture (0 = all of it)
+    PICTURE, LOWEST = 200, 160      # how high the picture is at least, until the line is pulled (see _room)
 
     def __init__(self, above: QWidget, under: QWidget, height: int = 0, parent=None):
         super().__init__(Qt.Orientation.Vertical, parent)
@@ -1393,7 +1410,6 @@ class PictureSplit(QSplitter):
         self.whole = False          # show all of what is under it, whatever was asked ("Bigger")
         self.content, self.area = under, Under()
         self.area.setFrameShape(QFrame.Shape.NoFrame)
-        self.area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.area.setWidgetResizable(True)
         self.area.setWidget(under)
         self.addWidget(above)
@@ -1408,20 +1424,28 @@ class PictureSplit(QSplitter):
     def full(self) -> int:
         """How high all of what is under the picture is."""
         lay = self.content.layout()
-        w = self.area.width()
-        return max(lay.totalMinimumSize().height(), lay.totalHeightForWidth(w) if lay.hasHeightForWidth()
-                   else lay.totalSizeHint().height())
+        w, least = self.area.width(), lay.totalMinimumSize()
+        bar = self.area.horizontalScrollBar().sizeHint().height() if least.width() > w else 0
+        return bar + max(least.height(), lay.totalHeightForWidth(max(w, least.width())) if lay.hasHeightForWidth()
+                         else lay.totalSizeHint().height())
+
+    def _room(self) -> int:
+        """How high the part under the picture may be by itself: the picture has its room first, and what goes with it.
+        (If only a little is missing, the picture is that much lower: better than scrolling for a few points.)"""
+        above, full = self.widget(0), self.full()
+        room = self.height() - self.handleWidth() - (above.around() if isinstance(above, Player) else 0)
+        return full if full <= room - self.LOWEST else max(60, room - self.PICTURE)
 
     def fit(self):
         full = self.full()
-        want = full if self.whole or not self.asked else min(self.asked, full)
+        want = full if self.whole else min(self.asked or self._room(), full)
         self.area.setMinimumHeight(full if self.whole else min(60, full))
         self.area.setMaximumHeight(full)            # (no empty space under it)
         self.setSizes([max(1, self.height() - self.handleWidth() - want), want])
 
     def _moved(self, *_):
         h = self.area.height()
-        self.asked = 0 if h >= self.full() else h
+        self.asked = 0 if self.full() <= min(h, self._room()) else h        # (0: as it would be by itself)
         self.pulled.emit(self.asked)
 
     def eventFilter(self, obj, event):
@@ -1552,6 +1576,11 @@ class Player(QWidget):
             self.full_btn.toggle()
             return True
         return super().eventFilter(obj, event)
+
+    def around(self) -> int:
+        """How high all of it is that goes with the picture: what is said, the line about the shot, the buttons."""
+        lay = self.layout()
+        return lay.totalMinimumSize().height() - lay.itemAt(0).minimumSize().height()
 
     # Loading
     @property

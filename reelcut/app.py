@@ -22,7 +22,7 @@ from typing import NamedTuple
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import QPoint, QSettings, Qt, QThread, QTime, QTimer, Signal
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QSettings, Qt, QThread, QTime, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QIcon, QImage, QKeySequence, QPalette, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
@@ -39,8 +39,8 @@ from .askbox import AskBox
 from .saidtab import SaidTab
 from .start import setup_logging                 # noqa: F401 - (the window test starts here)
 from .version import VERSION
-from .widgets import (ACCENT, ClipBar, ClipList, LengthBox, NumberBox, PictureSplit, Player, ShotStrip, Timeline, UndoKeys, guard_wheel,
-                      mmss, picture_text, short_name)
+from .widgets import (ACCENT, ClipBar, ClipList, Hints, LengthBox, NumberBox, PictureSplit, Player, ShotStrip, Timeline, UndoKeys,
+                      guard_wheel, mmss, picture_text, short_name)
 
 log = logging.getLogger("reelcut")
 
@@ -236,7 +236,7 @@ class MainWindow(QMainWindow):
         self.pages.addWidget(self._start_page())
         self.pages.addWidget(self._work_page())
         self.pages.addWidget(self._review_page())
-        self.pages.currentChanged.connect(lambda i: i == 2 and QTimer.singleShot(0, self, self._fit_options))
+        self.pages.currentChanged.connect(lambda i: i == 2 and self.fit_timer.start())
         self.status = QLabel()
         self.statusBar().addPermanentWidget(self.status)
         self.status.setText(f"Graphics card: {self.gpu}  ·  everything runs on this PC  ·  Reelcut {VERSION}")
@@ -293,6 +293,21 @@ class MainWindow(QMainWindow):
                 self._start_updates()
 
     # ------------------------------------------------------------------ one window
+    def as_it_was(self):
+        """The window's size and place as it was left. The first time it has the size it was made for, or fills the
+        screen if there is less room than that."""
+        was = self.settings.value("window")
+        if isinstance(was, QByteArray) and self.restoreGeometry(was):
+            return
+        room = self.screen().availableSize()
+        if room.width() < self.width() or room.height() < self.height() + 40:       # (its title bar comes on top of it)
+            self.resize(room * 0.85)                                    # (what it gets once it is made smaller)
+            self.setWindowState(Qt.WindowState.WindowMaximized)
+
+    def _remember_window(self):
+        if not self.windowState() & (Qt.WindowState.WindowFullScreen | Qt.WindowState.WindowMinimized):
+            self.settings.setValue("window", self.saveGeometry())
+
     def only_one(self, one):
         """From now on, starting Reelcut again brings this window to the front instead."""
         self._one = one
@@ -397,7 +412,6 @@ class MainWindow(QMainWindow):
         lay.addWidget(self.last_row)
         lay.addWidget(heading("Clips"))
         self.clip_list = ClipList()
-        self.clip_list.setMinimumHeight(300)
         self.clip_list.removed.connect(self._remove_clips)
         lay.addWidget(self.clip_list, 1)
         row = QHBoxLayout()
@@ -474,7 +488,13 @@ class MainWindow(QMainWindow):
         self.space_btn.clicked.connect(self._show_space)
         row.addWidget(self.space_btn)
         lay.addLayout(row)
-        outer.addWidget(box, 8, Qt.AlignmentFlag.AlignHCenter)
+        # (In the middle by room at its sides. Centred by the layout, a text in it that takes two lines would get the
+        # height it needs in the whole width of the window, one line, and the buttons above it would lie on the list.)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(box)
+        row.addStretch(1)
+        outer.addLayout(row, 24)
         outer.addStretch(1)
 
         self.clips: dict[str, media.Clip] = {}
@@ -492,7 +512,11 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(3000, lambda: self._tidy(saved))
         self._show_clips()
         self._show_last()
-        return page
+        area = QScrollArea()                    # (in a window too low for all of it, it scrolls)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setWidgetResizable(True)
+        area.setWidget(page)
+        return area
 
     # ------------------------------------------------------------------ space
     def _tidy(self, on_list: list[Path]):
@@ -1470,6 +1494,7 @@ class MainWindow(QMainWindow):
         self.said_tab.body.setVisible(on)
         self.player.said.clear()
         self.player.said.setVisible(on)
+        self.picture_split.fit()
         self._words_note = ""
         if on:
             self._write_words()
@@ -1874,8 +1899,9 @@ class MainWindow(QMainWindow):
         a = self.analysis
         if a is None:
             return
+        where = str(a.folder / "Output").replace("\\", "\\\u200b")      # (a long one can go on in the next line)
         text = (f"<b>{len(a.clips)} clips</b>  ·  {sum(c.duration for c in a.clips) / 60:.0f} minutes of footage"
-                f"  ·  the video is saved in {a.folder / 'Output'}")
+                f"  ·  the video is saved in {where}")
         notes = []
         if self.reopened:
             text = f"<b>{self.reopened}</b>  ·  " + text
@@ -1934,6 +1960,8 @@ class MainWindow(QMainWindow):
         back.clicked.connect(self._back)
         top.addWidget(back)
         self.folder_label = QLabel("")
+        self.folder_label.setWordWrap(True)      # (or a long note would make the window wider than the screen)
+        self.folder_label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
         top.addWidget(self.folder_label, 1)
         self.undo_btn, self.redo_btn = QPushButton("Undo"), QPushButton("Redo")
         for b, slot in ((self.undo_btn, self._undo), (self.redo_btn, self._redo)):
@@ -1965,12 +1993,8 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
         row.addWidget(heading("Shots"))
-        hint = QLabel("Tick or untick (or press Delete) · drag to change the order · click to play it and change it · "
-                      "click its speed (1×, ½×) to change that")
-        hint.setStyleSheet("color:#9aa0a8;")
-        hint.setToolTip(hint.text())
-        hint.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)     # (cut off, not in the way)
-        row.addWidget(hint, 1)
+        row.addWidget(Hints("Tick or untick (or press Delete)", "drag to change the order", "click to play it and change it",
+                            "click its speed (1×, ½×) to change that"), 1)
         self.show_all = QCheckBox("Show all good footage")
         self.show_all.setToolTip("Also show further good stretches of the clips that are not in the video")
         self.show_all.toggled.connect(lambda _: self.refresh())
@@ -2013,12 +2037,23 @@ class MainWindow(QMainWindow):
         self.untrim.clicked.connect(self._untrim)
         trim.addWidget(self.untrim)
         lay.addLayout(trim)
+
+        def narrows(slider: QSlider) -> QSlider:            # (in a narrow window the sliders get shorter ...
+            slider.setMinimumWidth(120)
+            slider.setMaximumWidth(260)
+            return slider
+
+        def wraps(label: QLabel) -> QLabel:                 # ... and what is said about them goes on in a second line)
+            label.ensurePolished()
+            label.setWordWrap(True)
+            label.setMinimumSize(150, 2 * label.fontMetrics().lineSpacing())
+            label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+            return label
         row = QHBoxLayout()
         self.bright_title = QLabel("Brightness of this shot:   darker")
         row.addWidget(self.bright_title)
         self.bright = QSlider(Qt.Orientation.Horizontal)
         self.bright.setRange(-20, 20)                    # tenths of a stop
-        self.bright.setFixedWidth(260)
         self.bright.setTickPosition(QSlider.TickPosition.TicksBelow)
         self.bright.setTickInterval(10)                  # a mark at each whole stop, and the middle
         pal = self.bright.palette()                      # no filled bar: the middle is "as filmed"
@@ -2026,14 +2061,12 @@ class MainWindow(QMainWindow):
         self.bright.setPalette(pal)
         self.bright.setToolTip("Brighten or darken this shot, in stops (one stop doubles or halves the light)")
         self.bright.valueChanged.connect(self._bright_moved)
-        row.addWidget(self.bright)
+        row.addWidget(narrows(self.bright), 1)
         self.bright_more = QLabel("brighter")
         row.addWidget(self.bright_more)
         row.addSpacing(16)
         self.bright_label = QLabel("")
-        self.bright_label.setMinimumWidth(240)
-        row.addWidget(self.bright_label)
-        row.addStretch(1)
+        row.addWidget(wraps(self.bright_label), 2)
         self.bright_auto = QPushButton("Reelcut's choice")
         self.bright_auto.setToolTip("Undo your change to this shot's brightness")
         self.bright_auto.clicked.connect(self._bright_reset)
@@ -2044,21 +2077,18 @@ class MainWindow(QMainWindow):
         row.addWidget(self.warm_title)
         self.warm = QSlider(Qt.Orientation.Horizontal)
         self.warm.setRange(-20, 20)
-        self.warm.setFixedWidth(260)
         self.warm.setTickPosition(QSlider.TickPosition.TicksBelow)
         self.warm.setTickInterval(20)                    # a mark in the middle: as filmed
         self.warm.setPalette(pal)
         self.warm.setToolTip("For a shot that looks bluer or yellower than the others: the camera judges the "
                              "colour of the light anew in each clip. Cooler is bluer, warmer is yellower.")
         self.warm.valueChanged.connect(self._warm_moved)
-        row.addWidget(self.warm)
+        row.addWidget(narrows(self.warm), 1)
         self.warm_more = QLabel("warmer")
         row.addWidget(self.warm_more)
         row.addSpacing(16)
         self.warm_label = QLabel("")
-        self.warm_label.setMinimumWidth(240)
-        row.addWidget(self.warm_label)
-        row.addStretch(1)
+        row.addWidget(wraps(self.warm_label), 2)
         self.warm_reset = QPushButton("As filmed")
         self.warm_reset.setToolTip("Undo your change to this shot's colour")
         self.warm_reset.clicked.connect(lambda: self.warm.setValue(0))
@@ -2069,7 +2099,6 @@ class MainWindow(QMainWindow):
         row.addWidget(self.speed_shot_title)
         self.speed_slider = QSlider(Qt.Orientation.Horizontal)
         self.speed_slider.setRange(0, len(speed.BY_HAND) - 1)       # quarter speed ... 4x as fast
-        self.speed_slider.setFixedWidth(260)
         self.speed_slider.setPageStep(5)
         self.speed_slider.setPalette(pal)
         about = ("Slower is slow motion, faster speeds the shot up. The shot keeps its length in the video: it shows less "
@@ -2077,7 +2106,7 @@ class MainWindow(QMainWindow):
         self.speed_slider.setToolTip(about)
         self.speed_slider.valueChanged.connect(lambda i: self._ask_speed(speed.BY_HAND[i]))
         self.speed_slider.sliderReleased.connect(self._speed_settled)
-        row.addWidget(self.speed_slider)
+        row.addWidget(narrows(self.speed_slider), 1)
         self.speed_more = QLabel("faster")
         row.addWidget(self.speed_more)
         self.speed_box = NumberBox()
@@ -2092,9 +2121,7 @@ class MainWindow(QMainWindow):
         row.addWidget(self.speed_box)
         row.addSpacing(6)
         self.speed_label = QLabel("")
-        self.speed_label.setMinimumWidth(240)
-        row.addWidget(self.speed_label)
-        row.addStretch(1)
+        row.addWidget(wraps(self.speed_label), 2)
         self.speed_auto = QPushButton("Reelcut's choice")
         self.speed_auto.setToolTip("Undo your change to this shot's speed")
         self.speed_auto.clicked.connect(self._speed_reset)
@@ -2110,19 +2137,16 @@ class MainWindow(QMainWindow):
         row.addWidget(self.place_title)
         self.place = QSlider(Qt.Orientation.Horizontal)
         self.place.setRange(0, 100)
-        self.place.setFixedWidth(260)
         self.place.setPalette(pal)                       # no filled bar here either
         self.place.setToolTip("Where this shot's window sits in the picture. You can also drag it on the picture above.")
         self.place.valueChanged.connect(self._place_moved)
         self.place.sliderReleased.connect(self._place_released)
-        row.addWidget(self.place)
+        row.addWidget(narrows(self.place), 1)
         self.place_more = QLabel("right")
         row.addWidget(self.place_more)
         row.addSpacing(16)
         self.place_label = QLabel("")
-        self.place_label.setMinimumWidth(240)
-        row.addWidget(self.place_label)
-        row.addStretch(1)
+        row.addWidget(wraps(self.place_label), 2)
         self.place_auto = QPushButton("Reelcut's choice")
         self.place_auto.setToolTip("Undo your change to where this shot's window sits")
         self.place_auto.clicked.connect(self._place_reset)
@@ -2151,9 +2175,12 @@ class MainWindow(QMainWindow):
         self.option_tabs.setDocumentMode(True)
         self.option_tabs.setUsesScrollButtons(False)
         self.option_tabs.tabBar().setDrawBase(False)
+        self.fit_timer = QTimer(self, singleShot=True, interval=0)
+        self.fit_timer.timeout.connect(self._fit_options)
 
         def tab(name: str) -> QVBoxLayout:
             page = QWidget()
+            page.installEventFilter(self)
             lay = QVBoxLayout(page)
             lay.setContentsMargins(12, 8, 4, 0)
             scroll = QScrollArea()
@@ -2796,7 +2823,6 @@ class MainWindow(QMainWindow):
         self.details.setVisible(on)
         self.more_btn.setText("Fewer choices ▴" if on else "More choices ▾")
         self.settings.setValue("details", on)
-        QTimer.singleShot(0, self, self._fit_options)
 
     def _preset_chosen(self):
         key = self.preset_box.currentData()
@@ -3858,7 +3884,8 @@ class MainWindow(QMainWindow):
     def _show_speed(self):
         s, e = self.selected, self.edit
         on = s is not None and e is not None and s in e.shots
-        for w in (self.speed_shot_title, self.speed_slider, self.speed_more, self.speed_label, self.speed_auto):
+        for w in (self.speed_shot_title, self.speed_slider, self.speed_more, self.speed_box, self.speed_label,
+                  self.speed_auto):
             w.setVisible(on)
         if not on:
             return
@@ -5122,6 +5149,11 @@ class MainWindow(QMainWindow):
         if self.pages.currentIndex() == 2:
             self.player.toggle()
 
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.LayoutRequest:       # (a tab of the options: a row more or less, or other words)
+            self.fit_timer.start()
+        return super().eventFilter(obj, event)
+
     def _fit_options(self):
         """The options as wide as their tabs need, so that nothing is cut off at the right. (How wide that is
         depends on Windows' font: known once the page shows.)"""
@@ -5148,6 +5180,7 @@ class MainWindow(QMainWindow):
     def _full_screen(self, on: bool):
         if on:
             self._was_shown = self.windowState()
+            self._remember_window()             # (it doesn't open on the whole screen the next time)
         self._show_parts()
         self.setWindowState(self._was_shown | Qt.WindowState.WindowFullScreen if on else self._was_shown)
         self.player.full_btn.setText("Leave full screen" if on else "Full screen")
@@ -5172,6 +5205,7 @@ class MainWindow(QMainWindow):
                 return
         if self._one is not None:
             self._one.closing()                # started again meanwhile, Reelcut waits for this one to end
+        self._remember_window()
         self.keep_timer.stop()
         self._keep_edit()                      # what was changed in the last seconds
         for j in list(self._running):
@@ -5394,6 +5428,7 @@ def main(one=None) -> int:
     app.setWindowIcon(QIcon(str(Path(__file__).with_name("reelcut.ico"))))
     dark(app)
     win = MainWindow()
+    win.as_it_was()
     if one is not None:
         win.only_one(one)
     win.show()

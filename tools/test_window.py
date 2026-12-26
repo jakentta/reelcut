@@ -903,6 +903,7 @@ def main() -> int:
     w.preview_timer.stop()
     shot("7-clip-sound")
     n = w.preview_n
+    w.preview_ready = None          # (there may be one of just this edit already, from before the clip had sound)
     w.make_preview(autoplay=False)
     wait(lambda: w.preview_n > n and not w.is_busy("preview"), "preview with the clips' sound")
     prev = w.preview_dir / f"preview-{w.preview_n}.mp4"

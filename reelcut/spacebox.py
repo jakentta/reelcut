@@ -110,6 +110,10 @@ class SpaceBox(QDialog):
         lay.addLayout(row)
         self._show()
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.setMinimumHeight(self.layout().totalHeightForWidth(self.minimumWidth()))       # (lower, its texts would be cut off)
+
     def _clearable(self) -> list[space.ClipCache]:
         return [c for c in self.usage.clips if not space.is_kept(c.key, self.keep) and c.big > 0]
 

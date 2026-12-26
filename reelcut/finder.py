@@ -106,6 +106,7 @@ class MusicFinder(QDialog):
         super().__init__(parent)
         self.setWindowTitle("Free music for the video")
         self.resize(860, 620)
+        self.setMinimumSize(680, 520)       # (smaller, the lines about the song would be cut off)
         self.tracks = tracks
         self.wanted = wanted
         self.ai_feels = list(ai_feels)
