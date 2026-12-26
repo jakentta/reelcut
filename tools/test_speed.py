@@ -14,6 +14,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import throwaway  # noqa: E402, F401 - (first: a Reelcut folder of its own)
 from reelcut import edit, media, paths, render, sound, speed, steady, styles  # noqa: E402
 from test_edit import DISSOLVES, clip, made_up_beats, make, shot  # noqa: E402
 

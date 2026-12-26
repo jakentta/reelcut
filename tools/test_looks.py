@@ -16,6 +16,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import throwaway  # noqa: E402, F401 - (first: a Reelcut folder of its own)
 import test_colour as tc  # noqa: E402  (its HLG test clip and the way it reads frames)
 from reelcut import colour, looks, media, paths, proxies, render  # noqa: E402
 from reelcut.looks import Grade  # noqa: E402

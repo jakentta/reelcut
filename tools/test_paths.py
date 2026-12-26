@@ -3,12 +3,14 @@
     python tools/test_paths.py
 """
 import os
+import re
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import throwaway  # noqa: E402, F401 - (first: a Reelcut folder of its own)
 from reelcut import paths  # noqa: E402
 
 
@@ -56,6 +58,32 @@ def test_nothing_is_moved_while_another_reelcut_is_open():
             if saved is not None:
                 os.environ["LOCALAPPDATA"] = saved
         assert (local / "Reelcut" / "cache" / "x.json").exists() and not (new / "cache").exists()
+
+
+def test_a_folder_for_a_test_never_gets_the_old_data():
+    with tempfile.TemporaryDirectory() as tmp:
+        local, new = Path(tmp) / "Local", Path(tmp) / "for a test"
+        write(local / "Reelcut" / "cache" / "x.json", "x")
+        was = {k: os.environ.get(k) for k in ("LOCALAPPDATA", "REELCUT_HOME")}
+        os.environ.update(LOCALAPPDATA=str(local), REELCUT_HOME=str(new))
+        paths._another_reelcut_running, running = (lambda: False), paths._another_reelcut_running
+        moved, paths._moved_old = paths._moved_old, False
+        try:
+            assert paths.data_dir() == new and new.is_dir()
+        finally:
+            paths._another_reelcut_running, paths._moved_old = running, moved
+            os.environ.update({k: v for k, v in was.items() if v is not None})
+        assert (local / "Reelcut" / "cache" / "x.json").exists() and not (new / "cache").exists()
+
+
+def test_no_test_works_in_the_real_folder():
+    """Every test file has a folder of its own before it loads anything of Reelcut's. (Not the window test: it goes on
+    from the AI's answers about real clips.)"""
+    for f in sorted(Path(__file__).parent.glob("test_*.py")):
+        text = f.read_text(encoding="utf-8")
+        loads = re.search(r"^(from|import) reelcut", text, re.M)
+        own = re.search(r"^import (throwaway|test_open_edit)|^os\.environ\[.REELCUT_HOME.\] = ", text, re.M)
+        assert f.name == "test_window.py" or loads is None or own and own.start() < loads.start(), f.name
 
 
 if __name__ == "__main__":

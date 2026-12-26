@@ -17,6 +17,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import throwaway  # noqa: E402, F401 - (first: a Reelcut folder of its own)
 from reelcut import media, paths, proxies, render, steady  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="reelcut-steady-"))

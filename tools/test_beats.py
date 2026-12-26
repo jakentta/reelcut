@@ -18,6 +18,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
+import throwaway  # noqa: E402, F401 - (first: a Reelcut folder of its own)
 from reelcut import beats, edit, paths, styles  # noqa: E402
 from test_edit import made_up_beats, make  # noqa: E402
 

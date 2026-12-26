@@ -36,7 +36,8 @@ def data_dir() -> Path:
     d.mkdir(parents=True, exist_ok=True)
     if not _moved_old:
         _moved_old = True
-        _move_old_data(d)
+        if not os.environ.get("REELCUT_HOME"):          # (a folder for a test isn't where one's data goes)
+            _move_old_data(d)
     return d
 
 

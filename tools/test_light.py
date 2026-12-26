@@ -10,6 +10,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import throwaway  # noqa: E402, F401 - (first: a Reelcut folder of its own)
 from reelcut import light  # noqa: E402
 
 

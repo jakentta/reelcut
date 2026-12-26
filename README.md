@@ -762,7 +762,8 @@ clips), `--clip-sound speech|all|off` (the
 clips' own sound), plus the same options as
 `proof_of_picks.py`.
 
-Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
+Tests (no clips or AI needed; they work in a throw-away folder, never in your own Reelcut folder):
+`tools\test_picker.py`, `tools\test_render.py`, `tools\test_edit.py`,
 `tools\test_by_hand.py` (changing shots by hand, and what the others do),
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
 `tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`, `tools\test_space.py`,
@@ -787,7 +788,8 @@ with a throw-away key, including the hidden install and roll-back scripts),
 `tools\test_update_button.py` (the window's "Check for updates" and "Update now", the same way).
 The window test drives the window unseen on a real folder and saves pictures of it (add
 `--interests "..."` with the words the AI has looked at those clips for before, or it looks at them
-again first, which takes a while):
+again first, which takes a while). It works in your own Reelcut folder, where the AI and its answers are, and takes the
+place of the edit you have open: set `REELCUT_HOME` to a copy of that folder to keep the two apart.
 
 ```powershell
 .venv\Scripts\python.exe tools\test_window.py "D:\Videos\Flight" --music "D:\Music\song.mp3" --out pictures

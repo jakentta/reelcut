@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent.parent
 WORK = Path(tempfile.mkdtemp(prefix="reelcut-start-"))
 sys.path.insert(0, str(ROOT))
 
+import throwaway  # noqa: E402, F401 - (first: a Reelcut folder of its own)
 from reelcut import version  # noqa: E402
 
 # Reelcut as it starts for real, but unseen, with settings of its own, and noting what happens.
