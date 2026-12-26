@@ -310,15 +310,16 @@ def load(path: Path) -> Saved:
         raise NotAnEdit(f"{f.name} is damaged and can't be opened ({ex}).") from None
 
 
-def find_clips(saved: Saved) -> tuple[dict[int, Path], list[str]]:
+def find_clips(saved: Saved, there=None) -> tuple[dict[int, Path], list[str]]:
     """Where each saved clip is now: where it was, or (when the folder was moved or copied
     elsewhere) next to the Output folder the edit is in, or beside the edit itself.
     Returns {clip number: path} and the names of the clips not found."""
+    there = there or paths.There()
     found, missing = {}, []
     for i, p in enumerate(saved.clips):
         name = Path(p).name
         for cand in (Path(p), saved.path.parent.parent / name, saved.path.parent / name):
-            if cand.is_file():
+            if there(cand):
                 found[i] = cand
                 break
         else:

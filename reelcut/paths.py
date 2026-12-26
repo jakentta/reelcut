@@ -120,3 +120,19 @@ def ollama_exe() -> Path:
     if not exe.exists():
         raise FileNotFoundError("The AI engine (Ollama) is missing from Reelcut's runtime folder.")
     return exe
+
+
+class There:
+    """Whether files are there. A network drive that isn't connected takes some 20 seconds to say so, every time it is
+    asked: so each drive and each folder is asked only once. (Never in the window's own thread.)"""
+
+    def __init__(self):
+        self._places: dict[Path, bool] = {}
+
+    def __call__(self, file: Path) -> bool:
+        for place in (Path(file.anchor), file.parent):
+            if place not in self._places:
+                self._places[place] = place.is_dir()
+            if not self._places[place]:
+                return False
+        return file.is_file()

@@ -488,7 +488,7 @@ class MainWindow(QMainWindow):
         saved = self.settings.value("clips", []) or []      # (a list of one can come back as plain text)
         saved = [Path(x) for x in ([saved] if isinstance(saved, str) else saved) if x]
         if saved:
-            QTimer.singleShot(0, lambda: self._add_paths([x for x in saved if x.exists()], quiet=True))
+            QTimer.singleShot(0, lambda: self._add_paths(saved, quiet=True))
         QTimer.singleShot(3000, lambda: self._tidy(saved))
         self._show_clips()
         self._show_last()
@@ -578,7 +578,8 @@ class MainWindow(QMainWindow):
             self._add_paths(found)
 
     def _add_paths(self, found: list[Path], quiet=False):
-        """Adds dropped or chosen clips, and the clips in dropped or chosen folders."""
+        """Adds dropped or chosen clips, and the clips in dropped or chosen folders. `quiet`: those of last time, as far
+        as they are still there."""
         subfolders = self.subfolders.isChecked()
         interests = self._interests()
         chosen = self._flat_choices()               # flat clips are converted as was chosen for their camera before
@@ -586,8 +587,10 @@ class MainWindow(QMainWindow):
         self._show_clips()
 
         def work(job):
-            clips, notes = [], []
+            clips, notes, there = [], [], paths.There()
             for p in found:
+                if quiet and not there(p):
+                    continue
                 if p.is_dir():
                     c, skipped = media.find_clips(p, subfolders)
                     clips += c
@@ -646,7 +649,8 @@ class MainWindow(QMainWindow):
         self._show_clips()
 
         def work(job):
-            found, missing = project.find_clips(saved)
+            there = paths.There()
+            found, missing = project.find_clips(saved, there)
             clips, notes = {}, list(missing)
             for i, p in found.items():
                 try:
@@ -659,7 +663,7 @@ class MainWindow(QMainWindow):
                 except Exception as ex:   # not readable any more
                     notes.append(f"{p.name} ({ex})")
             song = None
-            if saved.music and Path(saved.music).is_file():
+            if saved.music and there(Path(saved.music)):
                 try:
                     song = music.load(Path(saved.music), with_beats=True)
                 except Exception as ex:
@@ -2886,9 +2890,7 @@ class MainWindow(QMainWindow):
             self.edit.order = "time"
             self._set_order_box("time")
         if self.song is None and self.settings.value("music", ""):
-            p = Path(self.settings.value("music"))
-            if p.exists():
-                self._load_song(p, by_itself=True)
+            self._load_song(Path(self.settings.value("music")), by_itself=True)
         if before is None:
             self._suggest_size()               # (or else it stays as it is: a reopened edit has its own)
         self.recut()
@@ -4578,20 +4580,25 @@ class MainWindow(QMainWindow):
             self._load_song(Path(f), switch_to_song=self.song is None)
 
     def _load_song(self, path: Path, switch_to_song=False, by_itself=False):
-        """`by_itself`: the song of last time, for a new edit (nothing to undo)."""
+        """`by_itself`: the song of last time, for a new edit (nothing to undo), if it is still there."""
         self.music_label.setText(f"Reading {path.name}…")
 
+        def work(job):
+            return None if by_itself and not path.is_file() else music.load(path, with_beats=True)
+
         def done(song):
-            if by_itself:
+            if song is None:
+                self._show_song(self.song)
+            elif by_itself:
                 with self._by_itself():
                     self.history.everywhere({"song": song}, {"song": song.path})
                     self._set_song(song)
-                return
-            with self._one_step():
-                self._set_song(song)
-                if switch_to_song and not self.len_target.isChecked():
-                    self.len_song.setChecked(True)
-        self.run_job("music", lambda job: music.load(path, with_beats=True), done=done,
+            else:
+                with self._one_step():
+                    self._set_song(song)
+                    if switch_to_song and not self.len_target.isChecked():
+                        self.len_song.setChecked(True)
+        self.run_job("music", work, done=done,
                      failed=lambda msg: (self._show_song(self.song), msg and self.problem(msg)))
 
     def _find_music(self):

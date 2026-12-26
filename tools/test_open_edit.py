@@ -203,6 +203,7 @@ def main():
     assert not problems and not boxes, (problems, boxes)
     stopped(clips)
     earlier_ones(clips)
+    a_drive_that_is_off(clips)
     songs(clips)
 
 
@@ -387,6 +388,47 @@ def earlier_ones(clips):
     shutil.rmtree(project.earlier_dir())
     project.edit_file(video).unlink()
     print("ok   the edits one was in before are kept, and one can go on with them")
+
+
+def a_drive_that_is_off(clips):
+    """The clips and the song of last time were on a network drive that isn't connected now, which takes its time to say
+    so: the window goes on meanwhile."""
+    settings = rapp.QSettings()
+    settings.setValue("clips", ["Z:/gone/a.mp4", "Z:/gone/b.mp4", "Z:/other/c.mp4", str(clips[0])])
+    settings.setValue("music", "Z:/gone/song.mp3")
+    settings.sync()
+    real, asked = {n: getattr(Path, n) for n in ("exists", "is_dir", "is_file")}, []
+
+    def slow(answer):
+        def ask(self, *a, **k):
+            if self.drive == "Z:":
+                assert threading.current_thread() is not threading.main_thread(), f"the window itself asks for {self}"
+                asked.append(str(self))
+                time.sleep(0.7)
+                return False
+            return answer(self, *a, **k)
+        return ask
+    for n, answer in real.items():
+        setattr(Path, n, slow(answer))
+    try:
+        w = window()
+        wait(lambda: len(w.clips) == 1 and not w._adding, "the only clip that is there")
+        assert asked == ["Z:\\"], asked                              # (the drive was asked, and only once)
+        w._ask = lambda *a: "afresh"
+        w.start_analysis()
+        wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and quiet(w), "the edit", 60)
+        wait(lambda: not w.is_busy("music"), "the song that isn't there")
+        assert w.song is None and "Reading" not in w.music_label.text(), w.music_label.text()
+        # (... and once more when the space of clips not used for long is tidied up, after 3 seconds.)
+        wait(lambda: asked.count("Z:\\") == 2 and not w.is_busy("tidy"), "the tidying", 10)
+        assert sorted(asked) == ["Z:\\", "Z:\\", "Z:\\gone\\song.mp3"], asked
+        assert w.close()
+    finally:
+        for n, answer in real.items():
+            setattr(Path, n, answer)
+    settings.setValue("music", "")
+    settings.sync()
+    print("ok   clips and a song on a network drive that is off don't hold up the window")
 
 
 def songs(clips):

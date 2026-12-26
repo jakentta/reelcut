@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
-from reelcut import edit, project, render, styles  # noqa: E402
+from reelcut import edit, paths, project, render, styles  # noqa: E402
 from reelcut.titles import Titles  # noqa: E402
 from test_edit import DISSOLVES, clip, made_up_beats, make, shot  # noqa: E402
 
@@ -376,8 +376,24 @@ def test_missing_clip_and_moved_folder():
                 "style": DISSOLVES.to_dict(), "shots": []}
         f = new / "Output" / "Reelcut 2026-12-10 10-00.reelcut"
         f.write_text(json.dumps(data), encoding="utf-8")
-        found, missing = project.find_clips(project.load(f))
-        assert found == {0: new / "DJI_0001.MP4"} and missing == ["DJI_0002.MP4"]
+        # Their old drive is a network drive that is off: it takes 20 seconds to say so, and is asked only once.
+        asked, real = [], (Path.is_dir, Path.is_file)
+
+        def slow(answer):
+            def ask(self, *a, **k):
+                if self.drive == "Z:":
+                    asked.append(self)
+                    return False
+                return answer(self, *a, **k)
+            return ask
+        Path.is_dir, Path.is_file = map(slow, real)
+        try:
+            found, missing = project.find_clips(project.load(f))
+        finally:
+            Path.is_dir, Path.is_file = real
+        assert found == {0: new / "DJI_0001.MP4"} and missing == ["DJI_0002.MP4"] and asked == [Path("Z:\\")], asked
+        there = paths.There()
+        assert there(f) and not there(new / "DJI_0002.MP4") and not there(new / "gone" / "DJI_0001.MP4") and not there(new)
 
 
 def test_what_is_not_an_edit():

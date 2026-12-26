@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QDialog, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
 
-from . import space
+from . import paths, space
 
 DIM = "color:#9aa0a8;"
 
@@ -175,12 +175,13 @@ class SpaceBox(QDialog):
         self._show()
 
 
-def kept_keys(paths: list[Path]) -> set[str]:
+def kept_keys(clips: list[Path]) -> set[str]:
     """The cache keys of these clips (the ones on the list), for those that still exist."""
-    out = set()
-    for p in paths:
+    out, there = set(), paths.There()
+    for p in clips:
         try:
-            out.add(space.key_of(p))
+            if there(p):
+                out.add(space.key_of(p))
         except OSError:
             pass
     return out

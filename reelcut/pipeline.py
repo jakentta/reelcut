@@ -223,7 +223,8 @@ def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = No
             leave_out(c, ex)
     if unread:
         if len(checks) == 0:
-            gone = not any(c.path.exists() for c in clips)
+            there = paths.There()
+            gone = not any(there(c.path) for c in clips)
             raise ValueError("None of the clips can be found. Is the disk they are on connected?" if gone else
                              f"None of the clips can be read. {next(iter(unread.values()))}")
         clips = [c for c in clips if c.key in checks]
