@@ -29,10 +29,15 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
-This is an early version. New in 0.22:
+This is an early version. New in 0.23:
 
-- Drag the line under the picture to make it bigger or smaller.
-- The options are no longer cut off at the right.
+- A shot plays at just the speed you set, to a hundredth: when you click it, in the Preview and in the video.
+- Unticking or changing a shot no longer jumps back to the beginning, and you can drag along the timeline.
+- Add clips to a video you have begun, and keep the changes you made by hand.
+- The edits you were in before stay on the first page, so you can have several videos on the go.
+- The window opens as you left it, and fits a laptop's screen.
+
+New in 0.22: the line under the picture can be dragged to make the picture bigger or smaller.
 
 New in 0.21: a bigger picture or the whole screen at the press of a button, and every shot shows its speed on its
 picture: click it to change it.
