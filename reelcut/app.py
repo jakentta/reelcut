@@ -2561,14 +2561,14 @@ class MainWindow(QMainWindow):
         e = self.edit
         if e is None:
             return
-        before = e.beats if e.beat else None
+        before, mixed = e.beats if e.beat else None, edits.transitions(e)
         self._sync_edit()
         now = e.beats if e.beat else None
         same = before is now or before is not None and now is not None and np.array_equal(before.times, now.times)
         if not e.held or not same and self._pinned():
             self.recut()
             return
-        edits.keep(e, beats_moved=not same and now is not None)
+        edits.keep(e, beats_moved=not same and now is not None, mixed=mixed)
         edits.correct_light(e, self.lights)
         self._show_length()
         self.refresh()

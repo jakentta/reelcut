@@ -604,22 +604,39 @@ def _mark_short(edit: Edit) -> None:
             s.speed_short, s.unsped = True, L
 
 
-def _room_for_words(edit: Edit, shots: list[EditShot], placed: bool = False) -> None:
+def transitions(edit: Edit, act: list[EditShot] | None = None) -> dict[int, tuple[float, float]]:
+    """How much of its clip each shot in the video shows while it mixes with the one before it and the one after it,
+    by id."""
+    act = edit.active() if act is None else act
+    d = [0.0] + [j.duration for j in edit.joins(act)] + [0.0]
+    return {id(s): (d[k] * s.speed, d[k + 1] * s.speed) for k, s in enumerate(act)}
+
+
+def _room_for_words(edit: Edit, shots: list[EditShot], placed: bool = False,
+                    was: dict[int, tuple[float, float]] | None = None) -> None:
     """Makes the shots of someone talking, among those chosen for the video, longer by the transitions at their
     ends, as far as the clip and its other shots allow: nothing is said while two shots mix. `placed`: the shots
-    are in the video's order already."""
+    are in the video's order already. `was` (what `transitions` told before a change): they are cut already too, and
+    one whose transitions are as they were stays as it is."""
     if not any(s.talk is not None and not s.locked for s in shots):
         return
     act = shots if placed else _in_order(edit, shots)
-    d = [0.0] + [j.duration for j in edit.joins(act)] + [0.0]
-    for k, s in enumerate(act):
-        if s.talk is None or s.locked:
+    now = transitions(edit, act)
+
+    def part(o: EditShot) -> tuple[float, float]:
+        if was is None:
+            return _span(o)
+        gap = 0.0 if o.talk is not None else GAP
+        return o.start - gap, o.end + gap
+    for s in act:
+        if s.talk is None or s.locked or was is not None and was.get(id(s)) == now[id(s)]:
             continue
-        near = [o for o in act if o is not s and o.clip is s.clip]
-        before = max([_span(o)[1] for o in near if _span(o)[1] <= s.talk.start + 1e-6], default=0.0)
-        after = min([_span(o)[0] for o in near if _span(o)[0] >= s.talk.end - 1e-6], default=s.clip.duration)
-        s.start = min(s.talk.start, max(before, s.talk.start - d[k] * s.speed))
-        s.end = max(s.talk.end, min(after, s.talk.end + d[k + 1] * s.speed))
+        into, out = now[id(s)]
+        near = [part(o) for o in act if o is not s and o.clip is s.clip]
+        before = max([b for _, b in near if b <= s.talk.start + 1e-6], default=0.0)
+        after = min([a for a, _ in near if a >= s.talk.end - 1e-6], default=s.clip.duration)
+        s.start = min(s.talk.start, max(before, s.talk.start - into))
+        s.end = max(s.talk.end, min(after, s.talk.end + out))
 
 
 def _talks_that_fit(edit: Edit, free: list[EditShot], must: list[EditShot], room: float) -> list[EditShot]:
@@ -1108,7 +1125,7 @@ def by_hand(edit: Edit, shot: EditShot | None, change, afresh: bool = False) -> 
     (beat_lengths), so the later cuts move from beat to beat. Where something is left over all the same
     (another shot comes first now, or the song's beats aren't even), the next shot Reelcut may change takes it
     up, half a beat at most."""
-    on_beat = _on_a_beat(edit)
+    on_beat, mixed = _on_a_beat(edit), transitions(edit)
     there = {id(s) for s in edit.active()}
     speed = shot.speed if shot is not None else 1.0
     change()
@@ -1117,6 +1134,9 @@ def by_hand(edit: Edit, shot: EditShot | None, change, afresh: bool = False) -> 
     if edit.order in ("time", "buildup"):
         apply_order(edit)
     act = edit.active()
+    if afresh and shot is not None:
+        mixed.pop(id(shot), None)
+    _room_for_words(edit, act, placed=True, was=mixed)      # (other transitions may be at the ends of someone talking)
     new = [s for s in act if id(s) not in there and not s.fixed]
     for s in new:
         _move_clear(s, act)
@@ -1130,11 +1150,12 @@ def by_hand(edit: Edit, shot: EditShot | None, change, afresh: bool = False) -> 
     _follow(edit)
 
 
-def keep(edit: Edit, beats_moved: bool = False) -> None:
+def keep(edit: Edit, beats_moved: bool = False, mixed: dict[int, tuple[float, float]] | None = None) -> None:
     """A held edit after an option changed, or something about the clips became known: every shot keeps its
     length in the video, and only the speeds are decided again. A shot whose speed comes out as it was goes on
     showing just the same part of its clip. When the beats aren't where they were (another song, a nudge), each
-    cut goes to the beat nearest to it."""
+    cut goes to the beat nearest to it. `mixed`: what `transitions` told before the option changed (with music they
+    last whole beats)."""
     act = edit.active()
     views = edit.views or viewmod.Views()
     on_beat, long = _on_a_beat(edit), [s.length for s in act]
@@ -1154,6 +1175,8 @@ def keep(edit: Edit, beats_moved: bool = False) -> None:
         same = clear
     for s in same:
         s.start, s.end, s.speed = was[id(s)]
+    if mixed is not None:
+        _room_for_words(edit, act, placed=True, was=mixed)
     if beats_moved:
         _settle(edit, set(map(id, act)), near=0.0)
     elif any(abs(s.length - L) > 1e-6 for s, L in zip(act, long)):

@@ -372,6 +372,45 @@ def test_by_hand_it_is_a_shot_like_any_other():
         sound_cuts(e)
 
 
+def test_nothing_is_said_under_a_transition_after_changes_by_hand():
+    """The transitions go by the place in the video: leaving out one shot gives the later ones other neighbours."""
+    rng = random.Random(11)
+    changed = alone = 0
+    for i in range(120):
+        e = random_edit(rng, rng.choice([styles.PRESETS[k] for k in ("calm", "balanced", "upbeat")]))
+        if rng.random() < 0.5:
+            e.beats, e.on_beat = made_up_beats(rng.choice((90, 120))), True
+        edit.fit(e)
+        for _ in range(4):
+            mixed = edit.transitions(e)
+            was = {id(s): (s.start, s.end) for s in e.active()}
+            s = rng.choice(e.shots)
+            edit.by_hand(e, s, lambda: setattr(s, "user", not s.enabled))
+            sound_cuts(e)
+            for o in e.active():
+                if o.talk is not None and id(o) in was and mixed[id(o)] == edit.transitions(e)[id(o)]:
+                    assert (o.start, o.end) == was[id(o)], "its transitions are the same, and so is it"
+                    alone += 1
+                elif o.talk is not None and id(o) in was:
+                    changed += 1
+    assert changed > 100 and alone > 100, (changed, alone)
+    # At another speed they take more of the clip, or less.
+    c = [clip(f"GX01{i:04d}.MP4") for i in range(3)]
+    for i, x in enumerate(c):
+        x.recorded = datetime(2026, 9, 12, 14, i)
+    e = edit.Edit([shot(c[0], 10, 15, 7.0), shot(c[1], 0, 1, 8.0, said=[(20.0, 26.0)]), shot(c[2], 10, 15, 7.0)], style=DISSOLVES)
+    edit.fit(e)
+    talk, d = e.active()[1], e.joins()[0].duration
+    assert d > 0 and near(talk.start, talk.talk.start - d, 1e-6) and near(talk.end, talk.talk.end + d, 1e-6)
+    edit.by_hand(e, talk, lambda: edit.set_speed_by_hand(e, talk, 1.5))
+    assert near(talk.start, talk.talk.start - 1.5 * d, 1e-6) and near(talk.end, talk.talk.end + 1.5 * d, 1e-6), (talk, d)
+    # With a song, the transitions last whole beats.
+    mixed, e.beats, e.on_beat = edit.transitions(e), made_up_beats(90), True
+    edit.keep(e, beats_moved=True, mixed=mixed)
+    d2 = e.joins()[0].duration
+    assert abs(d2 - d) > 0.05 and near(talk.start, talk.talk.start - 1.5 * d2, 1e-6), (d, d2, talk)
+
+
 def test_talking_is_not_slowed_down():
     from reelcut import speed
     c = clip()
