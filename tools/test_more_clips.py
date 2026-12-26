@@ -88,8 +88,14 @@ def as_before(w, before: dict, but=()):
     assert now.keys() == before.keys() and not other, str(other)[:1500]
 
 
+def filmed(s) -> tuple:
+    """What comes first in time order, by the moment that was picked: a shot that is pulled doesn't change places with one
+    from another clip that was filmed at the same time."""
+    return s.clip.recorded, s.pick_start
+
+
 def in_time(w) -> bool:
-    at = [(s.clip.recorded, s.start) for s in w.edit.active()]
+    at = [filmed(s) for s in w.edit.active()]
     return at == sorted(at)
 
 
@@ -167,7 +173,7 @@ def in_an_order_of_ones_own(w):
     at = next(i for i, s in enumerate(act) if s.clip.path == c)
     assert same(own(w, ("new3",)), shots) and w.edit.order == "custom" and w.order_box.currentData() == "custom"
     before = max((s for s in act if s.clip.path != c and s.clip.recorded <= act[at].clip.recorded),
-                 key=lambda s: (s.clip.recorded, s.start))
+                 key=filmed)
     assert act[at - 1] is before, [s.clip.path.name for s in act]
     assert "1 new clip: its shots are marked" in w.folder_label.text()
     assert w.strip.fresh == {act[at].clip.key}                              # (the marks of the ones before are gone)

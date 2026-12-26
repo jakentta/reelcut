@@ -62,6 +62,11 @@ def make_clips() -> list[Path]:
              "-frames:v", "600", "-pix_fmt", "yuv420p", "-c:v", "h264_nvenc", "-g", "15", str(f)]))
         out.append(f)
     assert not any(p.wait(60) for p in busy)
+    # Dated by hand, two of them alike, as if two cameras were started at once. (Windows counts the time in steps: by
+    # themselves they were only alike now and then, and a test that couldn't do with that failed once in a while.)
+    now = time.time()
+    for f, later in zip(out, (0, 0, 0.3)):
+        os.utime(f, (now + later,) * 2)
     return out
 
 
