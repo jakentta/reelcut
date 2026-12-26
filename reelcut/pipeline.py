@@ -12,7 +12,7 @@ import json
 import logging
 import subprocess
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import ai, looks, media, paths, picker, sound, stills, styles, technical
@@ -53,6 +53,7 @@ class Analysis:
     model: ai.ModelChoice
     scorer: ai.Scorer
     gpu: str
+    unread: list[str] = field(default_factory=list)      # the names of the clips left out because they can't be read
 
     def stills_for(self, clip: media.Clip) -> stills.Stills:
         return self.stills[clip.key]
@@ -183,9 +184,16 @@ def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = No
 
     if not clips:
         raise ValueError("There are no clips to look at.")
+    media.right_clocks(clips)
     clips = sorted(clips, key=lambda c: (c.recorded, c.name))
     folder = folder or output_folder(clips)
     skipped = skipped or []
+    unread: dict[str, Exception] = {}
+
+    def leave_out(c: media.Clip, ex: Exception):
+        """A damaged clip, or one on a disk that is off now, doesn't keep the others from being looked at."""
+        log.warning("%s is left out: %s", c.name, ex)
+        unread[c.name] = ex
 
     # 1. Stills (fast, graphics card)
     all_stills: dict[str, stills.Stills] = {}
@@ -193,7 +201,12 @@ def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = No
         check_cancel()
         if progress:
             progress("stills", n, len(clips), None)
-        all_stills[c.key] = stills.pull(c, cancel=cancel)
+        try:
+            all_stills[c.key] = stills.pull(c, cancel=cancel)
+        except (media.Cancelled, stills.NoRoom):
+            raise
+        except Exception as ex:
+            leave_out(c, ex)
 
     # 2. Technical checks (no AI)
     checks, verdicts = {}, {}
@@ -201,8 +214,20 @@ def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = No
         check_cancel()
         if progress:
             progress("checks", n, len(clips), None)
-        checks[c.key] = technical.analyse(c, all_stills[c.key])
-        verdicts[c.key] = technical.judge(checks[c.key])
+        if c.key not in all_stills:
+            continue
+        try:
+            checks[c.key] = technical.analyse(c, all_stills[c.key])
+            verdicts[c.key] = technical.judge(checks[c.key])
+        except Exception as ex:
+            leave_out(c, ex)
+    if unread:
+        if len(checks) == 0:
+            gone = not any(c.path.exists() for c in clips)
+            raise ValueError("None of the clips can be found. Is the disk they are on connected?" if gone else
+                             f"None of the clips can be read. {next(iter(unread.values()))}")
+        clips = [c for c in clips if c.key in checks]
+        say(f"{', '.join(unread)} can't be read, so {'it is' if len(unread) == 1 else 'they are'} left out.")
 
     # 3. The AI
     gpu = gpu_name()
@@ -259,7 +284,7 @@ def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = No
     # 5. Picking
     results = [picker.score_clip(c, all_stills[c.key], checks[c.key], verdicts[c.key], plans[c.key], said.get(c.key))
                for c in clips]
-    a = Analysis(folder, s, clips, skipped, all_stills, results, [], [], choice, scorer, gpu)
+    a = Analysis(folder, s, clips, skipped, all_stills, results, [], [], choice, scorer, gpu, list(unread))
     _pick(a, progress, check_cancel)
     return a
 

@@ -53,7 +53,7 @@ from pathlib import Path
 import numpy as np
 
 from . import paths
-from .media import NO_WINDOW, Cancelled, Clip
+from .media import KEYFRAMES, NO_WINDOW, Cancelled, Clip
 
 VERSION = 3           # 3: also how much brighter the same spots got (for holding the exposure)
 W, H = 192, 108
@@ -232,7 +232,7 @@ def cached(clip: Clip) -> Light | None:
     try:
         d = json.loads(f.read_text())
         return Light(*(np.array(d[k], dtype=np.float64) for k in ("times", "key", "black", "white", "same")))
-    except (OSError, ValueError, KeyError):
+    except (OSError, ValueError, KeyError, TypeError):
         return None                                   # (measured again)
 
 
@@ -251,7 +251,7 @@ def measure(clip: Clip, cancel=None) -> Light | None:
     if got is not None:
         return got
     matrix = "bt2020" if clip.colour == "hlg" else "bt709"
-    vf = (f"showinfo,scale={W}:{H}:in_color_matrix={matrix}:in_range=tv:out_range=pc:flags=area,"
+    vf = (f"{KEYFRAMES},showinfo,scale={W}:{H}:in_color_matrix={matrix}:in_range=tv:out_range=pc:flags=area,"
           "format=gbrp16le")
     raw, times = None, []
     for hw in (["-hwaccel", "cuda"], []):

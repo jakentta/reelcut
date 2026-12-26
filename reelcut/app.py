@@ -579,6 +579,7 @@ class MainWindow(QMainWindow):
             self._adding -= 1
             for c in clips:
                 self.clips[str(c.path)] = c
+            media.right_clocks(list(self.clips.values()))
             self.seen.update(seen)
             self.skipped_notes = notes if not quiet else []
             self._save_clips()
@@ -660,6 +661,7 @@ class MainWindow(QMainWindow):
         self.analysis = None
         self.selected = None
         self.clips = {str(c.path): c for c in clips.values()}
+        media.right_clocks(list(self.clips.values()))
         self._save_clips()
         self.skipped_notes = []
         self._show_clips()                     # (its buttons were off while the clips were read)
@@ -749,6 +751,8 @@ class MainWindow(QMainWindow):
         self.from_video = saved.video
         self.reopened = "Your last edit" if mine else f"Reopened {saved.video or saved.path.name}"
         self._sync_edit()
+        sorted_now = self.edit.order != saved.order          # (its shots would go in another order now: they keep theirs)
+        self._set_order_box(self.edit.order)
         L = self.edit.wanted_length()
         missing = (L - self.edit.total()) if L else 0
         self.edit.shortfall = missing if missing > 0.05 else 0.0
@@ -767,6 +771,10 @@ class MainWindow(QMainWindow):
                         "them chosen anew, go back to the clips and start again")
         if saved.subtitles and not self.said_tab.on.isChecked():
             text.append("it has subtitles: to have them again, tick “Show what is said, as text” on the tab Speech")
+        if sorted_now:
+            how = dict(ORDERS)[saved.order]
+            text.append(f"its shots are in the order they had; Reelcut would sort them differently now: to have that, choose “{how}” "
+                        f"as the order")
         self.reopen_note = "; ".join(text)
         # What is saved of it already stays as it is until something is changed: with a clip not found
         # (its disk is off, say), saving at once would drop that clip's shots for good.
@@ -1526,10 +1534,15 @@ class MainWindow(QMainWindow):
         a = self.analysis
         text = (f"<b>{len(a.clips)} clips</b>  ·  {sum(c.duration for c in a.clips) / 60:.0f} minutes of footage"
                 f"  ·  the video is saved in {a.folder / 'Output'}")
+        notes = []
         if self.reopened:
             text = f"<b>{self.reopened}</b>  ·  " + text
-            if self.reopen_note:
-                text += f"<br><span style='color:#e0a35f'>{self.reopen_note[0].upper() + self.reopen_note[1:]}.</span>"
+            notes += [self.reopen_note[0].upper() + self.reopen_note[1:]] if self.reopen_note else []
+        if a.unread:
+            names = listed(a.unread) if len(a.unread) < 5 else f"{', '.join(a.unread[:3])} and {len(a.unread) - 3} other clips"
+            notes.append(f"{names} can't be read, so {'it is' if len(a.unread) == 1 else 'they are'} left out")
+        for note in notes:
+            text += f"<br><span style='color:#e0a35f'>{note}.</span>"
         self.folder_label.setText(text)
 
     def _exact_speeds(self):

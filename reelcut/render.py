@@ -324,8 +324,9 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: in
     if s.steady is not None and s.steady.steadied:
         # After the colour conversion: zscale given a cropped frame kept putting out the same picture.
         rate = _rate(s, opts)
+        first, when = steady.pictures(c, s.start, copy=opts.preview)
         step, size = steady.crop_filter(s.steady, f"st{i}", size, rate, s.source_length, luts_dir(),
-                                        finer=2 if opts.preview else 1)
+                                        finer=2 if opts.preview else 1, first=first, when=when)
         chain.append(step)
     # Fill the frame: a window of the video's shape, where the user put it (the middle unless
     # moved), cut first and then scaled, so only the pixels kept are scaled.

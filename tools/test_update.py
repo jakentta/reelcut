@@ -48,6 +48,8 @@ class Server(http.server.SimpleHTTPRequestHandler):
         if not (want and self.ranges and path.is_file()):
             return super().do_GET()
         start = int(want.split("=")[1].split("-")[0])
+        if start >= path.stat().st_size:
+            return self.send_error(416)          # (nothing is left to send: GitHub calls that a mistake)
         data = path.read_bytes()[start:]
         self.send_response(206)
         self.send_header("Content-Length", str(len(data)))
@@ -175,6 +177,18 @@ case("...then carries on from there", NEWER,
      lambda: update.check_and_download(progress=lambda ver, got, size: seen.append(got)))
 case("...fetching only the rest", True, lambda: seen[0] > 2_000_000)
 case("...and the whole file checks out", NEWER, lambda: (update.pending() or {}).get("version"))
+
+# ... or stopped after its very last byte, before it was checked
+publish()
+clear()
+seen.clear()
+case("a download stopped right at its end stops too", lambda g: "Cancelled" in str(g),
+     lambda: update.check_and_download(progress=lambda ver, got, size: seen.append(got),
+                                       cancel=lambda: bool(seen) and seen[-1] >= 5_000_000))
+seen.clear()
+case("...and is only checked, not fetched again", NEWER,
+     lambda: part.stat().st_size == 5_000_000 and update.check_and_download(progress=lambda ver, got, size: seen.append(got)))
+case("...nothing more came", [], lambda: list(seen))
 
 # 8. a server that can't send parts: the download starts again from the beginning
 publish()

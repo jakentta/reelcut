@@ -201,25 +201,26 @@ def _check(progress, cancel) -> tuple[str | None, str]:
     save_state(s)
     log.info("update: downloading %s %s (%.0f MB%s)", version.APP_NAME, new, size / 1e6,
              f", from {got / 1e6:.0f} MB on" if got else "")
-    with _open(base + setup, got) as r:
-        if got and r.status != 206:              # the server sends it all again: start afresh
-            got, h = 0, hashlib.sha256()
-            part.unlink(missing_ok=True)
-        with open(part, "ab") as f:
-            while True:
-                if cancel and cancel():
-                    raise Cancelled
-                block = r.read(1 << 18)
-                if not block:
-                    break
-                got += len(block)
-                if got > size:
-                    raise ValueError("the download is larger than announced")
-                h.update(block)
-                f.write(block)
-                if progress:
-                    progress(new, got, size)
-                time.sleep(0.0005)              # gentle with the PC while a video is being made
+    if got < size:                              # (it can have been cut off after the last byte)
+        with _open(base + setup, got) as r:
+            if got and r.status != 206:          # the server sends it all again: start afresh
+                got, h = 0, hashlib.sha256()
+                part.unlink(missing_ok=True)
+            with open(part, "ab") as f:
+                while True:
+                    if cancel and cancel():
+                        raise Cancelled
+                    block = r.read(1 << 18)
+                    if not block:
+                        break
+                    got += len(block)
+                    if got > size:
+                        raise ValueError("the download is larger than announced")
+                    h.update(block)
+                    f.write(block)
+                    if progress:
+                        progress(new, got, size)
+                    time.sleep(0.0005)          # gentle with the PC while a video is being made
     if got != size or h.hexdigest() != sha:
         part.unlink(missing_ok=True)
         s = load_state()

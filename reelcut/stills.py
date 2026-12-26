@@ -3,12 +3,14 @@
 Drone and action cameras store a complete picture (a "keyframe") every half second or so.
 Decoding only those is many times faster than decoding every frame, and gives a still every
 half second for free. Clips with keyframes further apart are decoded in full instead.
+Where every frame is complete (some cameras and editing programs save them so) one in half a second is taken.
 High-dynamic-range footage (HLG, PQ) is converted to normal colour so stills look natural; HLG the
 same way as for the video (colour.py), so the shots' pictures in the window match the Preview.
 """
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -16,7 +18,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import colour, looks, paths, space
-from .media import NO_WINDOW, Cancelled, Clip
+from .media import KEYFRAMES, NO_WINDOW, Cancelled, Clip
 
 STILL_WIDTH = 768
 STEP = 0.5            # seconds between stills when keyframes are too far apart
@@ -24,6 +26,10 @@ VERSION = 2           # change when the way stills are made changes, so old cach
                       # 2: HLG converted by colour.py (highlights kept, not cut off)
 
 _PTS = re.compile(r"Parsed_showinfo.*?\bn:\s*(\d+).*?\bpts_time:\s*([-\d.]+)")
+
+
+class NoRoom(Exception):
+    """The disk Reelcut keeps its own files on is full: it wouldn't go better with another clip."""
 
 
 @dataclass
@@ -59,8 +65,7 @@ def _command(clip: Clip, out_dir: Path, gpu: bool, every_frame: bool) -> list[st
     sw = "p010le" if clip.bit_depth > 8 else "nv12"
     colour = colour_filter(clip)
     chain = []
-    if every_frame:
-        chain.append(f"fps={1 / STEP:g}")
+    chain.append(f"fps={1 / STEP:g}" if every_frame else KEYFRAMES)
     if gpu:
         across, down = clip.as_stored(w, h)
         chain += [f"scale_cuda={across}:{down}", "hwdownload", f"format={sw}", *clip.upright]
@@ -98,15 +103,28 @@ def _run(cmd: list[str], clip: Clip, progress, cancel) -> list[float] | None:
     return times if proc.returncode == 0 and times else None
 
 
+def _kept(folder: Path, index: Path) -> Stills | None:
+    """The stills made before; None when there are none, or a power cut left some of them, or their list, damaged."""
+    try:
+        data = json.loads(index.read_text())
+        if data.get("version") != VERSION or not data["times"] or len(data["times"]) != len(data["files"]):
+            return None
+        there = {e.name for e in os.scandir(folder) if e.stat().st_size}
+        if not there.issuperset(data["files"]):
+            return None
+        return Stills(data["times"], [folder / f for f in data["files"]])
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def pull(clip: Clip, progress=None, cancel=None) -> Stills:
     """Stills for one clip, from the cache when this clip was done before."""
     folder = paths.cache_dir() / clip.key / "stills"
     index = folder / "index.json"
     space.mark_used(clip.key)
-    if index.exists():
-        data = json.loads(index.read_text())
-        if data.get("version") == VERSION:
-            return Stills(data["times"], [folder / f for f in data["files"]])
+    kept = _kept(folder, index)
+    if kept is not None:
+        return kept
     if folder.exists():
         shutil.rmtree(folder)
     folder.mkdir(parents=True)
@@ -129,9 +147,14 @@ def pull(clip: Clip, progress=None, cancel=None) -> Stills:
                 method = "every frame, graphics card" if gpu else "every frame, processor"
                 break
     if not times:
+        if shutil.disk_usage(folder).free < 50e6:
+            raise NoRoom(f"There is no room left on the disk {folder.drive or folder}, where Reelcut keeps the stills and the "
+                         f"small copies of the clips. Make some room and try again.")
         raise RuntimeError(f"Could not pull stills from {clip.name}.")
     files = sorted(folder.glob("*.jpg"))
     n = min(len(files), len(times))
     data = {"version": VERSION, "method": method, "times": times[:n], "files": [f.name for f in files[:n]]}
-    index.write_text(json.dumps(data))
+    tmp = index.with_suffix(".part")
+    tmp.write_text(json.dumps(data))
+    os.replace(tmp, index)                  # (never half a list)
     return Stills(times[:n], files[:n])

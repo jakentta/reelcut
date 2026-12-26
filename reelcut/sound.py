@@ -124,7 +124,7 @@ def decode(path: Path, start: float = 0.0, length: float | None = None, rate: in
 def _has_sound(path: Path) -> bool:
     r = subprocess.run([str(paths.ffmpeg_tool("ffprobe")), "-v", "error", "-select_streams", "a",
                         "-show_entries", "stream=index", "-of", "csv=p=0", str(Path(path).absolute())],
-                       capture_output=True, text=True, creationflags=NO_WINDOW)
+                       capture_output=True, encoding="utf-8", errors="replace", creationflags=NO_WINDOW)
     return bool(r.stdout.strip())
 
 

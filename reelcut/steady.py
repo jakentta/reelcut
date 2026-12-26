@@ -16,6 +16,11 @@ costs a little sharpness). Fast camera moves are left alone too: at speed the tr
 certain, and shake doesn't show while the picture sweeps past. Only side-to-side and up-and-down
 shake is taken out; the gimbal keeps the horizon level.
 
+The copies have 29.97 pictures a second. A clip filmed at 24, 25 or 50 doesn't go evenly into that: some of its
+pictures are shown twice, or every second one is left out but now and then not. A perfectly smooth pan then moves
+in jerks in the copy (up to version 0.22 those counted as shake, and such a clip was "steadied" into jerks it
+didn't have). So for these clips each place is noted at the moment its picture was really filmed.
+
 This is the standard way of stabilising video: no AI is needed for it.
 """
 from __future__ import annotations
@@ -40,6 +45,7 @@ EASE = 0.4                      # seconds (Gaussian): how gently steadying start
 MOST_ZOOM = 1.05                # never enlarged by more than 5 %
 LEAST_ZOOM = 1.01
 FEW_POINTS = 20                 # fewer corners agreeing than this: that frame's movement is unknown
+COPY_RATE = 30000 / 1001        # pictures a second in the preview copies
 UNIT = (3840.0, 2160.0)         # shake is given in pixels of a 4K frame, whatever the footage
 
 
@@ -166,8 +172,99 @@ def unit(clip: Clip) -> tuple[float, float]:
     return UNIT[::-1] if upright else UNIT
 
 
+def uneven_rate(clip: Clip) -> float | None:
+    """The clip's pictures a second, when they don't go evenly into its copy's: 24, 25, 48, 50, 100 ... None for the
+    others (30, 60, 120), and for phones, whose rate changes all the time: when each picture was filmed isn't known."""
+    fps = getattr(clip, "fps", 0.0)
+    whole = round(fps)
+    for rate in (whole, whole / 1.001):
+        if whole and abs(fps - rate) < 0.002:
+            times = rate / COPY_RATE
+            return None if round(times) and abs(times - round(times)) < 0.02 else rate
+    return None
+
+
+def filmed(clip: Clip, t: np.ndarray) -> np.ndarray:
+    """When the pictures were filmed that the clip's copy shows at the moments `t` (seconds)."""
+    rate = uneven_rate(clip)
+    if rate is None or not len(t):
+        return t
+    # The copy shows the last picture whose time, rounded to one of the copy's own, has come (ffmpeg's `fps` step).
+    first = getattr(clip, "first", 0.0)
+    j = np.arange(int(np.max(t) * rate) + 3)
+    shown = np.floor((first + j / rate) * COPY_RATE + 0.5 + 1e-6)
+    k = np.rint(np.asarray(t) * COPY_RATE)
+    return first + j[np.maximum(0, np.searchsorted(shown, k, side="right") - 1)] / rate
+
+
+def pictures(clip: Clip, start: float, copy: bool = False):
+    """For a shot from `start` on, made of the clip or of its `copy`: how long after its start the first picture comes
+    (a shot seldom starts right on one), and what tells from the moments of its pictures where on the followed path
+    they are."""
+    rate = COPY_RATE if copy else (getattr(clip, "fps", 0.0) or COPY_RATE)
+    start, begins = round(start, 3), 0.0 if copy else getattr(clip, "first", 0.0)      # (as ffmpeg is told it)
+    first = begins + max(0.0, np.ceil((start - begins) * rate - 0.0005)) / rate - start
+    if copy:
+        return first, lambda t: filmed(clip, start + t) - start
+    # Of three or more pictures a copy shows one that is a little later than the moment it stands for.
+    late = 0.0 if uneven_rate(clip) else max(0, (round(rate / COPY_RATE) + 1) // 2 - 1) / rate
+    return first, lambda t: t - late
+
+
+def _between(t: np.ndarray, at: np.ndarray, x: np.ndarray) -> np.ndarray:
+    """Between the places `x` at the times `at`: where it was at the times `t`, along a smooth curve (past the last
+    one it goes straight on: the last picture of a copy can be a moment after the last one filmed)."""
+    if len(at) < 3:
+        return np.interp(t, at, x)
+    h = np.diff(at)
+    s = np.diff(x) / h
+    slope = np.concatenate([s[:1], (h[1:] * s[:-1] + h[:-1] * s[1:]) / (h[1:] + h[:-1]), s[-1:]])
+    i = np.clip(np.searchsorted(at, t, side="right") - 1, 0, len(h) - 1)
+    u = np.clip((t - at[i]) / h[i], 0.0, 1.0)
+    a, b = x[i], x[i + 1]
+    return (a + (b - a) * u * u * (3 - 2 * u)
+            + h[i] * u * (1 - u) * (slope[i] * (1 - u) - slope[i + 1] * u) + np.maximum(0.0, t - at[-1]) * s[-1])
+
+
+def _at_their_time(m: Motion, when: np.ndarray) -> Motion:
+    """The same path when the pictures followed were filmed at the moments `when`: at even times, as in other clips.
+    A picture shown twice is one place; where the movement wasn't known it went on as its neighbours did."""
+    first = np.flatnonzero(np.diff(when, prepend=-1.0) > 1e-9)         # each picture, where it is shown first
+    at = when[first] - when[0]
+    if len(first) < 3:
+        return m
+    sure = m.sure[first]
+    took = np.diff(at, prepend=0.0)
+    took[0] = 1.0
+    even = m.times
+    i = np.clip(np.searchsorted(at, even - 1e-9), 0, len(at) - 1)      # the picture each even moment leads up to
+
+    def path(moves):
+        pace = moves / took
+        if sure.any() and not sure.all():
+            n = np.arange(len(pace))
+            pace[~sure] = np.interp(n[~sure], n[sure], pace[sure])
+        return np.cumsum(pace * took)
+
+    whole = [path(np.diff(a, prepend=a[:1])[first]) for a in (m.x, m.y)]
+    x, y = (_between(even, at, w) for w in whole)
+    halves = []
+    for half in (m.left, m.right):
+        moves, out = half[first], np.empty_like(half)
+        unknown = np.isnan(moves).any(1)
+        for k in (0, 1):
+            places = np.cumsum(np.where(unknown, np.diff(whole[k], prepend=0.0), moves[:, k]))
+            out[:, k] = np.diff(_between(even, at, places), prepend=0.0)
+        so_far = np.cumsum(unknown)
+        before = np.concatenate([i[:1], i[:-1]])
+        out[(so_far[i] > so_far[before]) | unknown[before]] = np.nan   # (a move from one even moment to the next)
+        halves.append(out)
+    return Motion(even, x, y, sure[i], *halves, m.unit)
+
+
 def _file(clip: Clip) -> Path:
-    return paths.cache_dir() / clip.key / f"motion-v{VERSION}.npz"
+    # (Clips of 24, 25 or 50 pictures a second have a file of their own: up to version 0.22 their jerks were in it.)
+    return paths.cache_dir() / clip.key / f"motion{'-even' if uneven_rate(clip) else ''}-v{VERSION}.npz"
 
 
 def cached(clip: Clip) -> Motion | None:
@@ -198,7 +295,7 @@ def measure(clip: Clip, progress=None, cancel=None) -> Motion | None:
            "-f", "rawvideo", "-"]
     proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
     size = across * down
-    rate = 30000 / 1001
+    rate = COPY_RATE
     total = max(1, int(getattr(clip, "duration", 0) * rate))
     times, dxs, dys, sure, left, right = [], [], [], [], [], []
     prev = None
@@ -253,6 +350,9 @@ def measure(clip: Clip, progress=None, cancel=None) -> Motion | None:
         dy_a[~sure_a] = np.interp(i[~sure_a], i[sure_a], dy_a[sure_a])
     m = Motion(np.array(times), np.cumsum(dx_a), np.cumsum(dy_a), sure_a, np.array(left, float), np.array(right, float),
                frame)
+    if uneven_rate(clip):
+        begins = round(getattr(clip, "first", 0.0) * COPY_RATE) / COPY_RATE      # (the copy's first picture)
+        m = _at_their_time(m, filmed(clip, m.times + begins))
     f = _file(clip)
     f.parent.mkdir(parents=True, exist_ok=True)
     tmp = f.with_suffix(".part.npz")
@@ -262,26 +362,28 @@ def measure(clip: Clip, progress=None, cancel=None) -> Motion | None:
 
 
 # --- in the video ------------------------------------------------------------------------------
-def crop_filter(st: Steady, label: str, size: tuple[int, int], fps: float, length: float,
-                folder: Path, finer: int = 1) -> tuple[str, tuple[int, int]]:
+def crop_filter(st: Steady, label: str, size: tuple[int, int], fps: float, length: float, folder: Path,
+                finer: int = 1, first: float = 0.0, when=None) -> tuple[str, tuple[int, int]]:
     """The filters that steady a shot (a window moved frame by frame, given to ffmpeg as a list
     of commands in a file in `folder`, where ffmpeg runs), and the size of the picture after.
 
     The window moves in whole pixels. In a 4K frame that is fine enough; the small preview copies
     are first enlarged `finer` times, so the window there can move in fractions of their pixels.
+    `first`, `when`: see `pictures`.
     It goes after the colour conversion, on planar frames (render.py)."""
     W, H = size[0] * finer, size[1] * finer
     cw = max(2, int(round(W / st.zoom / 2)) * 2)
     ch = max(2, int(round(H / st.zoom / 2)) * 2)
     x0, y0 = (W - cw) / 2, (H - ch) / 2
     n = max(1, int(np.ceil(length * fps - 1e-6)))
-    t = np.arange(n) / fps
-    xs = np.clip(np.rint(x0 + np.interp(t, st.times, st.dx) * W), 0, W - cw).astype(int)
-    ys = np.clip(np.rint(y0 + np.interp(t, st.times, st.dy) * H), 0, H - ch).astype(int)
+    t = first + np.arange(n) / fps
+    on_path = when(t) if when is not None else t
+    xs = np.clip(np.rint(x0 + np.interp(on_path, st.times, st.dx) * W), 0, W - cw).astype(int)
+    ys = np.clip(np.rint(y0 + np.interp(on_path, st.times, st.dy) * H), 0, H - ch).astype(int)
     lines, last = [], None
     for i in range(n):
         if (xs[i], ys[i]) != last:
-            at = max(0.0, (i - 0.5) / fps)         # half a frame early, so it is there for frame i
+            at = max(0.0, t[i] - 0.5 / fps)        # half a frame early, so it is there for frame i
             lines.append(f"{at:.4f} crop@{label} x {xs[i]}, crop@{label} y {ys[i]};")
             last = (xs[i], ys[i])
     text = "\n".join(lines) + "\n"

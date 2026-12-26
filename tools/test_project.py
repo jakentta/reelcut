@@ -5,6 +5,7 @@
 import json
 import sys
 import tempfile
+from datetime import timedelta
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -260,6 +261,29 @@ def test_the_open_edit_saved_by_itself():
         for broken in ("", "{", "[]", '{"reelcut_edit": 99}', '{"reelcut_edit": 1, "shots": 3}'):
             f.write_text(broken, encoding="utf-8")
             assert project.about(f) is None, broken
+
+
+def test_a_reopened_edit_keeps_its_order():
+    # Since it was saved, Reelcut has learnt better when some of the clips were filmed, or scores them differently:
+    # sorted anew, the shots would change places. They don't, until one asks for it.
+    for order in ("time", "buildup"):
+        e = make(6)
+        e.order = order
+        edit.fit(e)
+        with tempfile.TemporaryDirectory() as d:
+            saved = save_and_load(e, Path(d))
+        for changed in (False, True):
+            base = make(6)
+            if changed:
+                for s in base.shots[:3]:
+                    s.clip.recorded += timedelta(hours=8)
+                    s.score += 5
+            again, kept = project.restore(base, [s.clip for s in base.shots], saved, found_all(saved))
+            assert state(again) == state(e) and kept == 0, (order, changed)
+            assert again.order == ("custom" if changed else order)
+            again.order = order                      # (asked for)
+            edit.fit(again)
+            assert ([s.clip.key for s in again.active()] == [s.clip.key for s in e.active()]) != changed
 
 
 def test_missing_clip_and_moved_folder():

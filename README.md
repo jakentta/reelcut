@@ -177,6 +177,10 @@ normal colour before anything else is done with them.
 Clips filmed with the camera turned on its side, or upside down, are shown and used the right way
 up. In a wide video, a shot filmed upright is cut to a wide window, which you can drag.
 
+Clips from several cameras go into one video in the order they were filmed, also when the clock of one of them
+is set to another time zone. A clip that can't be read (damaged, or on a disk that isn't connected) is left out
+and named, and Reelcut goes on with the others.
+
 Every video Reelcut makes has its edit saved next to it, so you can reopen it later (drop the
 video into the window), change anything, and make it again. The edit you are working on is saved by
 itself as well, a few seconds after every change: when you start Reelcut again, **Carry on with it**
@@ -488,7 +492,10 @@ past), and steadying eases in and out around them. It's on by default ("Steady t
 shake", under Video); the note under it names the shots it steadies, and so does a label on
 each. With it off, the same shots are labelled "Shakes". No AI is needed for this: it is the
 standard way of stabilising video. It takes out the small, quick shake well (in a test, 10 pixels
-of made-up shake came down to about 1); a gust that throws the camera about can still show.
+of made-up shake came down to about 1); a gust that throws the camera about can still show. The small
+copies it follows have 30 pictures a second. For a clip filmed at another rate that doesn't go into 30 evenly
+(24, 25 or 50), the path is put back on the moments the pictures were really taken, or a smooth
+pan would look like shake; and the window's place is worked out for the very pictures the video shows.
 
 **Cutting on the beat.** When a song is chosen, Reelcut listens to it once (about a second,
 remembered afterwards; NumPy only, no AI): it finds where notes and drums hit, the tempo at which
@@ -604,6 +611,14 @@ takes no longer to make.)
 only marks the file, and players turn it by that mark. Reelcut reads the mark too: the stills the AI
 looks at, the preview copies and the finished video are all the right way up. (Up to version 0.11.2
 it didn't: such a shot lay on its side in the Preview, and a 4K video with one could not be made.)
+
+**Cameras set to another time zone.** The shots go in the order they were filmed, by the time each camera noted in
+its file. If the clock of one camera is set to another time zone, or it notes its time without saying which
+zone it means, all its clips would come hours before or after the others. The file itself is dated by what
+the camera's clock showed, so the two can be compared: where at least two of a camera's clips, and
+half of them, are off by the same whole number of half hours, Reelcut puts the camera's times right (in its own
+list only: the files aren't changed). An hour or less is left as it is, because the date of a file can be that much
+off by itself after a change to or from summer time.
 
 **When a video can't be made.** FFmpeg, which makes it, stops everything at the first error, so its
 last words say nothing about the cause. Reelcut looks for that first error and tells it in plain
@@ -746,7 +761,8 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_words.py` (writing down what is said, and the Speech tab), `tools\test_subtitles.py` (subtitles as a file
 and in the picture), `tools\test_bigger.py` (the bigger picture, the full screen, a shot's speed chosen on its picture),
 `tools\test_place.py` (one stays at the same place when a shot is left out or changed, and a shot plays at just the speed
-it was set to), `tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
+it was set to), `tools\test_odd_clips.py` (files that are damaged, or a little out of the ordinary, and an AI engine that
+goes away in the middle), `tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
 `tools\test_start.py` (one window at a time, and a version that can't be loaded),
 `tools\test_update.py` (automatic updates, against a web server on this PC
 with a throw-away key, including the hidden install and roll-back scripts),

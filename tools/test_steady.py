@@ -2,14 +2,16 @@
 
     python tools/test_steady.py
 
-The last test makes a small shaky clip (a still picture moved about by ffmpeg), lets Reelcut
-steady it and measures how much shake is left: about 15 seconds.
+The last tests make small clips (a still picture moved about), shaky ones and smooth ones, filmed at different
+rates, let Reelcut steady them and measure how much shake is left: about 40 seconds.
 """
 import shutil
 import subprocess
 import sys
 import tempfile
+from fractions import Fraction
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -155,6 +157,143 @@ def test_a_shaky_clip_comes_out_steady():
     after = _shake_in(out).shake
     print(f"    shake {before:.1f} -> {after:.1f} (4K pixels), enlarged {(st.zoom - 1) * 100:.1f} %")
     assert after < 0.4 * before, (before, after)
+
+
+def _rated(fps, first=0.0):
+    return SimpleNamespace(fps=float(Fraction(fps)), first=first)
+
+
+def test_which_rates_go_evenly_into_the_copies():
+    for even in ("30000/1001", "30", "60000/1001", "60", "120000/1001", "120", "240", "90"):
+        assert steady.uneven_rate(_rated(even)) is None, even
+    for uneven in ("24000/1001", "24", "25", "48", "50", "100", "15", "10"):
+        assert abs(steady.uneven_rate(_rated(uneven)) - float(Fraction(uneven))) < 1e-9, uneven
+    # A phone's rate changes all the time (this is its average): when each picture was filmed isn't known.
+    for phone in ("29.83", "27.31", "59.41", "0"):
+        assert steady.uneven_rate(_rated(phone)) is None, phone
+    t = np.arange(50) / FPS
+    assert steady.filmed(_rated("60000/1001"), t) is t
+
+
+def test_when_the_pictures_in_a_copy_were_filmed():
+    # Clips whose every picture shows its own number, copied the way the preview copies are.
+    for fps, first in (("24000/1001", 0), ("24", 0), ("25", 0), ("50", 0), ("100", 0), ("48", 0), ("25", 0.05), ("50", 0.05)):
+        cmd = [str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-f", "lavfi", "-i",
+               f"nullsrc=s=16x16:r={fps}:d=9,geq=lum='16+mod(N,200)':cb=128:cr=128",
+               "-vf", f"settb=1/90000,setpts=PTS+{first}/TB,fps={proxies.FPS}", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-"]
+        got = np.frombuffer(subprocess.run(cmd, capture_output=True, check=True).stdout, np.uint8).reshape(-1, 384)[:, 0]
+        begins = round(first * FPS) / FPS
+        when = steady.filmed(_rated(fps, first), np.arange(len(got)) / FPS + begins)
+        number = np.rint((when - first) * float(Fraction(fps)))
+        ok = got[:-3] == (16 + number[:-3] % 200)          # (at the very end the last picture stays)
+        assert ok.all(), (fps, first, np.flatnonzero(~ok)[:5], got[:8], number[:8])
+
+
+def test_which_picture_a_shot_begins_with():
+    # Clips whose every picture shows its own number, cut the way shots are.
+    for fps in ("25", "24000/1001", "60000/1001"):
+        f = TMP / f"numbers-{fps.replace('/', '_')}.mp4"
+        _ff("-f", "lavfi", "-i", f"nullsrc=s=160x96:r={fps}:d=3,geq=lum='20+3*mod(N,70)':cb=128:cr=128", "-pix_fmt", "yuv420p",
+            "-c:v", "h264_nvenc", "-b:v", "20M", str(f))
+        rate = float(Fraction(fps))
+        for start in (0.0, 0.5, 0.51, 0.517, 0.98, 1.0, 1.001, 1.002, 1.02, 1.0187):
+            raw = subprocess.run([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-ss", f"{start:.3f}", "-i", str(f),
+                                  "-frames:v", "1", "-pix_fmt", "yuv420p", "-f", "rawvideo", "-"], capture_output=True).stdout
+            number = round((raw[40 * 160 + 80] - 20) / 3)
+            first, when = steady.pictures(SimpleNamespace(fps=rate, first=0.0), start)
+            assert 0 <= first + 5e-4 < 1 / rate + 1e-3, (fps, start, first)
+            assert round((round(start, 3) + first) * rate) == number, (fps, start, first, number)
+            assert np.allclose(when(np.array([0.1, 0.2])), [0.1, 0.2])
+    # Of four pictures a copy shows the one after the moment it stands for: the window follows that.
+    _, when = steady.pictures(_rated("120000/1001"), 1.0)
+    assert np.allclose(when(np.array([0.5])), 0.5 - 1001 / 120000)
+    _, when = steady.pictures(_rated("60000/1001"), 1.0)
+    assert np.allclose(when(np.array([0.5])), 0.5)
+
+
+def test_the_path_between_the_pictures():
+    at = np.cumsum(np.where(np.arange(120) % 3 == 0, 0.02, 0.04))
+    t = np.linspace(at[1], at[-2], 500)
+    x = np.sin(2 * np.pi * 3 * at)
+    assert np.abs(steady._between(t, at, x) - np.sin(2 * np.pi * 3 * t)).max() < 0.02      # (straight lines: 0.07)
+    assert np.allclose(steady._between(t, at, 5 * at + 1), 5 * t + 1)
+    assert np.allclose(steady._between(at, at, x), x)
+
+
+def test_what_is_not_known_stays_unknown():
+    # Copies of a 25-frame clip: the movement into one picture couldn't be followed, nor one half's into another.
+    clip = _rated("25")
+    t = np.arange(240) / FPS
+    when = steady.filmed(clip, t)
+    pace = 0.02                                             # of the width, a second
+    x = when * pace
+    step = np.diff(x, prepend=0.0)
+    lost, half = np.flatnonzero(step > 0)[[40, 100]]
+    sure = np.ones(len(t), bool)
+    sure[lost] = False
+    both = np.stack([step, np.zeros_like(step)], 1)
+    left, right = both.copy(), both.copy()
+    left[0] = right[0] = left[lost] = right[lost] = left[half] = np.nan
+    m = steady._at_their_time(steady.Motion(t, x, np.zeros_like(x), sure, left, right), when)
+    assert np.allclose(m.x, t * pace, atol=1e-6), np.abs(m.x - t * pace).max()       # smooth, and at its true pace
+    assert 1 <= (~m.sure).sum() <= 2 and abs(np.flatnonzero(~m.sure)[0] - lost) <= 1
+    known = ~np.isnan(m.right).any(1)
+    assert np.allclose(m.right[known][:, 0], pace / FPS, atol=1e-6)
+    gone = np.flatnonzero(np.isnan(m.left).any(1))
+    assert {lost, half} <= set(gone) and len(gone) <= 8 and len(np.flatnonzero(~known)) <= 5, (gone, lost, half)
+    whole = m.halves()                                      # and what is unknown goes on as the whole picture does
+    assert not whole[2][gone].any() and np.abs(whole[0][30:-30]).max() < 1e-6
+
+
+_WIDE = None
+
+
+def _filmed_clip(name: str, fps: str, where, seconds: float = 7.0) -> Path:
+    """A clip of a still picture, which is at `where(t)` (points of a 1280 wide frame) at each moment."""
+    global _WIDE
+    import cv2
+    if _WIDE is None:
+        small = np.random.default_rng(3).integers(0, 256, (110, 300, 3), np.uint8)
+        _WIDE = cv2.GaussianBlur(cv2.resize(small, (2700, 990), interpolation=cv2.INTER_CUBIC), (0, 0), 2.0)
+    f = TMP / f"{name}-{fps.replace('/', '_')}.mp4"
+    p = subprocess.Popen([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "bgr24",
+                          "-s", "1280x720", "-r", fps, "-i", "-", "-pix_fmt", "yuv420p", "-c:v", "h264_nvenc", "-b:v", "20M",
+                          str(f)], stdin=subprocess.PIPE)
+    for j in range(int(seconds * Fraction(fps))):
+        x, y = where(float(j / Fraction(fps)))
+        p.stdin.write(cv2.warpAffine(_WIDE, np.float32([[1, 0, -x], [0, 1, -y]]), (1280, 720),
+                                     flags=cv2.INTER_CUBIC).tobytes())
+    p.stdin.close()
+    assert p.wait() == 0
+    return f
+
+
+def test_a_smooth_pan_is_smooth_at_any_rate():
+    # In their copies some pictures come twice, or every second one is left out but now and then not: that is no shake.
+    for fps in ("24000/1001", "25", "50", "30000/1001"):
+        clip = media.probe(_filmed_clip("pan", fps, lambda t: (40 + 130 * t, 60)))
+        st = steady.for_shot(steady.measure(clip), 0.5, 6.5)
+        assert st.known and st.shake < 1.0 and not st.steadied, (fps, st.shake)
+        assert ("even" in steady._file(clip).name) == (fps != "30000/1001") and steady._file(clip).exists()
+
+
+def test_shaky_clips_of_other_rates_come_out_steady():
+    def where(t):
+        return (60 + 3.4 * np.sin(2 * np.pi * 2.1 * t) + 2 * np.sin(2 * np.pi * 3.3 * t),
+                60 + 2.7 * np.sin(2 * np.pi * 1.7 * t + 1))
+    for fps in ("25", "50"):
+        clip = media.probe(_filmed_clip("shaky", fps, where))
+        st = steady.for_shot(steady.measure(clip), 0.5, 6.5)
+        assert st.shakes and st.steadied and 9 < st.shake < 11.5, (fps, st)
+        for preview in (False, True):
+            out = TMP / f"out-{fps}-{preview}.mp4"
+            size = (960, 540) if preview else (1280, 720)
+            render.render([render.Shot(clip, 0.5, 6.5, steady=st)], out,
+                          render.RenderOptions(width=size[0], height=size[1], fade_in=0, fade_out=0, hdr=False, codec="h264",
+                                               preview=preview))
+            after = _shake_in(out).shake
+            print(f"    {fps} pictures a second, {'the Preview' if preview else 'the video'}: shake {st.shake:.1f} -> {after:.1f}")
+            assert after < 0.25 * st.shake, (fps, preview, st.shake, after)
 
 
 if __name__ == "__main__":

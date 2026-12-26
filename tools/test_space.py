@@ -36,6 +36,7 @@ def clip_folder(key: str, days_ago: float) -> Path:
     (d / f"camera-v{space._current_versions()['camera']}.json").write_text("{}" * 100)
     (d / "motion-v1.npz").write_bytes(b"x" * 3000)     # measured the older way: no longer used
     (d / "motion-v2.npz").write_bytes(b"x" * 3000)
+    (d / "motion-even-v2.npz").write_bytes(b"x" * 3000)
     (d / PREVIEW).write_bytes(b"x" * 400_000)
     for i in range(5):
         (d / "stills" / f"{i:05d}.jpg").write_bytes(b"x" * 40_000)
@@ -61,6 +62,7 @@ def test_what_is_kept_and_what_is_cleared():
     freed = space.free(keep={listed.name})
     assert not (old / "stills").exists() and not (old / PREVIEW).exists()
     assert (old / "ai-1234.json").exists() and (old / "technical.json").exists() and (old / "motion-v2.npz").exists()
+    assert (old / "motion-even-v2.npz").exists()
     assert (new / "stills").exists() and (new / PREVIEW).exists()          # used 3 days ago
     assert (listed / "stills").exists() and (listed / PREVIEW).exists()
     assert not any((d / "motion-v1.npz").exists() for d in (old, new, listed))    # older versions: gone

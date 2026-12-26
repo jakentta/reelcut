@@ -14,9 +14,12 @@ from __future__ import annotations
 import atexit
 import base64
 import hashlib
+import http.client
 import json
+import logging
 import os
 import subprocess
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -25,6 +28,8 @@ from pathlib import Path
 
 from . import paths, win
 from .media import NO_WINDOW, Clip
+
+logger = logging.getLogger("reelcut")
 
 MODELS = ["qwen3-vl:8b-instruct", "qwen3-vl:4b-instruct"]
 MODEL_SIZES_GB = {"qwen3-vl:8b-instruct": 6.2, "qwen3-vl:4b-instruct": 3.3}
@@ -215,6 +220,7 @@ class OllamaServer:
         self.port = port
         self.url = f"http://127.0.0.1:{port}"
         self.proc: subprocess.Popen | None = None
+        self._starting = threading.Lock()
 
     def _call(self, path: str, body: dict | None = None, timeout: float = 600, method: str | None = None):
         data = json.dumps(body).encode() if body is not None else None
@@ -234,6 +240,11 @@ class OllamaServer:
     def start(self) -> None:
         if self.running():
             return
+        with self._starting:                   # (two jobs that ask at the same moment start it once)
+            if not self.running():
+                self._start()
+
+    def _start(self) -> None:
         env = dict(os.environ)
         env.update({
             "OLLAMA_HOST": f"127.0.0.1:{self.port}",
@@ -245,14 +256,15 @@ class OllamaServer:
             "OLLAMA_KEEP_ALIVE": "30m",
         })
         log = open(_log_file(), "ab")
-        self.proc = subprocess.Popen([str(paths.ollama_exe()), "serve"], env=env, stdout=log,
-                                     stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
-        win.ends_with_us(self.proc)        # also when Reelcut crashes
+        proc = subprocess.Popen([str(paths.ollama_exe()), "serve"], env=env, stdout=log,
+                                stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+        self.proc = proc
+        win.ends_with_us(proc)             # also when Reelcut crashes
         atexit.register(self.stop)
         for _ in range(120):
             if self.running():
                 return
-            if self.proc.poll() is not None:
+            if proc.poll() is not None:
                 raise AIError("The AI engine stopped as soon as it started. See ollama.log in Reelcut's logs folder.")
             time.sleep(0.5)
         raise AIError("The AI engine did not start within a minute.")
@@ -315,10 +327,22 @@ class OllamaServer:
             "options": {"temperature": 0, "seed": 0, "num_ctx": NUM_CTX, "num_predict": 200},
             "messages": messages,
         }
-        try:
-            return self._call("/api/chat", body, timeout=timeout)
-        except urllib.error.HTTPError as e:
-            raise AIError(f"The AI engine refused the request: {e.read().decode(errors='replace')[:300]}")
+        for again in (True, False):
+            try:
+                return self._call("/api/chat", body, timeout=timeout)
+            except urllib.error.HTTPError as e:
+                said = e.read().decode(errors="replace")[:300]
+                if e.code < 500 or not again:
+                    raise AIError(f"The AI engine refused the request: {said}")
+                logger.warning("the AI engine: %s", said)       # (its model stopped, say: asked again, it is loaded anew)
+            except TimeoutError:
+                raise AIError("The AI engine didn't answer for minutes. Try again: what it has done already is kept.")
+            except (OSError, http.client.HTTPException, ValueError) as e:
+                # It went away in the middle. Started again and asked once more, unless Reelcut itself stopped it.
+                if self.proc is None or not again:
+                    raise AIError("The AI engine stopped answering. Try again: what it has done already is kept.") from e
+                logger.warning("the AI engine went away: %s", e)
+                self.start()
 
 
 @dataclass

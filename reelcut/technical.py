@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 from dataclasses import asdict, dataclass
 
 import cv2
@@ -73,10 +74,12 @@ def _motion(a: np.ndarray, b: np.ndarray, orb, matcher):
 
 def analyse(clip: Clip, stills: Stills, progress=None) -> list[StillCheck]:
     cache = paths.cache_dir() / clip.key / "technical.json"
-    if cache.exists():
+    try:
         data = json.loads(cache.read_text())
         if data.get("version") == VERSION and len(data["checks"]) == len(stills.times):
             return [StillCheck(**c) for c in data["checks"]]
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        pass                                # none yet, or damaged by a power cut: checked (again)
 
     orb = cv2.ORB_create(nfeatures=800, fastThreshold=12)
     matcher = cv2.BFMatcher(cv2.NORM_HAMMING, crossCheck=True)
@@ -103,7 +106,9 @@ def analyse(clip: Clip, stills: Stills, progress=None) -> list[StillCheck]:
         prev_small = small
         if progress:
             progress((i + 1) / len(stills.times))
-    cache.write_text(json.dumps({"version": VERSION, "checks": [asdict(c) for c in checks]}))
+    tmp = cache.with_suffix(".part")
+    tmp.write_text(json.dumps({"version": VERSION, "checks": [asdict(c) for c in checks]}))
+    os.replace(tmp, cache)
     return checks
 
 

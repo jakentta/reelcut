@@ -365,5 +365,10 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
                    talking=None if saved.before_talking else saved.talking,
                    held=True)                  # as it was made: a change to one shot leaves the others alone
     if e.order in ("time", "buildup"):
+        as_saved, was = list(e.shots), e.active()
         edits.apply_order(e)
+        if any(s is not o for s, o in zip(e.active(), was)):
+            # Reelcut knows better now when some of the clips were filmed (media.right_clocks), or scores them
+            # differently: the edit comes back in the order it had all the same.
+            e.shots, e.order = as_saved, "custom"
     return e, kept
