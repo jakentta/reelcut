@@ -348,7 +348,7 @@ def test_the_video_shows_the_right_moment_at_each_speed():
     assert abs(len(_levels(out)) - (4 - 2 * 0.5) * FPS) <= 1
 
 
-def test_the_clip_sound_follows_small_speed_changes_only():
+def test_the_clip_sound_follows_small_speed_changes_and_those_set_by_hand():
     c = _test_clip()
     x = sound.decode(c.path, 1.0, 2.2, tempo=1.1)
     assert abs(len(x) / sound.RATE - 2.0) < 0.01                 # 2.2 s of the clip in 2 s
@@ -357,6 +357,12 @@ def test_the_clip_sound_follows_small_speed_changes_only():
     loud = np.abs(m.samples).mean(axis=1)
     first, second = loud[int(0.1 * sound.RATE): int(0.9 * sound.RATE)], loud[int(1.1 * sound.RATE): int(1.9 * sound.RATE)]
     assert first.mean() > 0.01 and second.max() < 1e-4, (first.mean(), second.max())
+    # At a speed set by hand it is heard, as high as it was recorded
+    shots = [render.Shot(c, 0.5, 4.5, speed=2.0, own_speed=True), render.Shot(c, 2.0, 3.0, speed=0.5, own_speed=True)]
+    m = sound.mix(shots, [render.Join(None, 0.0)], 4.0, "all", fade_in=0, fade_out=0, speech_of=lambda clip: [])
+    for a in (0.5, 2.5):
+        x = m.samples[int(a * sound.RATE): int((a + 1) * sound.RATE)].mean(axis=1)
+        assert abs(np.argmax(np.abs(np.fft.rfft(x * np.hanning(len(x))))) - 440) <= 1 and np.abs(x).max() > 0.05, a
 
 
 if __name__ == "__main__":

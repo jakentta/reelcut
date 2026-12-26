@@ -22,7 +22,7 @@ from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox,
                                QApplication, QComboBox, QDoubleSpinBox, QFrame, QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene,
-                               QGraphicsView, QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
+                               QGraphicsView, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
                                QScrollArea, QScrollBar, QSizePolicy, QSlider, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate,
                                QStyleOptionSlider, QTimeEdit, QToolButton, QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
@@ -346,8 +346,32 @@ THUMB_W, THUMB_H = 192, 108
 TILE_W, TILE_H = THUMB_W + 16, THUMB_H + 92
 
 
+def speaker(p: QPainter, r: QRectF, colour: QColor, loud: float) -> None:
+    """A loudspeaker that fills `r` (16 wide, 14 high): with two waves, with one when it is turned down, or crossed out
+    when nothing is heard."""
+    p.save()
+    p.translate(r.topLeft())
+    p.scale(r.width() / 16, r.height() / 14)
+    body = QPainterPath(QPointF(0.5, 4.6))
+    for x, y in ((3.6, 4.6), (7.6, 1.2), (7.6, 12.8), (3.6, 9.4), (0.5, 9.4)):
+        body.lineTo(x, y)
+    body.closeSubpath()
+    p.fillPath(body, colour)
+    p.setPen(QPen(colour, 1.5, Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    if loud <= 0:
+        p.drawLine(QPointF(10.4, 4.8), QPointF(14.8, 9.2))
+        p.drawLine(QPointF(14.8, 4.8), QPointF(10.4, 9.2))
+    else:
+        p.drawArc(QRectF(6.6, 4.2, 4.8, 5.6), -55 * 16, 110 * 16)
+        if loud >= 1:
+            p.drawArc(QRectF(5.0, 1.4, 10.0, 11.2), -55 * 16, 110 * 16)
+    p.restore()
+
+
 class ShotDelegate(QStyledItemDelegate):
     speed = Signal(object)          # the mark with its speed was clicked
+    sound = Signal(object)          # ... the one with its sound
 
     def __init__(self, strip: "ShotStrip"):
         super().__init__(strip)
@@ -371,6 +395,16 @@ class ShotDelegate(QStyledItemDelegate):
         mark = speedmod.badge(shot.speed) or "1×"
         w = QFontMetrics(font).horizontalAdvance(mark) + 12
         return QRectF(r.x() + 5 + THUMB_W - 52 - w - 4, r.y() + 5 + THUMB_H - 24, w, 19), mark
+
+    def sound_rect(self, r, font, shot) -> tuple[QRectF, str] | None:
+        """Where the loudspeaker is on a shot's picture (left of its number), and what stands beside it. None for a
+        shot without one."""
+        loud, by_hand = self.strip.sounds.get(id(shot), (None, False))
+        if loud is None:
+            return None
+        text = f"{loud:.0%}".replace("%", " %") if by_hand and loud not in (0, 1) else ""
+        w = 26 + (QFontMetrics(font).horizontalAdvance(text) + 6 if text else 0)
+        return QRectF(r.x() + 5 + THUMB_W - 34 - 6 - w, r.y() + 5 + 8, w, 22), text
 
     def paint(self, p: QPainter, option, index):
         shot: EditShot = index.data(Qt.ItemDataRole.UserRole)
@@ -424,6 +458,19 @@ class ShotDelegate(QStyledItemDelegate):
             f.setBold(True)
             p.setFont(f)
             p.drawText(nr, Qt.AlignmentFlag.AlignCenter, str(number))
+        # Whether its own sound is heard: click it to change that
+        mark = self.sound_rect(r, option.font, shot)
+        if mark is not None:
+            sr, text = mark
+            loud, by_hand = self.strip.sounds[id(shot)]
+            colour = ACCENT if by_hand else QColor("#b8bcc4")
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(0, 0, 0, 170))
+            p.drawRoundedRect(sr, 5, 5)
+            speaker(p, QRectF(sr.x() + 5, sr.y() + 4, 16, 14), colour, loud)
+            p.setFont(option.font)
+            p.setPen(colour)
+            p.drawText(sr.adjusted(26, 0, 0, 0), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
         # It came in with the clips added last
         if self.strip.fresh and shot.clip.key in self.strip.fresh:
             f = QFont(option.font)
@@ -493,9 +540,12 @@ class ShotDelegate(QStyledItemDelegate):
         p.restore()
 
     def editorEvent(self, event, model, option, index):
-        if (event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton
-                and self._on_speed(option, index, event.position())):
-            self.speed.emit(index.data(Qt.ItemDataRole.UserRole))
+        if event.type() == QEvent.Type.MouseButtonRelease and event.button() == Qt.MouseButton.LeftButton:
+            hit = next((signal for on, signal in ((self._on_speed, self.speed), (self._on_sound, self.sound))
+                        if on(option, index, event.position())), None)
+            self.strip.on_mark = hit is not None
+            if hit is not None:
+                hit.emit(index.data(Qt.ItemDataRole.UserRole))
         return super().editorEvent(event, model, option, index)
 
     def _on_speed(self, option, index, pos) -> bool:
@@ -503,10 +553,21 @@ class ShotDelegate(QStyledItemDelegate):
         r, _ = self.speed_rect(option.rect.adjusted(3, 3, -3, -3), option.font, shot)
         return r.adjusted(-4, -4, 4, 4).contains(QPointF(pos))
 
+    def _on_sound(self, option, index, pos) -> bool:
+        shot = index.data(Qt.ItemDataRole.UserRole)
+        mark = self.sound_rect(option.rect.adjusted(3, 3, -3, -3), option.font, shot)
+        return mark is not None and mark[0].adjusted(-2, -4, 2, 4).contains(QPointF(pos))
+
     def helpEvent(self, event, view, option, index):
-        if index.data(Qt.ItemDataRole.UserRole) is not None and self._on_speed(option, index, event.pos()):
-            QToolTip.showText(event.globalPos(), "The speed of this shot. Click to change it.", view)
-            return True
+        shot = index.data(Qt.ItemDataRole.UserRole)
+        if shot is not None:
+            loud = self.strip.sounds.get(id(shot), (None, False))[0]
+            for on, text in ((self._on_speed, "The speed of this shot. Click to change it."),
+                             (self._on_sound, f"This shot's own sound {'is heard' if loud else 'is not heard'} in the video. "
+                                              "Click to change that.")):
+                if on(option, index, event.pos()):
+                    QToolTip.showText(event.globalPos(), text, view)
+                    return True
         return super().helpEvent(event, view, option, index)
 
 
@@ -539,16 +600,20 @@ class ShotStrip(QListWidget):
     another order, are to be shown, and then a shot that was in view stays in its place on the screen."""
     toggled = Signal(object)        # EditShot
     reordered = Signal(list)        # EditShots in their new order
-    chosen = Signal(object)         # EditShot clicked
-    speed = Signal(object)          # EditShot whose speed is to be changed (its mark, or the right mouse button)
+    chosen = Signal(object)         # EditShot clicked (but not on one of its marks)
+    speed = Signal(object)          # EditShot whose speed is to be changed (its mark was clicked)
+    sound = Signal(object)          # ... whose sound is
+    menu = Signal(object)           # EditShot under the right mouse button
     stepped = Signal(object)        # EditShot come to with the arrow keys
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self._tick: EditShot | None = None      # the shot on whose tick box the mouse button went down
+        self.on_mark = False                    # the last click was on a mark, which opens a menu
         self.numbers: dict[int, int] = {}
         self.tags: dict[int, str] = {}
         self.badges: dict[int, tuple[str, bool]] = {}
+        self.sounds: dict[int, tuple[float, bool]] = {}     # how loud a shot's own sound is, and whether that was set by hand
         self.place: tuple[EditShot, int] | None = None      # see set_place
         self.fresh: set[str] = set()                        # the clips (their keys) that were added last
         self.setViewMode(QListView.ViewMode.ListMode)
@@ -565,17 +630,20 @@ class ShotStrip(QListWidget):
         self.setFixedHeight(TILE_H + 26)
         self.delegate = ShotDelegate(self)
         self.delegate.speed.connect(self.speed)
+        self.delegate.sound.connect(self.sound)
         self.setItemDelegate(self.delegate)
         # (What a click does can fill the row anew before it ends, so it can end on no shot.)
-        self.itemClicked.connect(lambda it: it is not None and self.chosen.emit(it.data(Qt.ItemDataRole.UserRole)))
+        self.itemClicked.connect(lambda it: it is not None and not self.on_mark
+                                 and self.chosen.emit(it.data(Qt.ItemDataRole.UserRole)))
 
     def tag(self, shot) -> str:
         return self.tags.get(id(shot), "")
 
     def set_shots(self, shots: list[EditShot], numbers: dict[int, int], tags: dict[int, str], selected=None,
-                  badges: dict[int, tuple[str, bool]] | None = None):
-        """badges: a word shown on the picture (bottom left), and whether it is good news."""
-        self.numbers, self.tags, self.badges = numbers, tags, badges or {}
+                  badges: dict[int, tuple[str, bool]] | None = None, sounds: dict[int, tuple[float, bool]] | None = None):
+        """badges: a word shown on the picture (bottom left), and whether it is good news. sounds: see there (none for a
+        shot without a loudspeaker on it)."""
+        self.numbers, self.tags, self.badges, self.sounds = numbers, tags, badges or {}, sounds or {}
         old = self.shots()
         self.blockSignals(True)
         if len(old) != len(shots) or any(a is not b for a, b in zip(old, shots)):
@@ -696,7 +764,7 @@ class ShotStrip(QListWidget):
     def contextMenuEvent(self, e):
         it = self.itemAt(e.pos())
         if it is not None:
-            self.speed.emit(it.data(Qt.ItemDataRole.UserRole))
+            self.menu.emit(it.data(Qt.ItemDataRole.UserRole))
 
     def wheelEvent(self, e):
         d = e.angleDelta()
@@ -800,7 +868,7 @@ class Timeline(QWidget):
                         break
                     t = t % dur          # the song starts again
                 v = float(peaks[min(len(peaks) - 1, int(t / music.STEP))])
-                if in_video and self.song_end == "fade" and self.total - self._t(x) < 3 and self.song.duration > self.total:
+                if in_video and self.song_end == "fade" and self.total - self._t(x) < 3 and self.song.duration > self.total + 0.05:
                     v *= max(0.0, (self.total - self._t(x)) / 3)
                 p.setPen(QPen(QColor("#7fb77e") if in_video else QColor("#4a4d52"), 1.4))
                 p.drawLine(QPointF(x, mid - v * half), QPointF(x, mid + v * half))
@@ -850,8 +918,10 @@ class Timeline(QWidget):
                 x = self._x(b.drop + k * b.duration)
                 p.setPen(QPen(QColor("#f2c14e"), 1.5, Qt.PenStyle.DotLine))
                 p.drawLine(QPointF(x, top), QPointF(x, bottom))
-                p.drawText(QRectF(x + 3, top, 120, 12), Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop,
-                           "big moment")
+                fm = p.fontMetrics()
+                r = QRectF(x + 2, top, fm.horizontalAdvance("big moment") + 8, fm.height())
+                p.fillRect(r, QColor(29, 31, 34, 215))      # (or it can't be read on the waveform)
+                p.drawText(r, Qt.AlignmentFlag.AlignCenter, "big moment")
                 k += 1
                 if b.duration <= 0:
                     break
@@ -1378,13 +1448,25 @@ class Hints(QLabel):
 
     def __init__(self, *parts: str, parent=None):
         super().__init__(" · ".join(parts), parent)
-        self.parts = parts
         self.setStyleSheet("color:#9aa0a8;")
-        self.setToolTip(self.text())
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)        # (never in the way)
+        self.parts: tuple[str, ...] = ()
+        self.say(*parts)
+
+    def say(self, *parts: str):
+        """Other hints from now on."""
+        if parts != self.parts:
+            self.parts = parts
+            self.setToolTip(" · ".join(parts))
+            self._fit()
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._fit()
+
+    def _fit(self):
+        if not self.parts:
+            return
         self.ensurePolished()
         wide = self.fontMetrics().horizontalAdvance
         fits = (" · ".join(self.parts[:n]) for n in range(len(self.parts), 0, -1))
@@ -1393,8 +1475,81 @@ class Hints(QLabel):
             self.setText(text)
 
 
+class Rows(QWidget):
+    """Rows of controls, one under the other, or two side by side where there is room for that: what is above them then
+    has more. The rows say what they are about ("Speed of this shot:"), and in less words ("Speed:") where that makes room
+    for two. (Each is a widget of its own; the ones that are hidden take no place.)"""
+    BESIDE = 24                     # between two side by side
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.rows: list[QWidget] = []
+        self.names: list[QLabel] = []       # what each of them is about ...
+        self.words: list[str] = []          # ... in full
+        self.wide = 0                       # how much room there is: that of the part around it (see Under)
+        self.short, self._placed = False, None
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(self.BESIDE)
+
+    def add(self, name: QLabel, lay: QHBoxLayout) -> QWidget:
+        """`name` is the first thing in the row."""
+        lay.setContentsMargins(0, 0, 0, 0)
+        row = QWidget(self)             # (without this one around it, it would be a window of its own once shown)
+        row.setLayout(lay)
+        self.rows.append(row)
+        self.names.append(name)
+        self.words.append(name.text())
+        return row
+
+    def call(self, row: QWidget, words: str) -> None:
+        """Another name for a row."""
+        self.words[self.rows.index(row)] = words
+
+    def arrange(self) -> None:
+        """Puts them in their places, for the room there is and the rows that are to be seen."""
+        shown = [i for i, r in enumerate(self.rows) if not r.isHidden()]
+        self.setVisible(bool(shown))
+        if not shown:
+            return
+
+        def called(short: bool) -> list[str]:
+            return [re.sub(r" of [^:]*:", ":", x) if short else x for x in self.words]
+
+        def widest(short: bool) -> int:
+            self.names[0].ensurePolished()
+            wide = self.names[0].fontMetrics().horizontalAdvance
+            return max(wide(x) for i, x in enumerate(called(short)) if i in shown) + 2
+        # What a row needs beside its name (that has the same width in all of them: the sliders stand above each other)
+        # (A row counts its name at the least width it was given, also if the words need more.)
+        rest = max(self.rows[i].minimumSizeHint().width() - (self.names[i].minimumWidth() or self.names[i].minimumSizeHint().width())
+                   for i in shown)
+        n, short = next(((2, s) for s in (False, True) if len(shown) > 1 and self.wide >= 2 * (rest + widest(s)) + self.BESIDE),
+                        (1, False))
+        for name, text in zip(self.names, called(short)):
+            name.setMinimumWidth(widest(short))
+            if name.text() != text:
+                name.setText(text)
+        self.short = short
+        if self._placed == (n, shown):
+            return
+        self._placed = n, shown
+        for r in self.rows:
+            self.grid.removeWidget(r)
+        for at, i in enumerate(shown):
+            self.grid.addWidget(self.rows[i], at // n, at % n)
+        for k in range(2):
+            self.grid.setColumnStretch(k, 1 if k < n else 0)
+
+
 class Under(QScrollArea):
     """What is under the picture. It scrolls when the picture is pulled down over it."""
+    wide = Signal(int)              # how much room there is from side to side, also when it has to scroll
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        if e.oldSize().width() != e.size().width():
+            self.wide.emit(e.size().width() - self.verticalScrollBar().sizeHint().width())
 
 
 class PictureSplit(QSplitter):
@@ -1626,14 +1781,15 @@ class Player(QWidget):
         self._finished = over
 
     def show_shot(self, path: Path, start: float, end: float, caption: str, rate: float = 1.0, at: float | None = None,
-                  go_on: bool = False):
+                  go_on: bool = False, volume: float = 1.0):
         """Plays from `start` to `end`, or from `at` in between. `go_on`: when it is playing already, it just goes on (it
-        ends elsewhere now, or plays at another speed)."""
+        ends elsewhere now, or plays at another speed). `volume`: how loud, 1 (as recorded) at most."""
         if go_on and self.mode == "shot" and self.source == path and self._pending is None and \
                 self.media.isPlaying() and start <= self.place < end - 0.1:
             self.window_ = (start, end)
             self.caption.setText(caption)
             self.media.setPlaybackRate(rate)
+            self.audio.setVolume(volume)
             self._duration(self.media.duration())
             return
         self.mode = "shot"
@@ -1642,10 +1798,10 @@ class Player(QWidget):
         self.marks = []
         self.caption.setText(caption)
         self.said.clear()
-        self._load(path, self._from, True, rate)
+        self._load(path, self._from, True, rate, volume)
 
     def show_still(self, path: Path, start: float, end: float, at: float, caption: str, rate: float = 1.0,
-                   on: bool = False):
+                   on: bool = False, volume: float = 1.0):
         """One picture of a shot, standing still: the one at the yellow bar while that is pulled. The play
         button then plays the shot from `start` to `end`, or with `on` from this picture on."""
         if self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
@@ -1657,11 +1813,12 @@ class Player(QWidget):
         self.caption.setText(caption)
         self.said.clear()
         if self.source != path:
-            self._load(path, at, False, rate)
+            self._load(path, at, False, rate, volume)
         else:
             self._set_comparing(False)
             self.stack.setCurrentWidget(self.video)
             self.media.setPlaybackRate(rate)
+            self.audio.setVolume(volume)
             self._duration(self.media.duration())
         self._finished, self._on = True, on     # (as after playing it: play begins at its start)
         self._tell(at)
@@ -1762,12 +1919,13 @@ class Player(QWidget):
         self.slider.setEnabled(not on)
         self.time.setEnabled(not on)
 
-    def _load(self, path: Path, at: float, play: bool, rate: float = 1.0):
+    def _load(self, path: Path, at: float, play: bool, rate: float = 1.0, volume: float = 1.0):
         self._finished = self._on = self.stands_in = False
         self._still = self._next_still = self._aim = None
         self._still_due.stop()
         self._set_comparing(False)
-        self.media.setPlaybackRate(rate)          # a shot at its own speed; the Preview has it built in
+        self.media.setPlaybackRate(rate)          # a shot at its own speed (and its pitch); the Preview has it built in
+        self.audio.setVolume(volume)              # ... and so for how loud it is
         self.stack.setCurrentWidget(self.video)
         if self.source != path:
             self.video.keep_picture()
@@ -1843,6 +2001,11 @@ class Player(QWidget):
         """How fast the shot plays, from now on (while its speed is being chosen)."""
         if self.mode == "shot":
             self.media.setPlaybackRate(rate)
+
+    def set_volume(self, volume: float):
+        """How loud the shot plays, from now on."""
+        if self.mode == "shot":
+            self.audio.setVolume(volume)
 
     def toggle(self):
         if self.mode == "compare":           # play: back to the Preview or the shot, playing

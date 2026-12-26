@@ -211,6 +211,38 @@ def test_the_clips_own_sound():
     assert "shot-1-sound-1" in tracks("speech", lambda c: None)[1][0]
 
 
+def test_the_sound_of_a_single_shot():
+    a = clip()
+    shots = [Shot(a, 2.0, 6.0), Shot(a, 10.0, 14.0, volume=2.0), Shot(a, 20.0, 24.0, volume=0.0), Shot(a, 30.0, 34.0, sound="all"),
+             Shot(a, 40.0, 42.0, speed=0.5, own_speed=True, volume=4.0), Shot(a, 50.0, 54.0, volume=0.3)]
+    joins = [CUT] * 5
+    spoken = {a.key: [(0.0, 26.0), (39.0, 60.0)]}               # (in all of them but the fourth)
+
+    def levels(mode, music=True, shots=shots):
+        opts = options(joins, **({"music": Path(r"C:\music\song.mp3")} if music else {}))
+        seq = read(shots, opts, mode, 100.0 if music else None, lambda c: spoken[c.key])
+        found = {int(e.get("id").split("-")[1]): e for e in seq.iter("clipitem") if e.get("id").endswith("-sound-1")}
+        return {n: round(max([v for _, v in keys(e)] or [value(e, "level") or 1.0]), 3) for n, e in found.items() if n and
+                not e.get("id").startswith("music")}
+    # Louder, silent (not there at all), all of its sound in a video with speech only, the loudest Premiere has, quieter
+    for music in (True, False):
+        assert levels("speech", music) == {1: 1.0, 2: 2.0, 4: 1.0, 5: 3.981, 6: 0.3}, levels("speech", music)
+    # Only what was chosen for one shot, when the clips' sound isn't used
+    assert levels("off") == {4: 1.0}
+    # Its own sound, wanted by itself, is as loud beside the music as without it; that of the others is under it
+    e = {x.get("id"): x for x in read(shots, options(joins, music=Path(r"C:\music\song.mp3")), "all", 100.0,
+                                      lambda c: []).iter("clipitem")}
+    assert value(e["shot-4-sound-1"], "level") is None and abs(value(e["shot-1-sound-1"], "level") - sound.UNDER_MUSIC) < 1e-6
+    # At another speed a shot sounds higher or lower there, and that is said - only if it is heard
+    opts = options(joins)
+    said = lambda c: spoken[c.key]                                                              # noqa: E731
+    assert cutlist.off_pitch(shots, opts, "speech", said) and not cutlist.off_pitch(shots, opts, "off", said)
+    silent = [replace(s, volume=0.0) if s.speed != 1 else s for s in shots]
+    assert not cutlist.off_pitch(silent, opts, "speech", said) and not cutlist.off_pitch(shots[:4], options(joins[:3]), "all", said)
+    assert not cutlist.off_pitch(shots, opts, "speech", lambda c: [])                         # (nobody speaks in it)
+    assert not cutlist.off_pitch([replace(shots[4], volume=None, own_speed=False)], options([]), "all", said)
+
+
 def test_the_music():
     song = Path(r"C:\music\song.mp3")
     shots = [Shot(clip(), 5.0 * i, 5.0 * i + 5.0) for i in range(5)]

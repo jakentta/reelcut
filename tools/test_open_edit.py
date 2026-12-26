@@ -65,6 +65,16 @@ def make_clips() -> list[Path]:
     return out
 
 
+def with_sound(clips: list[Path]) -> list[Path]:
+    """The first two made-up clips get a tone for sound; the third stays silent, like a drone's."""
+    for f in clips[:2]:
+        tmp = f.with_name("new.mp4")
+        subprocess.run([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-y", "-i", str(f), "-f", "lavfi", "-i",
+                        "sine=f=300:d=20", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", str(tmp)], check=True)
+        tmp.replace(f)
+    return clips
+
+
 def wait(cond, what: str, seconds: float = 90):
     t = time.time()
     while not cond():
@@ -476,8 +486,55 @@ def songs(clips):
     assert len(problems) == 1 and "not a song" in problems[0], problems
     assert w.song.path == files[1] and "song b" in w.music_label.text(), w.music_label.text()
     problems.clear()
-    assert w.close()
     print("ok   the song chosen last is the one used")
+
+    # A song that is longer than the footage: that is said, and the music fades out at the end of the video. So it is in
+    # the edit opened again as well, also once an option was changed in it.
+    long = HOME / "a long song.wav"
+    subprocess.run([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-y", "-stream_loop", "4", "-i", str(files[1]), "-c", "copy",
+                    str(long)], check=True)
+    w._load_song(long)
+    wait(lambda: w.song.path == long and quiet(w), "the long song", 20)
+    w.len_song.setChecked(True)
+
+    def short_of(song, pinned=""):
+        told = w.length_info.text()
+        assert "not enough good footage for 1:40" in told and f"will be {rapp.mmss(w.edit.total())}" in told, (song, pinned, told)
+        assert w._music_options()["music_fade_out"] == 3.0 and w.end_fade.isEnabled() and w.end_cut.isEnabled()
+    short_of("chosen")
+    w.end_cut.click()                                   # (how it ends can be chosen here too)
+    assert w._music_options()["music_fade_out"] == 0.15
+    w.end_fade.click()
+    s = w.edit.active()[0]
+    w._by_hand(s, lambda: setattr(s, "exposure", 0.3))  # (something to come back to)
+    for pinned in (False, True):
+        if pinned:
+            w.target_box.setTime(QTime(0, 1, 40))
+            w.len_target.setChecked(True)
+            wait(lambda: w.target_box.settled and quiet(w), "the length")
+            w.pin_box.setChecked(True)
+        assert w.close()
+        w = window()
+        w.last_btn.click()
+        wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and w.song is not None and quiet(w), "the edit coming back")
+        short_of("opened again", pinned)
+        shots = [(s.start, s.end) for s in w.edit.active()]
+        w.steady_box.click()
+        w.slow_box.click()
+        wait(lambda: quiet(w), "the options")
+        assert w.edit.held and [(s.start, s.end) for s in w.edit.active()] == shots
+        short_of("after a change", pinned)
+        assert not pinned or w._target_seconds() == 100 and w.edit.pinned
+    # One that the video can be just as long as: it plays to its own end.
+    short = HOME / "a short song.wav"
+    subprocess.run([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-y", "-i", str(files[1]), "-t", "5", "-c", "copy", str(short)],
+                   check=True)
+    w._load_song(short)
+    wait(lambda: w.song.path == short and quiet(w), "the short song", 20)
+    w.len_song.setChecked(True)
+    assert abs(w.edit.total() - 5) < 0.05 and w._music_options()["music_fade_out"] == 0 and not w.end_fade.isEnabled(), w.edit.total()
+    assert w.close()
+    print("ok   a song longer than the footage is still told of when the edit is opened again")
 
 
 if __name__ == "__main__":

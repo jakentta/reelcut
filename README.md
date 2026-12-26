@@ -127,6 +127,11 @@ Drones record no sound, so with drone clips you hear only the music. Clips from 
 action camera have their own sound: Reelcut keeps what people say (or all of it, under the music)
 and lowers the music smoothly while someone speaks.
 
+The sound of a single shot can be set too: louder (up to four times), quieter or silent, and all of it or only
+what is said. Click the loudspeaker on the shot's picture and choose, or use the slider under the clip. So one shot
+can have its waves or its engine while the others keep only the speech, one loud bit can be turned down, or a
+single shot can be heard in a video that otherwise has only music.
+
 With music, every cut lands on a beat (or on the first beat of a bar, in the Calm style), and
 each dissolve lasts whole beats and finishes on its beat. Shots are a little longer where the
 music is quiet and shorter where it is loud, and "Best shot on the song's big moment" brings the
@@ -144,14 +149,15 @@ a second (a GoPro's slow-motion setting) play at half speed, whatever the pictur
 50 or 60 fps video that shows (nearly) every frame the camera took. That option shows only when
 there are such clips, and you can untick it. Shots in which someone speaks play at normal speed, so
 that you hear them; for the 100 and 120 fps clips one more tick slows those too, without their
-sound. Either way a shot keeps its length in the video: it shows less of its clip, or more. With cuts on
+sound (you can turn it on again for a single shot). Either way a shot keeps its length in the video: it shows less of its clip, or more. With cuts on
 the beat, a shot that a cut would trim a little plays up to 10 % faster instead, too little to notice, and
 keeps all of its moment.
 
 You can set any shot's speed yourself, from a quarter speed (0.25×) to 4 times as fast, to a hundredth:
 click the speed on its picture (1×, ½×) and choose one, or use the slider under the clip, or type the number
 next to it. The shot then plays at exactly that speed, when you click it and in the Preview as well as in the
-video. If its clip is too short for that, the shot gets shorter, not slower.
+video. If its clip is too short for that, the shot gets shorter, not slower. Its own sound goes with it, slower or
+faster but never higher or lower: voices stay the voices they are.
 
 When every shot is HLG (HDR) footage, the video stays HDR: 10-bit H.265 in HLG, labelled so
 that YouTube recognises it as HDR. Otherwise everything is converted to normal colour, with the
@@ -242,13 +248,15 @@ They hold your corrections, and only what is heard in the video. A timeline for 
 Want to go on in Adobe Premiere Pro? **Save as a timeline for Premiere Pro**, on the Video tab, saves a
 small file in the Output folder. In Premiere Pro, choose File > Import and pick it: you get the edit as a
 timeline with your original clips, every shot in its place to the frame, with its speed, the transitions,
-the window of a tall or square video, the music with its fades, and the clips' own sound.
+the window of a tall or square video, the music with its fades, and the clips' own sound, as loud as you set it.
 
 - The clips aren't copied, so leave them where they are.
 - The looks and colours, the steadying, the held exposure, the film texture and the text are not in it:
   such a file can't hold them. Reelcut tells you what your edit has of these.
 - Premiere Pro reads only dissolves, fades through black and wipes from such a file. Any other transition
   becomes a dissolve of the same length.
+- A shot at another speed sounds higher or lower there. To put that right, select it on the timeline, choose
+  Clip > Speed/Duration and tick "Maintain Audio Pitch".
 
 It was tried with Premiere Pro 2027. The file is the older Final Cut Pro 7 kind (XML), which some other
 editing programs open too; those haven't been tried.
@@ -695,6 +703,15 @@ words lower it only part of the way. Speech is found by Silero VAD, in the backg
 clip's small preview copy is made (a fifth of a second a clip, remembered). The shots' sound crossfades over the same dissolves as the picture, and
 speech is brought to an even level, whatever the camera recorded.
 
+**The sound of a single shot.** What you set for a shot counts from that even level: 100 % is as loud as the others,
+from there down to silent or up to 400 % (12 dB). What would then be too loud for a file is eased down around
+each peak instead of cut off, which would crackle. Turned up, or with "All of it" chosen for it, a shot isn't held under
+the music like the rest; and the music makes less room for a voice that you turned down. A shot of which nothing
+was heard (nobody speaks in it, or the clips' sound isn't used) is heard whole when you turn it up. The shot you click
+plays as loud as you set it too, but never louder than it was filmed: what is above that is heard in the Preview.
+There only the sound is made anew when nothing else has changed, which takes a second or two (the Preview's own pictures
+are used again, as they are). Subtitles, the list of what is said and the timeline for Premiere Pro go by it as well.
+
 **What is said, as text** (`reelcut\words.py`, `reelcut\saidtab.py`). The parts where the speech finder heard
 a voice are given to Parakeet TDT 0.6B v3 (8-bit, about 30 seconds at a time: with more around a sentence it
 hears better), run by ONNX Runtime on the processor, so the graphics card stays free for the other AI. On a
@@ -731,10 +748,11 @@ motion goes first, as it frees footage. By hand: any speed from 0.25 to 4, to a 
 before everything Reelcut chooses, and it is kept exactly: where the clip hasn't the footage for the
 shot's length at that speed, the shot gets shorter, and the window says so; a shot whose start and end
 you set yourself keeps them, so it gets longer or shorter by its speed. On the beat: where moving a cut onto a beat trimmed up to 10 % off a shot, the
-shot plays that much faster and keeps its whole moment, if that footage is still free. Within 10 % the
-clip's sound follows the picture at the same pitch (ffmpeg's `atempo`); a shot sped up or slowed
-down further is silent, since speech would sound wrong. So a shot with 0.6 seconds of speech or more
-in it keeps its speed, as long as the clips' own sound is used; with "All of it, under the music" so
+shot plays that much faster and keeps its whole moment, if that footage is still free. Up to 10 %, and
+at any speed you set yourself, the clip's sound follows the picture at the same pitch (ffmpeg's `atempo`, in steps
+of at most a half or double: in one larger step it leaves bits of the sound out). A shot that Reelcut
+itself slows down or speeds up more than that is silent, unless you turn its sound on. So a shot with 0.6 seconds of
+speech or more in it keeps its speed, as long as the clips' own sound is used; with "All of it, under the music" so
 does every shot that has sound (clips filmed at 100 or 120 fps only when someone speaks). Until a clip
 has been listened to, it counts as having speech. Slow motion shows each frame twice rather
 than blending them (blended frames look smeared), so a half-speed shot from a 60 fps clip moves
@@ -787,6 +805,7 @@ opens as it was left),
 it was set to), `tools\test_more_clips.py` (other clips for an edit that has been begun, and what was changed in it by hand
 stays), `tools\test_odd_clips.py` (files that are damaged, or a little out of the ordinary, and an AI engine that
 goes away in the middle), `tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
+`tools\test_shot_sound.py` (the sound of a single shot, in the window, the Preview and the video),
 `tools\test_start.py` (one window at a time, and a version that can't be loaded),
 `tools\test_update.py` (automatic updates, against a web server on this PC
 with a throw-away key, including the hidden install and roll-back scripts),

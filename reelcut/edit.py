@@ -48,7 +48,7 @@ Speed comes last (speed.py): a shot's speed doesn't change its length in the vid
 its clip it shows, so the edit is fitted at the clips' own speed, and then shots where the picture
 moves fast are slowed down, slow steady passes are sped up (when chosen), and a shot that a cut
 on the beat would trim a little plays up to 10 % faster instead, each as far as its clip has the
-footage. At another speed a shot's own sound isn't heard, so shots in which someone speaks keep theirs.
+footage. In Reelcut's slow motion a shot's own sound isn't heard, so shots in which someone speaks keep their speed.
 A speed the user set comes first instead, and is kept to exactly: such a shot is fitted at its speed,
 and where its clip hasn't the footage to be as long as it was, it is shorter in the video.
 """
@@ -62,6 +62,7 @@ import numpy as np
 
 from . import beats as beatmod
 from . import light, picker, to_camera
+from . import sound as soundmod
 from . import speed as speedmod
 from . import views as viewmod
 from .looks import Grade
@@ -116,6 +117,9 @@ class EditShot:
                                     # (a little faster, to keep its footage on the beat), "hand", "" (as filmed)
     speed_short: bool = False       # at the speed set by hand its clip hasn't the footage for its length: it is shorter
     unsped: float | None = None     # ... and this is how long it was in the video, to go back to
+    sound: str | None = None        # what is heard of its own sound, chosen by hand: "speech" or "all"; None = as in
+                                    # the whole video (Edit.clip_sound)
+    volume: float | None = None     # ... and how loud, set by hand (1 = as Reelcut makes it, 0 = silent); see own_sound
     unpulled: tuple | None = None   # start, end, speed and speed_why before it was set by hand, to go back to
     talk: "to_camera.Talk | None" = None   # someone talks to the camera in it: what is said, sentence by sentence
     whole_talk: "to_camera.Talk | None" = field(default=None, repr=False)   # ... all of it (`talk`: the part used)
@@ -1051,6 +1055,46 @@ def _at_speed(s: EditShot, v: float, act: list[EditShot], views: viewmod.Views) 
     s.speed_short, s.unsped = short, L if short else None
 
 
+def own_sound(edit: Edit, s: EditShot) -> tuple[str, float, str]:
+    """What is heard of a shot's own sound in the video ("speech", "all", or "off" when nothing is), how loud, and why
+    nothing is: "none" (its clip has no sound), "silent" (the user wants it so), "unused" (the clips' sound isn't used),
+    "speed" (Reelcut's slow motion, or sped up by it), "nobody" (only speech is used, and there is none in it). "soon": the
+    clip hasn't been listened to yet, so whether there is speech in it isn't known."""
+    if not s.clip.audio:
+        return "off", 0.0, "none"
+    kind, loud = soundmod.of_a_shot(edit.clip_sound, s.sound, s.volume, s.speed, s.speed_set is not None)
+    if kind == "off":
+        return kind, 0.0, "silent" if s.volume == 0 else "unused" if (s.sound or edit.clip_sound) == "off" else "speed"
+    if kind == "speech":
+        spans = (edit.speech or {}).get(s.clip.key)
+        if spans is None:
+            return kind, loud, "soon"
+        if not any(a < s.end and s.start < b for a, b in spans):
+            return "off", 0.0, "nobody"
+    return kind, loud, ""
+
+
+def set_volume_by_hand(edit: Edit, s: EditShot, v: float) -> None:
+    """How loud the user wants a shot's own sound to be (0 = silent). One of which nothing was heard is heard then, and
+    all of it: nobody speaks in it, or the clips' sound isn't used in this video."""
+    s.volume = v
+    if v > 0 and own_sound(edit, s)[2] in ("nobody", "unused"):
+        s.sound = "all"
+
+
+def choose_sound(edit: Edit, s: EditShot, kind: str | None) -> None:
+    """What the user wants to hear of a shot's own sound: "speech", "all" or nothing ("off"); None for Reelcut's own
+    choice."""
+    if kind is None:
+        s.sound = s.volume = None
+    elif kind == "off":
+        s.volume = 0.0
+    else:
+        s.volume = s.volume or None             # (it was silent)
+        same = soundmod.of_a_shot(edit.clip_sound, None, s.volume, s.speed, s.speed_set is not None)[0] == kind
+        s.sound = None if same else kind
+
+
 def speaks(edit: Edit, s: EditShot) -> bool | None:
     """Whether someone is heard speaking in this part of the clip (a cough or a single word doesn't count).
     None when the clip hasn't been listened to yet."""
@@ -1067,8 +1111,9 @@ def _speeds(edit: Edit, shots: list[EditShot] | None = None) -> None:
     or Reelcut's slow motion and speeding up when they are on. Slow motion goes first, as it frees footage.
     Shots from clips filmed at 100 or 120 fps are slowed when that is chosen, whatever the picture does.
 
-    A shot in which someone speaks keeps its own speed, as at any other its sound isn't heard; so does one
-    whose clip hasn't been listened to yet. (The user can choose to slow the 100 and 120 fps ones all the same.)"""
+    A shot in which someone speaks keeps its own speed, as its sound isn't heard at one of Reelcut's; so does one
+    whose clip hasn't been listened to yet. (The user can choose to slow the 100 and 120 fps ones all the same, and set
+    any shot to any speed: then its sound is heard.)"""
     act = edit.active()
     views = edit.views or viewmod.Views()
     motions = edit.motions or {}
@@ -1266,9 +1311,10 @@ def beat_lengths(edit: Edit, s: EditShot) -> np.ndarray | None:
 
 
 def touched(s: EditShot) -> bool:
-    """Whether the user has done something to this shot: ticked it or not, pulled it, or given it a look or a speed."""
+    """Whether the user has done something to this shot: ticked it or not, pulled it, or given it a look, a speed or a
+    sound."""
     return (s.user is not None or s.locked or bool(s.warmth)
-            or (s.exposure, s.window_at, s.speed_set) != (None, None, None))
+            or any(v is not None for v in (s.exposure, s.window_at, s.speed_set, s.sound, s.volume)))
 
 
 def carry_over(edit: Edit, old: Edit, clips: list[Clip] | None = None) -> None:
@@ -1306,8 +1352,8 @@ def carry_over(edit: Edit, old: Edit, clips: list[Clip] | None = None) -> None:
                     s.repeat_of = o
             used.add(id(o))
             continue
-        near.user, near.exposure, near.window_at, near.warmth, near.speed_set = (
-            o.user, o.exposure, o.window_at, o.warmth, o.speed_set)
+        for name in ("user", "exposure", "window_at", "warmth", "speed_set", "sound", "volume"):
+            setattr(near, name, getattr(o, name))
         used.add(id(near))
     if old.order == "custom":
         _order_as(edit, old)
@@ -1395,10 +1441,19 @@ def choose_new(edit: Edit, new: list[EditShot]) -> None:
 
 
 def _follow(edit: Edit) -> None:
+    """The shots stay as they are and the video is as long as they make it; the length that was set goes by that. One
+    that is pinned down is still what is wanted, and so is the song's: what the video is short of it is told."""
     edit.held = True
-    edit.shortfall, edit.unfit = 0.0, False
-    if edit.length_mode == "target" and edit.active():
+    if edit.length_mode == "target" and not edit.pinned and edit.active():
         edit.target = edit.total()
+    tell_length(edit)
+
+
+def tell_length(edit: Edit) -> None:
+    """Whether the video is shorter or longer than it was to be, with the shots it has now."""
+    L = edit.wanted_length()
+    missing = L - edit.total() if L and edit.active() else 0.0
+    edit.shortfall, edit.unfit = missing if missing > 0.05 else 0.0, missing < -0.05
 
 
 def _on_a_beat(edit: Edit) -> set[int]:

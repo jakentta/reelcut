@@ -276,7 +276,7 @@ def test_a_new_style_keeps_what_you_set():
     a, b, c, d = act[1], act[4], act[6], act[7]
     pull(old, a, a.start + 1.0, a.end + 2.5)
     edit.by_hand(old, b, lambda: setattr(b, "user", False))
-    c.exposure, c.warmth = 0.7, 0.4
+    c.exposure, c.warmth, c.sound, c.volume = 0.7, 0.4, "all", 0.35
     edit.by_hand(old, d, lambda: edit.set_speed_by_hand(old, d, 0.5))
     mine = (a.start, a.end)
     # The same clips, picked again for shorter shots: other shots, a little beside the old ones.
@@ -289,7 +289,7 @@ def test_a_new_style_keeps_what_you_set():
     assert len(kept) == 1 and (kept[0].start, kept[0].end) == mine
     assert not [s for s in new.active() if s.clip is b.clip and s.kind == "pick"]
     c2 = next(s for s in new.shots if s.clip is c.clip and s.kind == "pick")
-    assert (c2.exposure, c2.warmth) == (0.7, 0.4) and c2.user is None
+    assert (c2.exposure, c2.warmth, c2.sound, c2.volume) == (0.7, 0.4, "all", 0.35) and c2.user is None
     assert next(s for s in new.shots if s.clip is d.clip and s.kind == "pick").speed_set == 0.5
     assert abs(new.total() - 40) < 0.05 and len(new.shots) == len(old.shots)
 
@@ -466,6 +466,22 @@ def test_saved_and_reopened():
     assert d["pinned"] is True and abs(d["target"] - e.total()) < 1e-3
     e.pinned = False
     assert "pinned" not in project.snapshot(e, clips, "", None, (3840, 2160), "hevc", "hdr", Path("v.mp4"), [])
+
+
+def test_a_length_that_is_pinned_down_is_still_wanted():
+    """In an edit that is opened again the shots stay as they are when an option changes. What they are short of the song,
+    or of a length that is kept, is told all the same: the music fades out then, where it would end with the video."""
+    for mode, pinned, short in (("song", False, True), ("target", True, True), ("target", False, False), ("picks", False, False)):
+        e = fitted(4, DISSOLVES, 20.0)
+        total = e.total()
+        e.length_mode, e.target, e.music_length, e.pinned = mode, 90.0, 90.0, pinned
+        edit.keep(e)
+        assert e.held and abs(e.total() - total) < 1e-9 and not e.unfit
+        assert abs(e.shortfall - (90 - total if short else 0)) < 1e-6, (mode, pinned, e.shortfall)
+        assert e.target == (total if mode == "target" and not pinned else 90.0)
+        e.target = e.music_length = total - 1
+        edit.keep(e)
+        assert e.unfit == short and not e.shortfall
 
 
 def test_another_part_of_a_clip():

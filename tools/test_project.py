@@ -14,7 +14,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 import throwaway  # noqa: E402, F401 - (first: a Reelcut folder of its own)
-from reelcut import edit, paths, project, render, styles  # noqa: E402
+from reelcut import edit, paths, project, render, sound, styles  # noqa: E402
 from reelcut.titles import Titles  # noqa: E402
 from test_edit import DISSOLVES, clip, made_up_beats, make, shot  # noqa: E402
 
@@ -208,6 +208,48 @@ def test_speeds_are_kept_and_older_edits_had_none():
         old = project.load(f)
         assert (old.slow_motion, old.speed_up, old.beat_speed, old.slow_high_rate) == (False, False, False, False)
         assert old.slow_speech is False
+
+
+def test_the_sound_of_a_shot_is_kept_and_older_edits_had_none():
+    e = make(6)
+    for i, s in enumerate(e.shots):
+        e.shots[i].clip = replace(s.clip, audio=True)
+    e.clip_sound = "speech"
+    edit.fit(e)
+    a = e.active()
+    a[0].sound, a[1].volume, a[2].sound, a[2].volume, a[3].volume = "all", 2.4, "speech", 0.35, 0.0
+    a[4].speed_set = 0.5
+    edit.fit(e)
+    want = [(s.sound, s.volume) for s in e.shots]
+    clips = list({s.clip.key: s.clip for s in e.shots}.values())
+    with tempfile.TemporaryDirectory() as d:
+        video = Path(d) / "Reelcut 2026-12-26 10-00.mp4"
+        shots = [render.Shot(s.clip, s.start, s.end, speed=s.speed, own_speed=s.speed_set is not None, sound=s.sound,
+                             volume=s.volume) for s in e.active()]
+        data = project.snapshot(e, clips, "", None, (3840, 2160), "hevc", "hdr", video, shots, clip_sound="speech")
+        f = project.save(data, project.edit_file(video))
+        saved = project.load(f)
+        assert saved.clip_sound == "speech" and not saved.quiet_speeds
+
+        def again() -> edit.Edit:
+            base = make(6)
+            return project.restore(base, [s.clip for s in base.shots], project.load(f), found_all(saved))[0]
+        assert [(s.sound, s.volume) for s in again().shots] == want
+        assert [(v.get("sound"), v.get("volume"), v.get("own_speed")) for v in saved.video_shots][:5] == [
+            ("all", None, None), (None, 2.4, None), ("speech", 0.35, None), (None, 0.0, None), (None, None, True)]
+        assert project.about(f)["by_hand"] == 5 == sum(edit.touched(s) for s in e.shots)
+        # Nothing that can't be: a hand-edited file, or a later version's
+        used = [s for s in data["shots"] if s.get("sound") or s.get("volume") is not None]
+        used[0]["sound"], used[1]["volume"], used[2]["volume"] = "loud", 99, -1
+        project.save(data, f)
+        got = again().active()
+        assert (got[0].sound, got[1].volume, got[2].volume) == (None, sound.LOUDEST, 0.0)
+        # Version 0.23 and older: no sound of its own for a shot, and none was heard at a speed set by hand
+        for s in data["shots"]:
+            s.pop("sound", None), s.pop("volume", None)
+        del data["sound_at_any_speed"]
+        project.save(data, f)
+        assert project.load(f).quiet_speeds and all((s.sound, s.volume) == (None, None) for s in again().shots)
 
 
 def test_changed_moments_are_kept_as_in_the_video():

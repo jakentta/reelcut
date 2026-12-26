@@ -184,11 +184,11 @@ def main():
         return w.strip.delegate.speed_rect(tile(shot).adjusted(3, 3, -3, -3), o.font, shot)[0].center().toPoint()
 
     def choose(name):
-        base.wait(lambda: getattr(w, "speed_menu", None) is not None and w.speed_menu.isVisible(), "the speeds", 10)
-        now = [a.text() for a in w.speed_menu.actions() if a.isChecked()]
-        next(a for a in w.speed_menu.actions() if a.text() == name).trigger()
-        w.speed_menu.close()
-        w.speed_menu = None
+        base.wait(lambda: getattr(w, "shot_menu", None) is not None and w.shot_menu.isVisible(), "the speeds", 10)
+        now = [a.text() for a in w.shot_menu.actions() if a.isChecked()]
+        next(a for a in w.shot_menu.actions() if a.text() == name).trigger()
+        w.shot_menu.close()
+        w.shot_menu = None
         events()
         return now
     other = next(x for x in w.edit.active() if x is not s)
@@ -214,7 +214,7 @@ def main():
     r = tile(s)
     QTest.mouseClick(w.strip.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(r.x() + 100, r.y() + 60))
     events()
-    assert getattr(w, "speed_menu", None) is None
+    assert getattr(w, "shot_menu", None) is None
     if os.environ.get("REELCUT_PICTURE"):
         w.grab().save(os.environ["REELCUT_PICTURE"])
     print("ok   a shot's speed, chosen on its picture")

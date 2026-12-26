@@ -25,13 +25,13 @@ os.environ["QT_QPA_PLATFORM"] = "offscreen:configfile=screen.json"
 
 import test_open_edit as base  # noqa: E402 - (first: it sets the throw-away folder)
 from PySide6.QtCore import QPoint, QRectF, Qt  # noqa: E402
-from PySide6.QtGui import QFont, QFontMetricsF, QPainter  # noqa: E402
+from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPalette  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QLabel, QLineEdit, QScrollArea,  # noqa: E402
                                QStackedLayout, QTabBar, QWidget)
 from test_undo import make_song  # noqa: E402
 
-from reelcut import askbox, finder, library, space, spacebox  # noqa: E402
+from reelcut import askbox, finder, library, sound, space, spacebox  # noqa: E402
 
 # A wide screen at 150 %, full HD, a laptop with full HD at 150 %, and less than any screen has (each less the taskbar).
 SIZES = (WIDE, 912), (1920, 1010), (1280, 641), (1024, 480)
@@ -54,8 +54,24 @@ def placed(lay):
             yield from placed(it.layout())
 
 
+def bright(c) -> float:
+    """How bright a colour is on the screen, as the rules for readable pages count it (WCAG)."""
+    r, g, b = (x / 12.92 if x <= 0.04045 else ((x + 0.055) / 1.055) ** 2.4 for x in c.getRgbF()[:3])
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def stands_out(p: QPalette) -> float:
+    """How well the hint in an empty text field can be read (1 = not at all; the rules ask for 4.5)."""
+    ink, paper = p.color(QPalette.ColorRole.PlaceholderText), p.color(QPalette.ColorRole.Base)
+    a = ink.alphaF()
+    ink.setRgbF(*(x * a + y * (1 - a) for x, y in zip(ink.getRgbF()[:3], paper.getRgbF()[:3])))
+    light, dark = sorted((bright(ink), bright(paper)), reverse=True)
+    return (light + 0.05) / (dark + 0.05)
+
+
 def faults(top: QWidget) -> list[str]:
-    """Parts that lie on each other, stick out of their place, or have less room than their words need."""
+    """Parts that lie on each other, stick out of their place, have less room than their words need, or so much that the words
+    float far from what they belong to; and hints in text fields that can't be read."""
     out = []
     for w in [top, *top.findChildren(QWidget)]:
         if not w.isVisible():
@@ -72,8 +88,14 @@ def faults(top: QWidget) -> list[str]:
         if isinstance(w, QScrollArea) and w.horizontalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOff:
             if w.widget().width() > w.viewport().width() + 1:
                 out.append(f"{w.widget().width() - w.viewport().width()} points at the right can't be reached")
+        if isinstance(w, QLineEdit) and w.placeholderText() and stands_out(w.palette()) < 4.5:
+            out.append(f"the hint “{w.placeholderText()}” can hardly be read ({stands_out(w.palette()):.1f})")
         need = 0
         if isinstance(w, QLabel) and w.text() and w.pixmap().isNull():
+            high = w.heightForWidth(w.width()) if w.wordWrap() else w.sizeHint().height()
+            if (w.alignment() & Qt.AlignmentFlag.AlignVCenter and not w.alignment() & Qt.AlignmentFlag.AlignHCenter
+                    and w.height() > high + 40):
+                out.append(f"{name(w)} floats in the middle of {w.height()} points, and needs {high}")
             if w.wordWrap():
                 if w.heightForWidth(w.width()) > w.height() + 1:
                     out.append(f"{name(w)} is {w.height()} high, and needs {w.heightForWidth(w.width())}")
@@ -121,6 +143,14 @@ def look(w, what: str, sizes=SIZES):
         w.resize(*size)
         events()
         assert (w.width(), w.height()) == size, (what, size, "can't be made that small", w.minimumSizeHint())
+        if w.selected is not None:              # (as when the shots are chosen anew: what can be changed in this one goes
+            s = w.selected                      # and comes back at once)
+            w._select(None)
+            w._select(s)
+            events()
+        under = w.picture_split.area
+        over = under.widget().width() - under.viewport().width() if under.isVisible() else 0
+        assert over <= 0 or size == SIZES[-1], (what, size, f"{over} points of what is under the picture are out of sight")
         for i in range(tabs.count()) if tabs.isVisible() else (was,):
             tabs.setCurrentIndex(i)
             events(4)
@@ -171,7 +201,11 @@ def edit_page(w):
     s = w.edit.active()[1]
     w._select(s)
     w._set_speed(s, 0.35, play=False)           # (it says that it won't be smooth: the longest words there are)
+    w._choose_sound(s, None, volume=2.4)
     look(w, "a shot chosen")
+    w._select(next(x for x in w.edit.active() if not x.clip.audio))
+    look(w, "a silent clip")
+    w._select(s)
     w._show_details(True)
     w._load_song(make_song("drums.wav", 120, 40))
     base.wait(lambda: w.edit.beat is not None and base.quiet(w), "the beat")
@@ -346,7 +380,9 @@ if __name__ == "__main__":
         w = base.rapp.MainWindow()
         w.show()
         events()
-        clips = base.make_clips()
+        clips = base.with_sound(base.make_clips())
+        sound.SpeechFinder = lambda: None                   # (a stand-in: someone speaks in every clip with sound)
+        sound.speech = lambda clip, finder=None, cancel=None: [(2.0, 6.0)] if clip.audio else []
         first_page(w, clips)
         w.start_analysis()
         look(w, "at work", [(WIDE, 912), (1024, 480)])

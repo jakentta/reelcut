@@ -103,6 +103,7 @@ def main() -> int:
             qapp.processEvents()
 
     def shot(name):
+        qapp.sendPostedEvents(None, QEvent.Type.LayoutRequest)      # (everything in its place first, as on the screen)
         w.grab().save(str(args.out / f"{name}.png"))
 
     def check(cond, text):

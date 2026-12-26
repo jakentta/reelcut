@@ -63,6 +63,9 @@ class Shot:
     warmth: float = 0.0      # this shot cooler (below 0) or warmer (above), on top of the video's look (looks.py)
     at: float = 0.5          # for a video of another shape: where the window sits (0 = left/top, 1 = right/bottom)
     speed: float = 1.0       # how fast it plays (2 = twice as fast, 0.5 = slow motion), see speed.py
+    own_speed: bool = False  # ... the user chose that speed: its own sound is heard at it (sound.of_a_shot)
+    sound: str | None = None        # what the user wants to hear of it ("speech" or "all"); None: as the whole video
+    volume: float | None = None     # ... and how loud (1 = as Reelcut makes it, 0 = silent)
 
     @property
     def length(self) -> float:
@@ -95,6 +98,11 @@ class RenderOptions:
     titles: "titles.Titles | None" = None   # text at the start and the end
     subtitles: list = field(default_factory=list)   # subtitles.Cue: drawn in the picture
     grade: looks.Grade = field(default_factory=looks.Grade)   # the colour looks and sliders (looks.py, film.py)
+
+
+# What of these changes only what is heard, and not a single picture (see sound_anew)
+SOUND_OF_A_SHOT = ("own_speed", "sound", "volume")
+SOUND_OPTIONS = ("music", "music_fade_in", "music_fade_out", "soundtrack")
 
 
 def can_be_hdr(shots: list[Shot]) -> bool:
@@ -362,6 +370,26 @@ def _frame_counts(shots: list[Shot], joins: list[Join], fps: Fraction) -> list[i
     return out
 
 
+def _sound(opts: RenderOptions, n: int, length: float) -> tuple[list[str], list[str], list[str]]:
+    """The video's sound, which is input number `n`: how ffmpeg reads it, the steps it goes through, and how it is
+    written. (Nothing at all for a video without sound.)"""
+    if opts.soundtrack:
+        read = ["-f", "f32le", "-ar", str(SOUND_RATE), "-ac", "2", "-i", str(Path(opts.soundtrack).absolute())]
+        steps, name = [], f"{n}:a"
+    elif opts.music:
+        read = ["-stream_loop", "-1", "-i", str(Path(opts.music).absolute())]
+        chain, name = [f"atrim=0:{length:.3f}", "asetpts=PTS-STARTPTS"], "[aout]"
+        if opts.music_fade_in:
+            chain.append(f"afade=t=in:st=0:d={opts.music_fade_in:.3f}")
+        if opts.music_fade_out:
+            fo = min(opts.music_fade_out, length / 3)
+            chain.append(f"afade=t=out:st={length - fo:.3f}:d={fo:.3f}")
+        steps = [f"[{n}:a]{','.join(chain)}[aout]"]
+    else:
+        return [], [], []
+    return read, steps, ["-map", name, "-c:a", "aac", "-b:a", "128k" if opts.preview else "256k"]
+
+
 def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[list[str], float]:
     if not shots:
         raise ValueError("There are no shots to put in the video.")
@@ -380,16 +408,10 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
         if not opts.preview:
             cmd += ["-hwaccel", "cuda"]
         cmd += ["-ss", f"{s.start:.3f}", "-t", f"{s.source_length:.3f}", "-i", str(Path(_source(s, opts)).absolute())]
-    music_index = track_index = None
     inputs = len(shots)
-    if opts.soundtrack:
-        track_index = inputs
-        inputs += 1
-        cmd += ["-f", "f32le", "-ar", str(SOUND_RATE), "-ac", "2", "-i", str(Path(opts.soundtrack).absolute())]
-    elif opts.music:
-        music_index = inputs
-        inputs += 1
-        cmd += ["-stream_loop", "-1", "-i", str(Path(opts.music).absolute())]
+    heard, mixed, put_out = _sound(opts, inputs, length)
+    inputs += bool(heard)
+    cmd += heard
     cards = titles.cards(opts.titles, opts.width, opts.height, length, opts.hdr, luts_dir())
     for c in cards:
         cmd += ["-loop", "1", "-framerate", f"{fps.numerator}/{fps.denominator}", "-t", f"{c.end - c.start:.3f}",
@@ -435,19 +457,8 @@ def build_command(shots: list[Shot], out: Path, opts: RenderOptions) -> tuple[li
         fades.append(f"fade=t=out:st={length - opts.fade_out:.3f}:d={opts.fade_out:.3f}")
     final = [f"setparams={HDR_TAGS}", "format=p010le"] if opts.hdr else ["format=yuv420p"]
     parts.append(f"[{last}]{','.join(fades + final)}[vout]")
-    if music_index is not None:
-        chain = [f"atrim=0:{length:.3f}", "asetpts=PTS-STARTPTS"]
-        if opts.music_fade_in:
-            chain.append(f"afade=t=in:st=0:d={opts.music_fade_in:.3f}")
-        if opts.music_fade_out:
-            fo = min(opts.music_fade_out, length / 3)
-            chain.append(f"afade=t=out:st={length - fo:.3f}:d={fo:.3f}")
-        parts.append(f"[{music_index}:a]{','.join(chain)}[aout]")
-
-    cmd += ["-filter_complex", ";".join(parts), "-map", "[vout]"]
-    if music_index is not None or track_index is not None:
-        cmd += ["-map", "[aout]" if music_index is not None else f"{track_index}:a",
-                "-c:a", "aac", "-b:a", "128k" if opts.preview else "256k"]
+    parts += mixed
+    cmd += ["-filter_complex", ";".join(parts), "-map", "[vout]", *put_out]
     if opts.hdr:
         # H.264 cannot be 10-bit on the graphics card, so HDR is always H.265 (YouTube takes it).
         cmd += ["-c:v", "hevc_nvenc", "-profile:v", "main10", "-tag:v", "hvc1"]
@@ -548,6 +559,19 @@ def render(shots: list[Shot], out: Path, opts: RenderOptions, progress=None, can
             shutil.rmtree(_subtitle_dir(out), ignore_errors=True)
 
 
+def sound_anew(pictures: Path, shots: list[Shot], out: Path, opts: RenderOptions, cancel=None) -> Path:
+    """A video that is just like `pictures`, one made before, but for its sound: the pictures are taken over from there
+    as they are. A matter of a second, where making them all again takes the longer the more shots there are."""
+    length = video_length(shots, opts)
+    heard, mixed, put_out = _sound(opts, 1, length)
+    cmd = [str(paths.ffmpeg_tool("ffmpeg")), "-hide_banner", "-nostdin", "-y", "-progress", "pipe:1", "-nostats",
+           "-loglevel", "error", "-i", str(Path(pictures).absolute()), *heard]
+    if mixed:
+        cmd += ["-filter_complex", ";".join(mixed)]
+    cmd += ["-map", "0:v:0", "-c:v", "copy", *put_out, "-t", f"{length:.3f}", "-movflags", "+faststart", str(Path(out).absolute())]
+    return _run(cmd, length, out, opts, None, cancel)
+
+
 def _render(shots, out, opts, progress, cancel) -> Path:
     cmd, length = build_command(shots, out, opts)
     # The filter description goes in a file: with many shots it can pass Windows' limit on the
@@ -557,6 +581,14 @@ def _render(shots, out, opts, progress, cancel) -> Path:
     graph = luts_dir() / f"graph-{hashlib.sha1(str(out).encode()).hexdigest()[:10]}.txt"
     graph.write_text(cmd[i + 1], encoding="utf-8")
     cmd[i:i + 2] = ["-/filter_complex", graph.name]
+    try:
+        return _run(cmd, length, out, opts, progress, cancel)
+    finally:
+        graph.unlink(missing_ok=True)
+
+
+def _run(cmd: list[str], length: float, out: Path, opts: RenderOptions, progress, cancel) -> Path:
+    """Lets ffmpeg make `out`, and says why if it can't."""
     log = paths.logs_dir() / ("preview.log" if opts.preview else "render.log")
     with open(log, "w", encoding="utf-8") as errors:
         errors.write(subprocess.list2cmdline(cmd) + "\n\n")
@@ -572,10 +604,8 @@ def _render(shots, out, opts, progress, cancel) -> Path:
                 proc.kill()
                 proc.wait()
                 out.unlink(missing_ok=True)
-                graph.unlink(missing_ok=True)
                 raise Cancelled
         proc.wait()
-    graph.unlink(missing_ok=True)
     if proc.returncode != 0:
         out.unlink(missing_ok=True)
         said = log.read_text(encoding="utf-8", errors="replace").split("\n", 1)[-1]     # (after the command itself)

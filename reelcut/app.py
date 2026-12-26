@@ -39,8 +39,8 @@ from .askbox import AskBox
 from .saidtab import SaidTab
 from .start import setup_logging                 # noqa: F401 - (the window test starts here)
 from .version import VERSION
-from .widgets import (ACCENT, ClipBar, ClipList, Hints, LengthBox, NumberBox, PictureSplit, Player, ShotStrip, Timeline, UndoKeys,
-                      guard_wheel, mmss, picture_text, short_name)
+from .widgets import (ACCENT, ClipBar, ClipList, Hints, LengthBox, NumberBox, PictureSplit, Player, Rows, ShotStrip, Timeline,
+                      UndoKeys, guard_wheel, mmss, picture_text, short_name)
 
 log = logging.getLogger("reelcut")
 
@@ -60,6 +60,10 @@ STAGES = {
     "listen": (0.95, 0.96, "Listening to what is said to the camera"),
     "repeats": (0.96, 1.00, "Checking which moments show the same thing"),
 }
+
+
+# What can be heard of a single shot's own sound
+OWN_SOUND = {"speech": "Only speech", "all": "All of it", "off": "Silent"}
 
 
 class Job(QThread):
@@ -143,13 +147,23 @@ class Made(NamedTuple):
     opts: render.RenderOptions
     sound: str
 
+    def of(self, shots: list[render.Shot], but: tuple[str, ...] = ()) -> bool:
+        """Whether it was made of just these shots. `but`: what of them may be different."""
+        names = [f.name for f in fields(render.Shot) if f.name not in but]
+
+        def alike(a, b):
+            return all(getattr(a, n) is getattr(b, n) if n in ("clip", "steady", "hold") else
+                       getattr(a, n) == getattr(b, n) for n in names)
+        return len(self.shots) == len(shots) and all(map(alike, self.shots, shots))
+
     def same(self, shots: list[render.Shot], opts: render.RenderOptions, sound: str, there: bool = True) -> bool:
         """Whether a Preview of this would come out just the same. `there`: and its file is there."""
-        def alike(a, b):
-            return all(getattr(a, f.name) is getattr(b, f.name) if f.name in ("clip", "steady", "hold") else
-                       getattr(a, f.name) == getattr(b, f.name) for f in fields(render.Shot))
-        return (self.sound == sound and self.opts == opts and len(self.shots) == len(shots)
-                and all(map(alike, self.shots, shots)) and (not there or self.path.is_file()))
+        return self.sound == sound and self.opts == opts and self.of(shots) and (not there or self.path.is_file())
+
+    def looks_same(self, shots: list[render.Shot], opts: render.RenderOptions) -> bool:
+        """Whether it would show just the same pictures, and only sound different (and its file is there)."""
+        a, b = (replace(o, **dict.fromkeys(render.SOUND_OPTIONS)) for o in (self.opts, opts))
+        return a == b and self.of(shots, render.SOUND_OF_A_SHOT) and self.path.is_file()
 
 
 class MainWindow(QMainWindow):
@@ -190,6 +204,7 @@ class MainWindow(QMainWindow):
         self._plays_on = False                       # ... and the Preview was playing when the mouse went down on it
         self._speed_asked: tuple | None = None       # (a shot, the speed its slider was moved to a moment ago)
         self._speed_of: edits.EditShot | None = None # whose speed the slider and the number box show
+        self._quiet_speeds = False                   # the edit is of a version that heard nothing at a speed set by hand
         self.motion_progress: tuple[int, int] | None = None
         self._steadies: dict[tuple, steady.Steady] = {}
         self.cameras: dict[str, camera.Camera | None] = {}   # the camera's record of each frame (DJI), by clip key
@@ -820,10 +835,7 @@ class MainWindow(QMainWindow):
         self._sync_edit()
         sorted_now = self.edit.order != saved.order          # (its shots would go in another order now: they keep theirs)
         self._set_order_box(self.edit.order)
-        L = self.edit.wanted_length()
-        missing = (L - self.edit.total()) if L else 0
-        self.edit.shortfall = missing if missing > 0.05 else 0.0
-        self.edit.unfit = missing < -0.05
+        edits.tell_length(self.edit)
         edits.correct_light(self.edit, self.lights)
         self._show_size()
         self.refresh()
@@ -843,6 +855,7 @@ class MainWindow(QMainWindow):
             text.append(f"its shots are in the order they had; Reelcut would sort them differently now: to have that, choose “{how}” "
                         f"as the order")
         self.reopen_note = "; ".join(text)
+        self._quiet_speeds = saved.quiet_speeds
         self._whole = not notes
         self._note()
         # What is saved of it already stays as it is until something is changed: with a clip not found
@@ -1453,6 +1466,7 @@ class MainWindow(QMainWindow):
             self._listening = False
             with self._by_itself():
                 self._speeds_anew()
+            self._heard_at_speeds()
             return
         if p[0] == "copied":
             self._copied = True
@@ -1601,7 +1615,7 @@ class MainWindow(QMainWindow):
             rows = words.in_video(e.active(), e.starts(), self.words)
             where = ("" if not rows and (busy or not self._listed) else "Nothing is said in the video." if not rows else
                      "The clips' sound is turned off (on the tab Music and sound): nobody hears this in the video."
-                     if self._sound_mode() == "off" else "")
+                     if self._sound_mode() == "off" and not self._heard() else "")
         elif self.selected is None:
             rows, where = [], "Click a shot to see what is said in its clip."
         else:
@@ -1612,7 +1626,8 @@ class MainWindow(QMainWindow):
                      ": nothing is said." if found is not None else ": not written down."))
             if any(r.shot is None for r in rows) and any(r.shot is not None for r in rows):
                 where = f"Clip {short_name(c)} (what is grey isn't in the video):"
-        tab.set_rows(rows, where)
+        heard = {id(s) for s in e.active() if edits.own_sound(e, s)[0] != "off"}
+        tab.set_rows(rows, where, [r.shot is not None and id(r.shot) not in heard for r in rows])
 
     def _video_says(self, t: float):
         """The Preview has come to `t`: shows what is being said there."""
@@ -1725,7 +1740,7 @@ class MainWindow(QMainWindow):
         without = f" What is said in {listed(list(missing.values()))} could not be written down, so it isn't in them." if missing else ""
         if not cues:
             return "<br><br>There are no subtitles: " + (
-                "the clips' sound is turned off (on the tab Music and sound)." if mode == "off"
+                "the clips' sound is turned off (on the tab Music and sound)." if mode == "off" and not sound.wanted(shots, mode)
                 else "what is said could not be written down." if missing else "nothing is said in the video.")
         if "file" not in said:
             return without and f"<br><br>The subtitles are in the picture.{without}"
@@ -1807,6 +1822,7 @@ class MainWindow(QMainWindow):
                 self._restore_edit(a)
             else:
                 self.reopened = self.reopen_note = self.from_video = ""
+                self._quiet_speeds = False
                 self._origin = (self._origin[0] + 1, "choosing all the shots anew")
                 self._work = project.new_work()
                 if old is not None and not {c.path for c in old.clips} & {c.path for c in a.clips}:
@@ -1820,6 +1836,7 @@ class MainWindow(QMainWindow):
         self._show_status()
         if not self.is_busy("light"):           # (otherwise once it is done)
             self._exact_speeds()
+        self._heard_at_speeds()                 # (or once the clips have been listened to)
         then, self._then = self._then, None
         if then is not None:                    # (there is more to come for the edit that was opened)
             then()
@@ -1925,14 +1942,30 @@ class MainWindow(QMainWindow):
             return
         with self._by_itself():
             self.refit()
-        n = [str(i) for i, s in enumerate(e.active(), 1) if any(s is o for o in off)]
+        n = [i for i, s in enumerate(e.active(), 1) if any(s is o for o in off)]
         if n:
-            note = (f"shot {n[0]} now plays at just the speed you set for it" if len(n) == 1 else
-                    f"shots {', '.join(n[:-1])} and {n[-1]} now play at just the speed you set for them")
-            self.reopen_note = "; ".join(t for t in (self.reopen_note, note) if t)
-            self._show_folder()
-            with self._by_itself():             # (Undo comes back to it with that note)
-                self.refresh()
+            self._say_of_reopened(f"shot {n[0]} now plays at just the speed you set for it" if len(n) == 1 else
+                                  f"shots {_numbers(n)} now play at just the speed you set for them")
+
+    def _heard_at_speeds(self):
+        """Until version 0.24 a shot's own sound wasn't heard at a speed set by hand. In such an edit, opened again, it
+        is now, and that is said - once its clips have been listened to: mostly only speech is heard."""
+        e = self.edit
+        if e is None or not self._quiet_speeds or self._listening:
+            return
+        self._quiet_speeds = False
+        n = [i for i, s in enumerate(e.active(), 1) if s.speed_set is not None and edits.own_sound(e, s)[0] != "off"
+             and abs(s.speed - 1) > speed.SOUND_FOLLOWS + 1e-6]
+        if n:
+            self._say_of_reopened(f"shot {n[0]} is now heard at the speed you set for it, before it was silent" if len(n) == 1 else
+                                  f"shots {_numbers(n)} are now heard at the speed you set for them, before they were silent")
+
+    def _say_of_reopened(self, note: str):
+        """What is different in an edit of an older version, at the top."""
+        self.reopen_note = "; ".join(t for t in (self.reopen_note, note) if t)
+        self._show_folder()
+        with self._by_itself():                 # (Undo comes back to it with that note)
+            self.refresh()
 
     def _show_status(self):
         a = self.analysis
@@ -1993,8 +2026,8 @@ class MainWindow(QMainWindow):
         lay.setContentsMargins(0, 0, 0, 0)
         row = QHBoxLayout()
         row.addWidget(heading("Shots"))
-        row.addWidget(Hints("Tick or untick (or press Delete)", "drag to change the order", "click to play it and change it",
-                            "click its speed (1×, ½×) to change that"), 1)
+        self.shot_hints = Hints()
+        row.addWidget(self.shot_hints, 1)
         self.show_all = QCheckBox("Show all good footage")
         self.show_all.setToolTip("Also show further good stretches of the clips that are not in the video")
         self.show_all.toggled.connect(lambda _: self.refresh())
@@ -2005,7 +2038,9 @@ class MainWindow(QMainWindow):
         self.strip.reordered.connect(self._reordered)
         self.strip.chosen.connect(lambda s: self._select(s, play=True))
         self.strip.stepped.connect(self._stepped)
-        self.strip.speed.connect(self._speed_menu)
+        self.strip.speed.connect(lambda s: self._menu_for(s, self._speeds_to_choose))
+        self.strip.sound.connect(lambda s: self._menu_for(s, self._sounds_to_choose))
+        self.strip.menu.connect(lambda s: self._menu_for(s, self._shot_menu))
         QShortcut(QKeySequence(Qt.Key.Key_Delete), page, activated=self._leave_out,
                   context=Qt.ShortcutContext.WidgetWithChildrenShortcut)
         lay.addWidget(self.strip)
@@ -2049,51 +2084,11 @@ class MainWindow(QMainWindow):
             label.setMinimumSize(150, 2 * label.fontMetrics().lineSpacing())
             label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
             return label
-        row = QHBoxLayout()
-        self.bright_title = QLabel("Brightness of this shot:   darker")
-        row.addWidget(self.bright_title)
-        self.bright = QSlider(Qt.Orientation.Horizontal)
-        self.bright.setRange(-20, 20)                    # tenths of a stop
-        self.bright.setTickPosition(QSlider.TickPosition.TicksBelow)
-        self.bright.setTickInterval(10)                  # a mark at each whole stop, and the middle
-        pal = self.bright.palette()                      # no filled bar: the middle is "as filmed"
+        pal = QSlider().palette()                        # no filled bar: the middle is "as filmed"
         pal.setColor(QPalette.ColorRole.Highlight, QColor("#3a3f47"))
-        self.bright.setPalette(pal)
-        self.bright.setToolTip("Brighten or darken this shot, in stops (one stop doubles or halves the light)")
-        self.bright.valueChanged.connect(self._bright_moved)
-        row.addWidget(narrows(self.bright), 1)
-        self.bright_more = QLabel("brighter")
-        row.addWidget(self.bright_more)
-        row.addSpacing(16)
-        self.bright_label = QLabel("")
-        row.addWidget(wraps(self.bright_label), 2)
-        self.bright_auto = QPushButton("Reelcut's choice")
-        self.bright_auto.setToolTip("Undo your change to this shot's brightness")
-        self.bright_auto.clicked.connect(self._bright_reset)
-        row.addWidget(self.bright_auto)
-        lay.addLayout(row)
-        row = QHBoxLayout()
-        self.warm_title = QLabel("Colour of this shot:   cooler")
-        row.addWidget(self.warm_title)
-        self.warm = QSlider(Qt.Orientation.Horizontal)
-        self.warm.setRange(-20, 20)
-        self.warm.setTickPosition(QSlider.TickPosition.TicksBelow)
-        self.warm.setTickInterval(20)                    # a mark in the middle: as filmed
-        self.warm.setPalette(pal)
-        self.warm.setToolTip("For a shot that looks bluer or yellower than the others: the camera judges the "
-                             "colour of the light anew in each clip. Cooler is bluer, warmer is yellower.")
-        self.warm.valueChanged.connect(self._warm_moved)
-        row.addWidget(narrows(self.warm), 1)
-        self.warm_more = QLabel("warmer")
-        row.addWidget(self.warm_more)
-        row.addSpacing(16)
-        self.warm_label = QLabel("")
-        row.addWidget(wraps(self.warm_label), 2)
-        self.warm_reset = QPushButton("As filmed")
-        self.warm_reset.setToolTip("Undo your change to this shot's colour")
-        self.warm_reset.clicked.connect(lambda: self.warm.setValue(0))
-        row.addWidget(self.warm_reset)
-        lay.addLayout(row)
+        self.shot_rows = rows = Rows()                   # (what is looked for most comes first)
+        self.picture_split.area.wide.connect(self._rows_have)
+        lay.addWidget(rows)
         row = QHBoxLayout()
         self.speed_shot_title = QLabel("Speed of this shot:   slower")
         row.addWidget(self.speed_shot_title)
@@ -2126,12 +2121,84 @@ class MainWindow(QMainWindow):
         self.speed_auto.setToolTip("Undo your change to this shot's speed")
         self.speed_auto.clicked.connect(self._speed_reset)
         row.addWidget(self.speed_auto)
-        lay.insertLayout(1, row)                         # (right under the clip: the one looked for most)
-        for group in ((self.bright_title, self.warm_title, self.speed_shot_title),
-                      (self.bright_more, self.warm_more, self.speed_more)):
-            width = max(w.sizeHint().width() for w in group)            # the sliders one above the other
-            for w in group:
-                w.setMinimumWidth(width)
+        self.speed_row = rows.add(self.speed_shot_title, row)
+        row = QHBoxLayout()
+        self.own_sound_title = QLabel("Sound of this shot:   quieter")
+        row.addWidget(self.own_sound_title)
+        self.own_sound = QSlider(Qt.Orientation.Horizontal)
+        self.own_sound.setRange(0, len(sound.BY_HAND) - 1)          # silent ... four times as loud
+        self.own_sound.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.own_sound.setTickInterval(sound.BY_HAND.index(1.0))    # a mark in the middle: as loud as the others
+        self.own_sound.setPageStep(5)
+        self.own_sound.setPalette(pal)
+        self.own_sound.setToolTip("How loud this shot's own sound is in the video. In the middle it is as loud as that of the "
+                                  "other shots (Reelcut evens them out), at the left end it is silent.")
+        self.own_sound.valueChanged.connect(self._own_sound_moved)
+        row.addWidget(narrows(self.own_sound), 1)
+        self.own_sound_more = QLabel("louder")
+        row.addWidget(self.own_sound_more)
+        self.own_sound_box = QComboBox()
+        for kind, name in OWN_SOUND.items():
+            self.own_sound_box.addItem(name, kind)
+        self.own_sound_box.setToolTip("What is heard of this shot's own sound: only what is said, with the noise between left "
+                                      "out, all of it, or nothing. (For all the clips it is chosen on the tab Music and sound.)")
+        self.own_sound_box.currentIndexChanged.connect(
+            lambda i: self._choose_sound(self.selected, self.own_sound_box.itemData(i)))
+        row.addWidget(self.own_sound_box)
+        row.addSpacing(6)
+        self.own_sound_label = QLabel("")
+        row.addWidget(wraps(self.own_sound_label), 2)
+        self.own_sound_auto = QPushButton("Reelcut's choice")
+        self.own_sound_auto.setToolTip("Undo your change to this shot's sound")
+        self.own_sound_auto.clicked.connect(lambda: self._choose_sound(self.selected, None))
+        row.addWidget(self.own_sound_auto)
+        self.own_sound_row = rows.add(self.own_sound_title, row)
+        row = QHBoxLayout()
+        self.bright_title = QLabel("Brightness of this shot:   darker")
+        row.addWidget(self.bright_title)
+        self.bright = QSlider(Qt.Orientation.Horizontal)
+        self.bright.setRange(-20, 20)                    # tenths of a stop
+        self.bright.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.bright.setTickInterval(10)                  # a mark at each whole stop, and the middle
+        self.bright.setPalette(pal)
+        self.bright.setToolTip("Brighten or darken this shot, in stops (one stop doubles or halves the light)")
+        self.bright.valueChanged.connect(self._bright_moved)
+        row.addWidget(narrows(self.bright), 1)
+        self.bright_more = QLabel("brighter")
+        row.addWidget(self.bright_more)
+        row.addSpacing(16)
+        self.bright_label = QLabel("")
+        row.addWidget(wraps(self.bright_label), 2)
+        self.bright_auto = QPushButton("Reelcut's choice")
+        self.bright_auto.setToolTip("Undo your change to this shot's brightness")
+        self.bright_auto.clicked.connect(self._bright_reset)
+        row.addWidget(self.bright_auto)
+        self.bright_row = rows.add(self.bright_title, row)
+        row = QHBoxLayout()
+        self.warm_title = QLabel("Colour of this shot:   cooler")
+        row.addWidget(self.warm_title)
+        self.warm = QSlider(Qt.Orientation.Horizontal)
+        self.warm.setRange(-20, 20)
+        self.warm.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.warm.setTickInterval(20)                    # a mark in the middle: as filmed
+        self.warm.setPalette(pal)
+        self.warm.setToolTip("For a shot that looks bluer or yellower than the others: the camera judges the "
+                             "colour of the light anew in each clip. Cooler is bluer, warmer is yellower.")
+        self.warm.valueChanged.connect(self._warm_moved)
+        row.addWidget(narrows(self.warm), 1)
+        self.warm_more = QLabel("warmer")
+        row.addWidget(self.warm_more)
+        row.addSpacing(16)
+        self.warm_label = QLabel("")
+        row.addWidget(wraps(self.warm_label), 2)
+        self.warm_reset = QPushButton("As filmed")
+        self.warm_reset.setToolTip("Undo your change to this shot's colour")
+        self.warm_reset.clicked.connect(lambda: self.warm.setValue(0))
+        row.addWidget(self.warm_reset)
+        self.warm_row = rows.add(self.warm_title, row)
+        more = self.speed_more, self.own_sound_more, self.bright_more, self.warm_more
+        for w in more:                                   # (what comes after the sliders, one above the other)
+            w.setMinimumWidth(max(x.sizeHint().width() for x in more))
         row = QHBoxLayout()
         self.place_title = QLabel("Window of the tall video:   left")
         row.addWidget(self.place_title)
@@ -2151,7 +2218,7 @@ class MainWindow(QMainWindow):
         self.place_auto.setToolTip("Undo your change to where this shot's window sits")
         self.place_auto.clicked.connect(self._place_reset)
         row.addWidget(self.place_auto)
-        lay.addLayout(row)
+        self.place_row = rows.add(self.place_title, row)
 
         split = QSplitter(Qt.Orientation.Horizontal)
         split.addWidget(left)
@@ -2534,8 +2601,9 @@ class MainWindow(QMainWindow):
         self.rate_box.hide()
         lay.addWidget(self.rate_box)
         self.rate_talk_box = QCheckBox("also where someone speaks (without the sound)")
-        self.rate_talk_box.setToolTip("At half speed a shot's own sound isn't heard, so shots in which someone speaks "
-                                      "play at normal speed. Tick this to slow them too.")
+        self.rate_talk_box.setToolTip("In Reelcut's slow motion a shot's own sound isn't heard, so shots in which someone "
+                                      "speaks play at normal speed. Tick this to slow them too. (The row “Sound of this shot” "
+                                      "turns the sound of a single one on again.)")
         self.rate_talk_box.setChecked(self.settings.value("slow_speech", False, type=bool))
         self.rate_talk_box.toggled.connect(lambda on: (self.settings.setValue("slow_speech", on), self.refit()))
         self.rate_talk_box.hide()
@@ -3088,7 +3156,14 @@ class MainWindow(QMainWindow):
             st = self.steady_of(s)
             if st is not None and st.steadied:
                 badges[id(s)] = ("Steadied", True) if e.steady else ("Shakes", False)
-        self.strip.set_shots(shown, numbers, tags, self.selected, badges)
+        sounds = {}
+        for s in shown:
+            if s.clip.audio:
+                kind, loud, _ = edits.own_sound(e, s)
+                sounds[id(s)] = (loud if kind != "off" else 0.0, (s.sound, s.volume) != (None, None))
+        self.strip.set_shots(shown, numbers, tags, self.selected, badges, sounds)
+        self.shot_hints.say("Tick or untick (or press Delete)", "drag to change the order", "click to play it and change it",
+                            f"click its speed (1×, ½×){' or its loudspeaker' if sounds else ''} to change that")
         self._spans = edits.spans(e)
         total = e.total()
         self.timeline.selected = self.selected
@@ -3145,7 +3220,7 @@ class MainWindow(QMainWindow):
         self.len_song.setText(f"Match the song ({mmss(self.song.duration)})" if self.song else
                               "Match the song (choose music first)")
         self.no_music.setEnabled(self.song is not None)
-        longer = bool(self.song is not None and self.song.duration > total + 0.05 and e.length_mode != "song")
+        longer = bool(self.song is not None and self.song.duration > total + 0.05)     # (also when it was to match it)
         for w in (self.end_label, self.end_fade, self.end_cut):
             w.setEnabled(longer)
         note = ""
@@ -3757,10 +3832,7 @@ class MainWindow(QMainWindow):
             self.clipbar.set_shot(None, [], 1, 1)
             self.trim_label.setText("")
             self.untrim.setEnabled(False)
-            self._show_bright()
-            self._show_warm()
-            self._show_speed()
-            self._show_place()
+            self._show_rows()
             return
         others = [(o.start, o.end) for o in self._parts(s)]
         lengths = edits.beat_lengths(e, s)          # (with the cuts on the beat, a bar goes from beat to beat)
@@ -3770,10 +3842,17 @@ class MainWindow(QMainWindow):
                               None if lengths is None else e.beat * s.speed)
         self._trim_text(s, s.start, s.end)
         self.untrim.setEnabled(s.locked and (s.kind != "hand" or (s.start, s.end) != (s.pick_start, s.pick_end)))
-        self._show_bright()
-        self._show_warm()
-        self._show_speed()
-        self._show_place()
+        self._show_rows()
+
+    def _show_rows(self):
+        """The rows with what can be changed in the chosen shot, for what it is now."""
+        for show in (self._show_speed, self._show_own_sound, self._show_bright, self._show_warm, self._show_place):
+            show()
+        self.shot_rows.arrange()
+
+    def _rows_have(self, wide: int):
+        self.shot_rows.wide = wide
+        self.shot_rows.arrange()
 
     def _parts(self, s) -> list:
         """The other shots of the same clip that are in the video."""
@@ -3821,8 +3900,7 @@ class MainWindow(QMainWindow):
     def _show_bright(self):
         s, e = self.selected, self.edit
         on = s is not None and e is not None and s in e.shots
-        for w in (self.bright_title, self.bright, self.bright_more, self.bright_label, self.bright_auto):
-            w.setVisible(on)
+        self.bright_row.setVisible(on)
         if not on:
             return
         stops, black = s.correction(e.even_light)
@@ -3860,8 +3938,7 @@ class MainWindow(QMainWindow):
     def _show_warm(self):
         s, e = self.selected, self.edit
         on = s is not None and e is not None and s in e.shots
-        for w in (self.warm_title, self.warm, self.warm_more, self.warm_label, self.warm_reset):
-            w.setVisible(on)
+        self.warm_row.setVisible(on)
         if not on:
             return
         self.warm.blockSignals(True)
@@ -3880,13 +3957,101 @@ class MainWindow(QMainWindow):
         self.settle_timer.start()
         self._compare_soon()
 
+    # ------------------------------------------------------------------ the sound of a single shot
+    def _any_sound(self) -> bool:
+        """Whether any of the clips has sound of its own. (Drones record none.)"""
+        return self.analysis is not None and any(c.audio for c in self.analysis.clips)
+
+    def _heard(self) -> list[int]:
+        """The numbers of the shots whose own sound is heard in the video."""
+        e = self.edit
+        return [i for i, s in enumerate(e.active(), 1) if edits.own_sound(e, s)[0] != "off"]
+
+    def _show_own_sound(self):
+        s, e = self.selected, self.edit
+        on = s is not None and e is not None and s in e.shots and self._any_sound()
+        self.own_sound_row.setVisible(on)
+        if not on:
+            return
+        kind, v, why = edits.own_sound(e, s)
+        for w in (self.own_sound, self.own_sound_box):
+            w.setEnabled(why != "none")
+            w.blockSignals(True)
+        self.own_sound.setValue(min(range(len(sound.BY_HAND)), key=lambda i: abs(sound.BY_HAND[i] - v)))
+        self.own_sound_box.setCurrentIndex(self.own_sound_box.findData(kind))
+        for w in (self.own_sound, self.own_sound_box):
+            w.blockSignals(False)
+        by_hand = (s.sound, s.volume) != (None, None)
+        self.own_sound_auto.setEnabled(by_hand)
+        amount = "as loud as the others" if v == 1 else f"{v * 100:.0f} %"
+        if kind == "off":                       # (one that Reelcut leaves silent is heard when it is clicked: see _loudness)
+            amount = "silent" if by_hand or why == "none" else "silent in the video"
+        who = {"none": "this clip was filmed without sound", "unused": "the clips' sound isn't used in this video",
+               "speed": "it plays in slow motion" if s.speed < 1 else "it is sped up", "nobody": "nobody speaks in it",
+               "soon": "listening for speech…" if self._listening else ""}.get(why, "")
+        if by_hand and why != "none":
+            who = "set by you" + (f"; {who}" if who else "") + ("; this loud in the Preview" if v > 1 else "")
+        who = who or "Reelcut's choice"
+        self.own_sound_label.setText(f"{amount}  ·  <span style='color:#9aa0a8'>{who}</span>")
+
+    def _own_sound_moved(self, i: int):
+        s = self.selected
+        if s is None or self.edit is None:
+            return
+        edits.set_volume_by_hand(self.edit, s, sound.BY_HAND[i])
+        self._show_own_sound()
+        self._sound_follows(s)
+        self.settle_timer.start()
+
+    def _choose_sound(self, s, kind: str | None, volume: float | None = None):
+        """What is heard of a shot's own sound ("speech", "all" or "off"; None: Reelcut's own choice), or how loud."""
+        e = self.edit
+        if s is None or e is None or s not in e.shots:
+            return
+        if volume is not None:
+            edits.set_volume_by_hand(e, s, volume)
+        else:
+            edits.choose_sound(e, s, kind)
+        self._sound_follows(s)
+        self.refresh()
+
+    @staticmethod
+    def _loudness(s) -> float:
+        """How loud a shot plays when it is clicked: as in the video, but no louder than it was recorded. (One that Reelcut
+        leaves silent is heard all the same: that is how one finds out what there is to hear.)"""
+        return 1.0 if s.volume is None else min(1.0, s.volume)
+
+    def _sound_follows(self, s):
+        if self._playing is s:
+            self.player.set_volume(self._loudness(s))
+
+    def _sounds_to_choose(self, s) -> QMenu:
+        menu = QMenu(self)
+        menu.addSection("Sound of this shot")
+        now, v, _ = edits.own_sound(self.edit, s)
+        for kind, name in OWN_SOUND.items():
+            a = menu.addAction(name)
+            a.setCheckable(True)
+            a.setChecked(kind == now)
+            a.triggered.connect(lambda _=False, kind=kind: self._choose_sound(s, kind))
+        menu.addSection("How loud")
+        named = {0.5: "Quieter: 50 %", 1.0: "As loud as the others", 2.0: "Louder: 200 %"}
+        for x in sorted({*named, *([v] if now != "off" else [])}):
+            a = menu.addAction(named.get(x) or f"{x * 100:.0f} % (now)")
+            a.setCheckable(True)
+            a.setChecked(now != "off" and x == v)
+            a.triggered.connect(lambda _=False, x=x: self._choose_sound(s, None, volume=x))
+        menu.addSeparator()
+        a = menu.addAction("Let Reelcut choose")
+        a.setEnabled((s.sound, s.volume) != (None, None))
+        a.triggered.connect(lambda: self._choose_sound(s, None))
+        return menu
+
     # ------------------------------------------------------------------ speed
     def _show_speed(self):
         s, e = self.selected, self.edit
         on = s is not None and e is not None and s in e.shots
-        for w in (self.speed_shot_title, self.speed_slider, self.speed_more, self.speed_box, self.speed_label,
-                  self.speed_auto):
-            w.setVisible(on)
+        self.speed_row.setVisible(on)
         if not on:
             return
         asked = self._speed_asked is not None and self._speed_asked[0] is s
@@ -3915,9 +4080,6 @@ class MainWindow(QMainWindow):
         if v < 1 and not speed.smooth_enough(s.clip, v):
             why += (f"; filmed at {s.clip.fps:.0f} frames a second, so it won't be smooth"
                     if s.clip.fps else "; it won't be smooth")
-        elif abs(v - 1) > speed.SOUND_FOLLOWS + 1e-6 and s.clip.audio and (
-                e.clip_sound == "all" or e.clip_sound == "speech" and edits.speaks(e, s)):
-            why += "; its own sound isn't heard at this speed"
         self.speed_label.setText(speed.describe(v) + (f"  ·  <span style='color:#9aa0a8'>{why}</span>" if why else ""))
 
     def _ask_speed(self, v: float):
@@ -3957,19 +4119,31 @@ class MainWindow(QMainWindow):
     def _speed_reset(self):
         self._set_speed(self.selected, None)
 
-    def _speed_menu(self, s):
-        """The speeds to choose from, where the mouse is: a shot's speed was clicked, or the right button."""
+    def _menu_for(self, s, make):
+        """What to choose from, where the mouse is: a mark on a shot's picture was clicked, or the right button. That
+        chooses the shot, but it isn't played for it."""
         where = QCursor.pos()
 
-        def show():                             # (once the click itself is over: it chooses the shot)
+        def show():                             # (once the click itself is over)
             if self.edit is None or s not in self.edit.shots:
                 return
             if self.selected is not s:
                 self._select(s)
-                self.strip.select(s)
-            self.speed_menu = self._speeds_to_choose(s)
-            self.speed_menu.popup(where)
+                if self.player.mode in ("shot", None):
+                    self._show_shot(s, still="start")
+            self.shot_menu = make(s)
+            self.shot_menu.popup(where)
         QTimer.singleShot(0, show)
+
+    def _shot_menu(self, s) -> QMenu:
+        menu = self._speeds_to_choose(s)
+        if self._any_sound():
+            menu.addSeparator()
+            more = self._sounds_to_choose(s)
+            more.setTitle("Sound of this shot")
+            more.setEnabled(bool(s.clip.audio))
+            menu.addMenu(more)
+        return menu
 
     def _speeds_to_choose(self, s) -> QMenu:
         menu = QMenu(self)
@@ -4083,7 +4257,7 @@ class MainWindow(QMainWindow):
         elif (e.slow_motion or e.speed_up) and not talking and not e.slow_speech and any(edits.speaks(e, s) for s in act):
             parts.append("Shots in which someone speaks keep their speed.")
         if e.clip_sound != "off" and e.slow_speech and any(act[k - 1].clip.audio for k in groups.get("rate", [])):
-            parts.append("At half speed a shot's own sound isn't heard.")
+            parts.append("In Reelcut's slow motion a shot's own sound isn't heard, but you can turn it on for each shot.")
         self.speed_note.setText(" ".join(parts))
 
     # ------------------------------------------------------------------ the looks
@@ -4442,13 +4616,12 @@ class MainWindow(QMainWindow):
     def _show_place(self):
         s, e = self.selected, self.edit
         crop = self._crop(s.clip) if s is not None and e is not None and s in e.shots else None
-        for w in (self.place_title, self.place, self.place_more, self.place_label, self.place_auto):
-            w.setVisible(crop is not None)
+        self.place_row.setVisible(crop is not None)
         if crop is None:
             return
         axis = crop[1]
         kind = {"wide": "wide", "tall": "tall", "square": "square"}[self._video_shape()]
-        self.place_title.setText(f"Window of the {kind} video:   {'left' if axis == 'x' else 'top'}")
+        self.shot_rows.call(self.place_row, f"Window of the {kind} video:   {'left' if axis == 'x' else 'top'}")
         self.place_more.setText("right" if axis == "x" else "bottom")
         at = self.window_at(s)
         self.place.blockSignals(True)
@@ -4521,7 +4694,7 @@ class MainWindow(QMainWindow):
         self._playing_clip, self._playing, self._captioned = s.clip, s, False
         self.player.show_still(proxies.proxy_path(s.clip), a, b, max(a, b - LAST_PICTURE) if last else a,
                                f"The shot {'ends' if last else 'starts'} here, {mmss(b if last else a, True)} into "
-                               f"{short_name(s.clip)}  ·  press play to watch it", rate=s.speed)
+                               f"{short_name(s.clip)}  ·  press play to watch it", rate=s.speed, volume=self._loudness(s))
         self._show_window(s)
 
     def _trimmed(self, a, b):
@@ -4567,10 +4740,12 @@ class MainWindow(QMainWindow):
         if still:
             last = max(a, b - LAST_PICTURE)
             at = {"start": a, "end": last}[still] if still != "there" else min(max(a, at), last)
-            self.player.show_still(file, a, b, at, self._caption(shot), rate=shot.speed, on=still == "there")
+            self.player.show_still(file, a, b, at, self._caption(shot), rate=shot.speed, on=still == "there",
+                                   volume=self._loudness(shot))
             self._clip_says(at)
         else:
-            self.player.show_shot(file, a, b, self._caption(shot), rate=shot.speed, at=at, go_on=go_on)
+            self.player.show_shot(file, a, b, self._caption(shot), rate=shot.speed, at=at, go_on=go_on,
+                                  volume=self._loudness(shot))
         self._show_window(shot)
         self._show_line()
 
@@ -4799,6 +4974,8 @@ class MainWindow(QMainWindow):
             text = "Speech is kept and the noise between left out; the music dips while someone speaks."
         elif mode == "all":
             text = "The clips' sound plays under the music, which dips while someone speaks."
+        elif e is not None and (heard := self._heard()):
+            text = f"Only the music is heard, and shot{'s' * (len(heard) > 1)} {_numbers(heard)}, as you chose."
         else:
             text = "Only the music is heard."
             if e is not None and any(s.talk is not None for s in e.active()):
@@ -4806,6 +4983,9 @@ class MainWindow(QMainWindow):
         if on and mode != "off" and len(with_sound) < len(a.clips):
             names = ", ".join(short_name(c) for c in with_sound[:4]) + (" …" if len(with_sound) > 4 else "")
             text += f" Clips with sound: {names}."
+        if mode != "off" and e is not None and (
+                own := [i for i, s in enumerate(e.active(), 1) if (s.sound, s.volume) != (None, None)]):
+            text += f" Shot{'s' * (len(own) > 1)} {_numbers(own)}: as you set {'them' if len(own) > 1 else 'it'}."
         self.sound_note.setText(text)
         self.sound_note.setVisible(bool(text))
 
@@ -4852,7 +5032,8 @@ class MainWindow(QMainWindow):
     def _video_shots(self) -> list[render.Shot]:
         e = self.edit
         return [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light), steady=self._video_steady(s),
-                            hold=self._video_hold(s), warmth=s.warmth, at=self.window_at(s), speed=s.speed)
+                            hold=self._video_hold(s), warmth=s.warmth, at=self.window_at(s), speed=s.speed,
+                            own_speed=s.speed_set is not None, sound=s.sound, volume=s.volume)
                 for s in e.active()]
 
     def _drop_preview(self):
@@ -4921,6 +5102,7 @@ class MainWindow(QMainWindow):
             self._making[1] |= autoplay         # just this one is being made
             return
         self._making = wish = [made, autoplay]
+        like = ready if ready is not None and ready.looks_same(shots, opts) else None
         self.preview_btn.setText("Making the preview…")
 
         def work(job):
@@ -4931,6 +5113,11 @@ class MainWindow(QMainWindow):
                 proxies.make(c, cancel=job.cancelled)
             track = self._soundtrack(job, shots, opts)
             try:
+                if like is not None:            # (only the sound is another)
+                    try:
+                        return render.sound_anew(like.path, shots, out, opts, cancel=job.cancelled)
+                    except render.Failed as ex:
+                        log.warning("a new sound for the Preview: %s", ex)
                 render.render(shots, out, opts, progress=lambda f: job.progress.emit(("render", f)),
                               cancel=job.cancelled)
             finally:
@@ -5098,7 +5285,7 @@ class MainWindow(QMainWindow):
 
         def work(job):
             if sound.wanted(shots, mode):
-                sound.listen(shots, job.progress.emit, job.cancelled)
+                sound.listen(shots, mode, job.progress.emit, job.cancelled)
             if said:
                 self._await_words(job, shots)
                 cues[:] = self._cues(shots, opts, mode)
@@ -5119,6 +5306,9 @@ class MainWindow(QMainWindow):
             if others := cutlist.other_transitions(shots, opts):
                 text += (f"<br><br>Premiere Pro can't read {listed(others, 'or')} from such a file: they are dissolves "
                          f"there, just as long.")
+            if cutlist.off_pitch(shots, opts, mode):
+                text += ("<br><br>Shots that play at another speed sound higher or lower there. To put that right, select them "
+                         "on the timeline, choose <b>Clip &gt; Speed/Duration</b> and tick “Maintain Audio Pitch”.")
             if any(j.xfade == "fadeblack" for j in opts.joins):
                 text += ("<br><br>It may show a “Translation Report” about “Dip To Color” when you import. That is the "
                          "fade through black, and it is as it should be.")
@@ -5367,6 +5557,7 @@ def dark(app: QApplication):
                          (QPalette.ColorRole.Text, text), (QPalette.ColorRole.Button, QColor(48, 51, 57)),
                          (QPalette.ColorRole.ButtonText, text), (QPalette.ColorRole.Highlight, ACCENT),
                          (QPalette.ColorRole.HighlightedText, QColor(17, 17, 17)),
+                         (QPalette.ColorRole.PlaceholderText, QColor(139, 142, 148)),       # (or black, with Windows in light colours)
                          (QPalette.ColorRole.Link, ACCENT)):
         p.setColor(role, colour)
     for role in (QPalette.ColorRole.Text, QPalette.ColorRole.ButtonText, QPalette.ColorRole.WindowText):

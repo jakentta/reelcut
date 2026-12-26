@@ -26,6 +26,7 @@ import numpy as np
 
 from . import edit as edits
 from . import paths
+from . import sound as soundmod
 from . import speed as speedmod
 from .looks import Grade
 from .media import Clip
@@ -78,6 +79,8 @@ class Saved:
     beat_speed: bool = False
     slow_high_rate: bool = False   # clips filmed at 100 or 120 fps at half speed (videos before it: no)
     slow_speech: bool = False      # ... also where someone speaks (version 0.11.2 slowed those without asking)
+    quiet_speeds: bool = False     # saved by a version (0.23 or older) that left a shot's own sound out at any speed
+                                   # but about its own, also one the user had set
     talking: bool = False          # the parts where someone talks to the camera kept whole (to_camera.py)
     before_talking: bool = False   # saved by a version (0.15 or older) that didn't look for them
     pinned: bool = False           # "Keep this length": the other shots make up for one changed by hand
@@ -110,7 +113,7 @@ def about(path: Path) -> dict | None:
         return None
     if not used or not saved.clips:
         return None
-    by_hand = sum(any(s.get(k) is not None for k in ("user", "exposure", "window_at", "speed_set"))
+    by_hand = sum(any(s.get(k) is not None for k in ("user", "exposure", "window_at", "speed_set", "sound", "volume"))
                   or bool(s.get("locked") or s.get("warmth")) for s in saved.shots)       # (as edit.touched says)
     own = [what for what, there in (("the order of the shots", saved.order == "custom"),
                                     ("the title", saved.titles != Titles()), ("the colours", saved.grade != Grade())) if there]
@@ -197,6 +200,8 @@ def _shot(s: edits.EditShot, clip_index: dict[str, int], shot_index: dict[int, i
         **({"speed": round(s.speed, 4)} if abs(s.speed - 1) > 1e-6 else {}),
         **({"speed_set": s.speed_set} if s.speed_set is not None else {}),
         **({"unsped": round(s.unsped, 3)} if s.unsped is not None else {}),
+        **({"sound": s.sound} if s.sound is not None else {}),
+        **({"volume": s.volume} if s.volume is not None else {}),
     }
 
 
@@ -238,7 +243,7 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
         "on_beat": edit.beat is not None,
         **({"beat_offset": int(beat_offset), "bar_shift": int(bar_shift) % 4,
             "tempo": round(edit.beats.tempo, 3)} if edit.beat is not None else {}),
-        "clip_sound": clip_sound,
+        "clip_sound": clip_sound, "sound_at_any_speed": True,
         "music_credit": music_credit,
         **({"titles": titles.to_dict()} if titles else {}),
         **({"subtitles": list(subtitles)} if subtitles else {}),
@@ -251,7 +256,10 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
                          **({"held": round(v.hold.range, 2)} if v.hold is not None else {}),
                          **({"warmth": round(v.warmth, 3)} if v.warmth else {}),
                          **({"at": round(v.at, 3)} if abs(v.at - 0.5) > 1e-4 else {}),
-                         **({"speed": round(v.speed, 4)} if abs(v.speed - 1) > 1e-6 else {})}
+                         **({"speed": round(v.speed, 4)} if abs(v.speed - 1) > 1e-6 else {}),
+                         **({"own_speed": True} if v.own_speed else {}),
+                         **({"sound": v.sound} if v.sound is not None else {}),
+                         **({"volume": v.volume} if v.volume is not None else {})}
                         for v in video_shots],
         "joins": [[j.xfade or "cut", j.duration] for j in joins],
     }
@@ -304,7 +312,7 @@ def load(path: Path) -> Saved:
             beat_speed=bool(d.get("beat_speed", False)), slow_high_rate=bool(d.get("slow_high_rate", False)),
             slow_speech=bool(d.get("slow_speech", d.get("slow_high_rate", False))),
             pinned=bool(d.get("pinned", False)), talking=bool(d.get("talking", False)),
-            before_talking="talking" not in d,
+            before_talking="talking" not in d, quiet_speeds="sound_at_any_speed" not in d,
             work=re.sub(r"[^0-9 -]", "", str(d.get("work") or d.get("saved") or "").translate({ord("T"): " ", ord(":"): "-"})))
     except (KeyError, TypeError, ValueError, IndexError, AttributeError) as ex:
         raise NotAnEdit(f"{f.name} is damaged and can't be opened ({ex}).") from None
@@ -416,6 +424,8 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
         s.speed = _speed(d.get("speed") or 1.0)    # (a shot fixed by hand keeps it; fit sets the others')
         if d.get("unsped"):
             s.unsped, s.speed_short = float(d["unsped"]), True
+        s.sound = d["sound"] if d.get("sound") in ("speech", "all") else None
+        s.volume = min(soundmod.LOUDEST, max(0.0, float(d["volume"]))) if d.get("volume") is not None else None
         if d.get("note") and not s.note:
             s.note = str(d["note"])
         used.add(id(s))

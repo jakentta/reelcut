@@ -19,7 +19,7 @@ import test_open_edit as base  # noqa: E402 - (first: it sets the throw-away fol
 from PySide6.QtCore import QPoint, Qt, QTime  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 
-from reelcut import edit, looks, undo  # noqa: E402
+from reelcut import edit, looks, sound, undo  # noqa: E402
 from test_edit import DISSOLVES, make  # noqa: E402
 
 NAMES = {"style": "the style", "song": "the music", "order": "the order", "length": "the length"}
@@ -133,7 +133,7 @@ def test_every_value_of_a_shot_is_kept():
     names = set(edit.EditShot.__dataclass_fields__)
     assert undo._FIXED <= names and undo._KNOWN <= set(edit.Edit.__dataclass_fields__)
     assert {"start", "end", "user", "auto", "locked", "exposure", "warmth", "speed", "speed_set", "window_at",
-            "unpulled", "note"} <= set(undo._VALUES)
+            "unpulled", "note", "sound", "volume"} <= set(undo._VALUES)
 
 
 # ---------------------------------------------------------------------------------- the window
@@ -162,7 +162,9 @@ def everything(w):
 
 
 def in_the_window():
-    clips = base.make_clips()
+    clips = base.with_sound(base.make_clips())
+    sound.SpeechFinder = lambda: None                   # (someone speaks in every clip that has sound)
+    sound.speech = lambda clip, finder=None, cancel=None: [(1.0, 15.0)] if clip.audio else []
     song, other = make_song("song.wav", 120, 45), make_song("other.wav", 100, 60)
     w = base.window()
     w._add_paths(clips)
@@ -234,6 +236,15 @@ def in_the_window():
     step("cooler", lambda: w.warm.setValue(-9), "the colour of shot 2")
     step("speed", lambda: w.speed_slider.setValue(2), "the speed of shot 2")
     step("Reelcut's speed", w.speed_auto.click, "the speed of shot 2")
+    k = next(i for i, x in enumerate(w.edit.active()) if x.clip.audio)
+    heard = shot(k)
+    mine = f"the sound of shot {k + 1}"
+    step("louder", lambda: w.own_sound.setValue(w.own_sound.value() + 6), mine)
+    step("all of its sound", combo(w.own_sound_box, w.own_sound_box.findData("all")), mine)
+    assert (heard.sound, heard.volume) == ("all", 1.4), (heard.sound, heard.volume)
+    step("silent", combo(w.own_sound_box, w.own_sound_box.findData("off")), mine)
+    step("Reelcut's sound", w.own_sound_auto.click, mine)
+    shot(1)
     step("untick", lambda: w._toggle_shot(w.edit.active()[0]), "leaving out shot 1")
     out = next(x for x in w.edit.shots if x.user is False)
     step("tick", lambda: w._toggle_shot(out), "taking in shot")
@@ -246,7 +257,7 @@ def in_the_window():
     assert w.selected is s
     step("drag", lambda: w._reordered(w.strip.shots()[::-1]), "the order of the shots")
     step("another order", combo(w.order_box, w.order_box.findData("buildup")), "the order of the shots")
-    print("ok   the shots: their start and end, brightness, colour, speed, ticks and order")
+    print("ok   the shots: their start and end, brightness, colour, speed, sound, ticks and order")
 
     # 2. The options
     step("music", lambda: w._load_song(song, switch_to_song=True), "the music")

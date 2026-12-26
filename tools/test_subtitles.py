@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -62,6 +63,14 @@ def test_only_what_is_heard():
     assert not made([render.Shot(c, 12.9, 16.9, speed=0.5)], known)    # its sound isn't used
     assert made([render.Shot(c, 12.9, 16.9, speed=1.05)], known)[0].start < 0.1
     assert not made([render.Shot(c, 40, 44)], known) and not made([render.Shot(c, 12, 16)], {})
+    # A single shot is heard, or isn't, whatever the others are
+    one = render.Shot(c, 12.9, 16.9)
+    assert made([replace(one, sound="speech")], known, mode="off") == got == made([replace(one, sound="all")], known)
+    assert not made([replace(one, volume=0.0)], known) and made([replace(one, volume=0.4)], known) == got
+    # At a speed set by hand it is heard: the words then come when they are said there
+    slow, fast = (made([render.Shot(c, 12.9, 16.9, speed=v, own_speed=True)], known) for v in (0.5, 2.0))
+    assert abs(slow[0].start - 0.2) < 1e-6 and 7.0 < slow[-1].end <= 8.0, slow
+    assert abs(fast[0].start - 0.05) < 1e-6 and fast[-1].end <= 2.0, fast
 
 
 def test_long_sentences_are_divided():
@@ -143,7 +152,7 @@ def test_in_a_real_video():
 
 # ---------------------------------------------------------------------------------- the window
 def test_the_window():
-    clips = tw.with_sound(base.make_clips())
+    clips = base.with_sound(base.make_clips())
     real = words.Writer, sound.SpeechFinder, words.ready, sound.speech, QMessageBox.exec
     boxes = []
     words.Writer, sound.SpeechFinder, words.ready = tw.Stand, lambda: None, lambda: True

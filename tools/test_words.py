@@ -147,22 +147,12 @@ class Stand:
         return spoken("Look at that. There is nobody else here.", t, 0.35)
 
 
-def with_sound(clips: list[Path]) -> list[Path]:
-    """The first two made-up clips get a tone for sound; the third stays silent, like a drone's."""
-    for f in clips[:2]:
-        tmp = f.with_name("new.mp4")
-        subprocess.run([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-y", "-i", str(f), "-f", "lavfi", "-i",
-                        "sine=f=300:d=20", "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", str(tmp)], check=True)
-        tmp.replace(f)
-    return clips
-
-
 def rows(w):
     return [(round(r.at, 1), r.text, r.n) for r in w.said_tab.rows]
 
 
 def test_the_window():
-    clips = with_sound(base.make_clips())
+    clips = base.with_sound(base.make_clips())
     real = words.Writer, sound.SpeechFinder, words.ready, words.download, sound.speech
     downloads = []
 

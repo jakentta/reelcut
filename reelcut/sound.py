@@ -9,6 +9,9 @@ it:
 Where someone is heard speaking, the music eases down and comes back up afterwards; a cough or a
 single word leaves it as it is.
 
+That is for the whole video. For a single shot the user can choose otherwise: what is heard of it, and how
+loud (`of_a_shot`). At another speed a shot's sound keeps its pitch.
+
 Speech is found by Silero VAD (MIT licence): a 2 MB model that runs on the processor with
 onnxruntime. It is downloaded once, like the AI model, and what it finds is kept for each clip.
 
@@ -20,10 +23,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import subprocess
 import threading
 import urllib.request
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -32,6 +37,7 @@ import numpy as np
 from . import paths, proxies
 from . import speed as speedmod
 from .media import NO_WINDOW, Cancelled, Clip
+from .styles import Join
 
 MODES = ("speech", "all", "off")
 RATE = 48000                 # the soundtrack's samples per second (stereo, 32-bit float)
@@ -62,6 +68,12 @@ JOIN_SPEECH = 3.0            # speech this close together keeps the music down i
 # and anything between lowers it part of the way.
 BRIEF, FULL = 0.6, 2.0
 CLICK = 0.02                 # tiny fades at hard cuts so the sound doesn't click
+# How loud the user can have a single shot (1 = as Reelcut makes it): silent to four times as loud, on a slider with
+# 1 in its middle.
+LOUDEST = 4.0
+BY_HAND = tuple(round(0.05 * i, 2) for i in range(21)) + (
+    1.05, 1.1, 1.15, 1.2, 1.3, 1.4, 1.5, 1.6, 1.7, 1.8, 2.0, 2.2, 2.4, 2.6, 2.8, 3.0, 3.25, 3.5, 3.75, LOUDEST)
+TOP = 0.89                   # a shot made louder goes no higher than this (-1 dB): see _held_down
 
 
 class SoundError(RuntimeError):
@@ -103,7 +115,7 @@ def decode(path: Path, start: float = 0.0, length: float | None = None, rate: in
         cmd += ["-t", f"{length:.3f}"]
     cmd += ["-i", str(Path(path).absolute()), "-vn", "-map", "0:a:0?", "-ac", str(channels), "-ar", str(rate)]
     if abs(tempo - 1) > 1e-6:
-        cmd += ["-af", f"atempo={tempo:.6f}"]
+        cmd += ["-af", ",".join(f"atempo={v:.6f}" for v in _in_steps(tempo))]
     cmd += ["-f", "f32le", "-"]
     if length is not None:
         length = length / tempo
@@ -119,6 +131,19 @@ def decode(path: Path, start: float = 0.0, length: float | None = None, rate: in
         want = int(round(length * rate))
         x = x[:want] if len(x) >= want else np.vstack([x, np.zeros((want - len(x), channels), np.float32)])
     return x
+
+
+def _in_steps(tempo: float) -> list[float]:
+    """ffmpeg slows sound down to half speed at most in one go, and beyond twice the speed it drops some of it: so
+    a bigger change is made in steps."""
+    out = []
+    while tempo < 0.5 - 1e-9:
+        out.append(0.5)
+        tempo /= 0.5
+    while tempo > 2 + 1e-9:
+        out.append(2.0)
+        tempo /= 2
+    return out + [tempo]
 
 
 def _has_sound(path: Path) -> bool:
@@ -234,31 +259,54 @@ class Piece:
     fade_in: float         # the join before it (0 = a hard cut)
     fade_out: float        # the join after it
     speed: float = 1.0     # how fast the shot plays (speed.py)
+    mode: str = "all"      # what is heard of its own sound: one of MODES ...
+    volume: float = 1.0    # ... and how loud (1 = as Reelcut makes it)
+    chosen: bool = False   # the user wants to hear all of just this shot's sound
 
     @property
     def heard(self) -> bool:
-        """Its own sound is heard only when it is played at about its own speed (up to 10 % faster or
-        slower, at the same pitch): sped up or slowed down further, speech would sound wrong."""
-        return abs(self.speed - 1) <= speedmod.SOUND_FOLLOWS + 1e-6
+        return self.mode != "off" and bool(self.clip.audio)
+
+    def beside_music(self) -> float:
+        """How loud what isn't speech is when there is music as well. Under it, as "All of it, under the music" says;
+        but not in a shot whose sound the user chose to hear, and the louder it is made the less."""
+        return 1.0 if self.chosen else UNDER_MUSIC ** (1 - min(1.0, math.log(max(self.volume, 1.0), LOUDEST)))
 
 
-def pieces(shots, joins) -> list[Piece]:
-    """Where each shot sits in the video, the same way render.py places them."""
+def of_a_shot(mode: str, sound: str | None = None, volume: float | None = None, speed: float = 1.0,
+              own_speed: bool = False) -> tuple[str, float]:
+    """What is heard of a shot's own sound (one of MODES), and how loud. `mode` is what the video has; `sound` and
+    `volume` are what the user set for this shot, or None.
+
+    At another speed the sound keeps its pitch. Reelcut's own slow motion is silent all the same, as slow motion mostly
+    is, and so is a shot it speeds up; but one at a speed the user chose (`own_speed`), or with a sound they chose, is heard."""
+    if volume == 0:
+        return "off", 0.0
+    if sound is None and volume is None and not own_speed and abs(speed - 1) > speedmod.SOUND_FOLLOWS + 1e-6:
+        return "off", 0.0
+    kind = sound or mode
+    return (kind, 1.0 if volume is None else volume) if kind in ("speech", "all") else ("off", 0.0)
+
+
+def pieces(shots, joins, mode: str = "all") -> list[Piece]:
+    """Where each shot (render.Shot) sits in the video, the same way render.py places them, and what is heard of it
+    in a video whose clips are heard as `mode` says."""
     out, at = [], 0.0
     for i, s in enumerate(shots):
         before = joins[i - 1].duration if i > 0 and joins[i - 1].xfade else 0.0
         after = joins[i].duration if i < len(shots) - 1 and joins[i].xfade else 0.0
         if i > 0:
             at -= before
-        speed = getattr(s, "speed", 1.0)
-        out.append(Piece(s.clip, s.start, (s.end - s.start) / speed, at, before, after, speed))
-        at += (s.end - s.start) / speed
+        kind, volume = of_a_shot(mode, s.sound, s.volume, s.speed, s.own_speed)
+        out.append(Piece(s.clip, s.start, (s.end - s.start) / s.speed, at, before, after, s.speed, kind, volume,
+                         s.sound == "all"))
+        at += (s.end - s.start) / s.speed
     return out
 
 
 def wanted(shots, mode: str) -> bool:
-    """True when the clips' own sound is to be heard: then this module makes the soundtrack."""
-    return mode in ("speech", "all") and any(s.clip.audio for s in shots)
+    """True when something of the clips' own sound is to be heard: then this module makes the soundtrack."""
+    return any(p.heard for p in pieces(shots, [Join(None, 0.0)] * len(shots), mode))
 
 
 def spoken(p: Piece, speech_in_clip) -> list[tuple[float, float]]:
@@ -277,13 +325,15 @@ def ducking(shots: list[Piece], said: dict[int, list | None]) -> list[tuple[floa
         for a, b in local or []:
             a2, b2 = max(a, p.fade_in * 0.5), min(b, p.length - p.fade_out * 0.5)
             if b2 - a2 > 0.1:
-                heard.append((p.at + a2, p.at + b2))
-    words = _merge(heard, 0.0)
+                heard.append((p.at + a2, p.at + b2, min(1.0, p.volume)))
+    words = _merge([h[:2] for h in heard], 0.0)
     out = []
-    for A, B in _merge(heard, JOIN_SPEECH):
-        # By how much speech there is in the stretch
+    for A, B in _merge([h[:2] for h in heard], JOIN_SPEECH):
+        # By how much speech there is in the stretch, and less for speech the user made quieter
         amount = sum(min(b, B) - max(a, A) for a, b in words if b > A and a < B)
-        out.append((A, B, min(1.0, max(0.0, (amount - BRIEF) / (FULL - BRIEF)))))
+        here = [(b - a, loud) for a, b, loud in heard if b > A and a < B]
+        loud = sum(d * v for d, v in here) / sum(d for d, _ in here)
+        out.append((A, B, loud * min(1.0, max(0.0, (amount - BRIEF) / (FULL - BRIEF)))))
     return out
 
 
@@ -357,6 +407,24 @@ def _level(x: np.ndarray, mask: np.ndarray | None = None) -> float:
     return float(np.sqrt(np.mean(m.astype(np.float64) ** 2))) if m.size else 0.0
 
 
+def _held_down(x: np.ndarray, rate: int, span: float = 0.05) -> np.ndarray:
+    """A shot made louder, with nothing in it above TOP: where a sound would go beyond that, all of it is turned down
+    for that moment, easing in and out over `span` seconds (cut off, it would crackle)."""
+    if not len(x) or np.abs(x).max() <= TOP:
+        return x
+    k = max(1, rate // 1000)                        # (looked at a thousandth of a second at a time)
+    n = -(-len(x) // k)
+    peak = np.zeros(n * k, np.float32)
+    peak[:len(x)] = np.abs(x).max(axis=1)
+    need = np.minimum(1.0, TOP / np.maximum(peak.reshape(n, k).max(axis=1), 1e-9))
+    half = max(2, int(span * rate / k / 2))
+    # The least of its surroundings, and then their mean: never more than any moment needs, and without a jump.
+    around = np.lib.stride_tricks.sliding_window_view(np.pad(need, 2 * half + 1, mode="edge"), 2 * half + 3).min(axis=1)
+    gain = np.convolve(around, np.ones(2 * half + 1) / (2 * half + 1), mode="valid")
+    t = (np.arange(len(x)) + 0.5) / k - 0.5
+    return x * np.interp(t, np.arange(n), gain).astype(np.float32)[:, None]
+
+
 def _soft_limit(x: np.ndarray, knee: float = 0.9) -> np.ndarray:
     a = np.abs(x)
     over = a > knee
@@ -375,37 +443,44 @@ class Mix:
 
 def mix(shots, joins, length: float, mode: str, music: Path | None = None, music_fade_in: float = 0.5,
         music_fade_out: float = 3.0, fade_in: float = 1.0, fade_out: float = 2.0,
-        speech_of=None, cancel=None, rate: int = RATE) -> Mix:
-    """The video's soundtrack: the clips' own sound (as `mode` says) and the music, which is lowered
-    while someone speaks. `speech_of(clip)` gives the speech in a clip (default: speech())."""
+        speech_of=None, cancel=None, rate: int = RATE, small: bool = False) -> Mix:
+    """The video's soundtrack: the clips' own sound (as `mode` says, or the user for a single shot) and the music, which
+    is lowered while someone speaks. `speech_of(clip)` gives the speech in a clip (default: speech()). `small`: from the
+    small copies of the clips, for the Preview (much faster to read, several at a time)."""
     speech_of = speech_of or speech
     n = int(round(length * rate))
     clip_bus = np.zeros((n, 2), np.float32)
-    parts, said = pieces(shots, joins), {}
-    for i, p in enumerate(parts):
+    parts, said = pieces(shots, joins, mode), {}
+
+    def read(p: Piece) -> np.ndarray:
         if cancel and cancel():
             raise Cancelled
-        if mode not in ("speech", "all") or not p.clip.audio or not p.heard:
-            continue
-        x = decode(p.clip.path, p.start, p.length * p.speed, rate, tempo=p.speed)
-        m = len(x)
-        local = said[i] = spoken(p, speech_of(p.clip))
-        inside = _bump(m, rate, local, 0, 0) > 0.5
-        if local and inside.any():
-            gain = SPEECH_LEVEL / max(_level(x, inside), 1e-4)
-            gain = min(max(gain, 0.5), 6.0)
-        else:
-            gain = min(max(AMBIENT_LEVEL / max(_level(x), 1e-4), 0.25), 4.0)
-        opened = _bump(m, rate, local, EARLY, LATE)
-        if mode == "speech":
-            env = opened
-        else:
-            between = UNDER_MUSIC if music else 1.0
-            env = between + (1 - between) * opened
-        env = env * _edge_fades(m, rate, p.fade_in, p.fade_out)
-        i0 = int(round(p.at * rate))
-        i1 = min(n, i0 + m)
-        clip_bus[i0:i1] += (x[: i1 - i0] * (gain * env[: i1 - i0])[:, None]).astype(np.float32)
+        return decode(proxies.proxy_path(p.clip) if small else p.clip.path, p.start, p.length * p.speed, rate,
+                      tempo=p.speed)
+    own = [(i, p) for i, p in enumerate(parts) if p.heard]
+    with ThreadPoolExecutor(4 if small else 1) as pool:
+        for (i, p), x in zip(own, pool.map(read, [p for _, p in own])):
+            m = len(x)
+            local = said[i] = spoken(p, speech_of(p.clip))
+            inside = _bump(m, rate, local, 0, 0) > 0.5
+            if local and inside.any():
+                gain = SPEECH_LEVEL / max(_level(x, inside), 1e-4)
+                gain = min(max(gain, 0.5), 6.0)
+            else:
+                gain = min(max(AMBIENT_LEVEL / max(_level(x), 1e-4), 0.25), 4.0)
+            opened = _bump(m, rate, local, EARLY, LATE)
+            if p.mode == "speech":
+                env = opened
+            else:
+                between = p.beside_music() if music else 1.0
+                env = between + (1 - between) * opened
+            env = env * _edge_fades(m, rate, p.fade_in, p.fade_out)
+            mine = (x * (gain * p.volume * env)[:, None]).astype(np.float32)
+            if p.volume > 1:
+                mine = _held_down(mine, rate)
+            i0 = int(round(p.at * rate))
+            i1 = min(n, i0 + m)
+            clip_bus[i0:i1] += mine[: i1 - i0]
 
     # The video fades in from black and out to black; the clips' sound does the same.
     _fade_ends(clip_bus, rate, fade_in, fade_out, length)
@@ -441,10 +516,10 @@ def sound_dir() -> Path:
     return d
 
 
-def listen(shots, progress=None, cancel=None) -> None:
-    """Finds the speech in the shots' clips, in those where it hasn't been looked for yet.
+def listen(shots, mode: str, progress=None, cancel=None) -> None:
+    """Finds the speech in the clips whose own sound is heard, in those where it hasn't been looked for yet.
     progress(("speech", i, n)) says which clip it is at."""
-    clips = {s.clip.key: s.clip for s in shots if s.clip.audio}.values()
+    clips = {p.clip.key: p.clip for p in pieces(shots, [Join(None, 0.0)] * len(shots), mode) if p.heard}.values()
     todo = [c for c in clips if known(c) is None]
     finder = SpeechFinder() if todo else None
     for i, c in enumerate(todo):
@@ -460,11 +535,11 @@ def soundtrack(shots, opts, mode: str, progress=None, cancel=None) -> Path | Non
     if not wanted(shots, mode):
         return None
     from . import render
-    listen(shots, progress, cancel)
+    listen(shots, mode, progress, cancel)
     if progress:
         progress(("mix", 0, 1))
     joins = render._joins(shots, opts)
     length = render.video_length(shots, opts)
     m = mix(shots, joins, length, mode, opts.music, opts.music_fade_in, opts.music_fade_out,
-            opts.fade_in, opts.fade_out, cancel=cancel)
+            opts.fade_in, opts.fade_out, cancel=cancel, small=opts.preview)
     return write(m, sound_dir() / f"track-{uuid.uuid4().hex[:12]}.f32")

@@ -29,6 +29,7 @@ class SaidTab(QWidget):
         self.on.toggled.connect(self.turned)
         lay.addWidget(self.on)
         self.note = QLabel("")
+        self.note.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)      # (it has the whole tab at first)
         self.note.setWordWrap(True)
         self.note.setStyleSheet(DIM)
         lay.addWidget(self.note)
@@ -91,6 +92,7 @@ class SaidTab(QWidget):
         inner.addLayout(row)
         lay.addWidget(self.body, 1)
         self.rows: list[words.Row] = []
+        self.silent: list[bool] = []
         self.body.setVisible(on)
 
     def minimumSizeHint(self) -> QSize:             # (the list scrolls by itself)
@@ -103,12 +105,15 @@ class SaidTab(QWidget):
         self.bar.setVisible(done is not None)
         self.bar.setValue(int(1000 * (done or 0)))
 
-    def set_rows(self, rows: list[words.Row], where: str):
+    def set_rows(self, rows: list[words.Row], where: str, silent: list[bool] | None = None):
+        """`silent`: for each of them, whether its shot is silent in the video."""
+        silent = silent or [False] * len(rows)
         self.where.setText(where)
         self.where.setVisible(bool(where))
         same = len(rows) == len(self.rows) and all(
-            (a.at, a.text, a.key, a.n, a.shot is None) == (b.at, b.text, b.key, b.n, b.shot is None) for a, b in zip(rows, self.rows))
-        self.rows = rows
+            (a.at, a.text, a.key, a.n, a.shot is None) == (b.at, b.text, b.key, b.n, b.shot is None)
+            for a, b in zip(rows, self.rows)) and silent == self.silent
+        self.rows, self.silent = rows, silent
         if same:                                    # (only the shots behind them may be new)
             for i, r in enumerate(rows):
                 self.list.item(i).setData(Qt.ItemDataRole.UserRole, r)
@@ -117,14 +122,17 @@ class SaidTab(QWidget):
         now = self.list.currentRow()
         self.list.clear()
         clip = self.in_clip.isChecked()
-        for r in rows:
+        for r, quiet in zip(rows, silent):
             item = QListWidgetItem(f"{mmss(r.at)}   {r.text}")
             item.setData(Qt.ItemDataRole.UserRole, r)
             if clip and r.shot is None:
                 item.setForeground(QColor("#9aa0a8"))
                 item.setToolTip("Not in the video")
             else:
-                item.setToolTip(f"Shot {r.n}" + ("  ·  corrected by you" if r.line.fixed else ""))
+                item.setToolTip(f"Shot {r.n}" + (", which is silent in the video" if quiet else "") +
+                                ("  ·  corrected by you" if r.line.fixed else ""))
+                if quiet:
+                    item.setForeground(QColor("#9aa0a8"))
             self.list.addItem(item)
         if 0 <= now < len(rows):
             self.list.setCurrentRow(now)

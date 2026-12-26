@@ -170,16 +170,19 @@ def _transition(track, start: int, end: int, fps: Fraction, xfade: str = "fade",
         _parameter(e, "directionofwipe", "Angle", angle, -360, 360)
 
 
+MOST = 3.98109              # the loudest it can say (12 dB more than recorded)
+
+
 def _levels(item, points: list[tuple[float, float]], fps: Fraction, first: int, length: int) -> None:
     """The loudness over time: `points` are (seconds into the item, 1 = as recorded). `first`: the item's `in`."""
     frames: dict[int, float] = {}
     for t, v in points:
-        frames[min(max(0, round(t * fps)), length - 1)] = v
+        frames[min(max(0, round(t * fps)), length - 1)] = min(v, MOST)
     keys = sorted(frames.items())
     if all(abs(v - 1) < 1e-3 for _, v in keys):
         return
     e = _effect(_el(item, "filter"), "Audio Levels", "audiolevels", "audiolevels", "audiolevels", "audio")
-    p = _parameter(e, "level", "Level", _number(keys[0][1]), 0, 3.98109)
+    p = _parameter(e, "level", "Level", _number(keys[0][1]), 0, MOST)
     if len({v for _, v in keys}) == 1:
         return
     for frame, v in keys:
@@ -256,7 +259,7 @@ def timeline(shots: "list[render.Shot]", opts: "render.RenderOptions", name: str
     fps = exact_rate(render._frame_rate(shots, opts))
     length = render.video_length(shots, opts)
     total = round(length * fps)
-    pieces = sound.pieces(shots, joins)
+    pieces = sound.pieces(shots, joins, mode)
     files = _Files()
 
     root = ET.Element("xmeml", version="4")
@@ -280,7 +283,6 @@ def timeline(shots: "list[render.Shot]", opts: "render.RenderOptions", name: str
     # A shot shorter than its two transitions together: the first one ends where the second starts
     for i in range(len(places) - 2):
         places[i] = places[i][0], min(places[i][1], places[i + 2][0])
-    heard = [mode in ("speech", "all") and p.clip.audio and p.heard for p in pieces]
     items = []
 
     def item(parent, i: int, kind: str, k: int = 0) -> ET.Element:
@@ -325,21 +327,19 @@ def timeline(shots: "list[render.Shot]", opts: "render.RenderOptions", name: str
     pairs: list[_Pair] = []
     said = {}
     for i, p in enumerate(pieces):
-        if not heard[i]:
-            continue
-        got = speech_of(p.clip)
+        got = speech_of(p.clip) if p.heard else None
         words = sound.spoken(p, got) if got is not None else None
-        if mode == "speech" and words == []:
-            continue                                    # nobody speaks in it: Reelcut leaves its sound out
+        if _silent(p, words):
+            continue
         said[i] = words
         a, b = places[i]
         pair = next((x for x in pairs if x.until <= a), None)
         if pair is None:
             pairs.append(pair := _Pair(audio, 2 * len(pairs) + 1))
-        line = [(0.0, 0.0 if p.fade_in else 1.0), (p.fade_in, 1.0), (p.length - p.fade_out, 1.0),
-                (p.length, 0.0 if p.fade_out else 1.0)]
+        v = p.volume
+        line = [(0.0, 0.0 if p.fade_in else v), (p.fade_in, v), (p.length - p.fade_out, v), (p.length, 0.0 if p.fade_out else v)]
         if words is not None:
-            quiet = 0.0 if mode == "speech" else sound.UNDER_MUSIC if opts.music else 1.0
+            quiet = 0.0 if p.mode == "speech" else p.beside_music() if opts.music else 1.0
             line = _multiplied(line, _bumps(words, [1.0] * len(words), quiet, sound.EARLY, sound.LATE, p.length))
         parts = [item(t, i, "audio", k) for k, t in enumerate(pair.tracks)]
         for e in parts:
@@ -405,6 +405,20 @@ def left_out(shots, opts) -> list[str]:
     if opts.titles:
         out.append("the text")
     return out
+
+
+def _silent(p: sound.Piece, words: list | None) -> bool:
+    """Whether Reelcut leaves a shot's own sound out. `words`: the speech in it, or None when that isn't known."""
+    return not p.heard or p.mode == "speech" and words == []
+
+
+def off_pitch(shots, opts, mode: str, speech_of=None) -> bool:
+    """Whether a shot is heard at another speed than it was filmed at: in Premiere Pro it sounds higher or lower."""
+    def words(p):
+        got = (speech_of or sound.known)(p.clip)
+        return None if got is None else sound.spoken(p, got)
+    return any(abs(p.speed - 1) > 0.01 and not _silent(p, words(p) if p.heard else None)
+               for p in sound.pieces(shots, render._joins(shots, opts), mode))
 
 
 def other_transitions(shots, opts) -> list[str]:

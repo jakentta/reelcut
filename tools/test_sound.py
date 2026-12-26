@@ -139,6 +139,136 @@ def test_sound_crossfades_over_a_dissolve():
     assert 0.8 < mid_a / mid_b < 1.25
 
 
+def test_sound_keeps_its_pitch_at_any_speed():
+    hum = tone("hum.wav", 440, 1.0)
+    clap = np.zeros(20 * R, np.float32)             # a clap (a short burst of noise) every 0.6 s, the first at 0.3 s
+    burst = np.random.default_rng(1).standard_normal(int(0.01 * R)) * np.hanning(int(0.01 * R)) * 0.3
+    for t in np.arange(0.3, 20, 0.6):
+        i = int(t * R)
+        clap[i:i + len(burst)] = burst[:len(clap) - i]
+    claps = TMP / "claps.f32"
+    np.repeat(clap[:, None], 2, 1).astype("<f4").tofile(claps)
+    wav = TMP / "claps.wav"
+    subprocess.run([FF, "-v", "error", "-y", "-f", "f32le", "-ar", str(R), "-ac", "2", "-i", str(claps), str(wav)], check=True)
+    for speed in (0.25, 0.4, 0.5, 0.8, 1.5, 2.0, 3.0, 4.0):
+        x = sound.decode(hum, 1.0, 3.0 * speed, tempo=speed)
+        assert abs(len(x) / R - 3.0) < 0.001, (speed, len(x) / R)       # (always as long as the shot is in the video)
+        seg = x[R // 2: R // 2 + 2 * R].mean(axis=1)
+        top = np.argmax(np.abs(np.fft.rfft(seg * np.hanning(len(seg))))) / 2
+        assert abs(top - 440) <= 1, (speed, top)
+        loud = [level(x, 0.3 + 0.1 * k, 0.4 + 0.1 * k) for k in range(24)]
+        assert min(loud) > 0.8 * max(loud), (speed, min(loud), max(loud))       # and nothing is missing in it
+        x = np.abs(sound.decode(wav, 0.0, 3.0 * speed, tempo=speed)).max(axis=1)
+        at = np.arange(0.3, 3.0 * speed - 0.1, 0.6) / speed             # when each clap is seen in the picture
+        for t in at:
+            near = x[max(0, int((t - 0.12) * R)): int((t + 0.12) * R)]
+            assert near.max() > 0.05, (speed, t, "no clap")
+            when = max(0, int((t - 0.12) * R)) / R + float((np.arange(len(near)) * near ** 2).sum() / (near ** 2).sum()) / R
+            assert abs(when - t - 0.005 / speed) < 0.03 + 0.015 / speed, (speed, t, when)      # (about a picture off)
+
+
+def test_what_is_heard_of_a_shot():
+    of = sound.of_a_shot
+    # As the whole video, unless the user chose something for just this shot
+    assert of("speech") == ("speech", 1.0) and of("all") == ("all", 1.0) and of("off") == ("off", 0.0)
+    assert of("off", "all") == ("all", 1.0) and of("speech", "all", 2.0) == ("all", 2.0) and of("all", None, 0.5) == ("all", 0.5)
+    assert of("all", "all", 0.0) == ("off", 0.0) and of("off", None, 1.5) == ("off", 0.0)
+    # At another speed: silent in Reelcut's own slow motion, but heard at a speed the user set, or when they want to hear it
+    assert of("speech", speed=1.1) == ("speech", 1.0) and of("speech", speed=0.5) == ("off", 0.0) == of("all", speed=2.0)
+    assert of("speech", speed=0.5, own_speed=True) == ("speech", 1.0) and of("off", speed=0.5, own_speed=True) == ("off", 0.0)
+    assert of("speech", "all", speed=0.5) == ("all", 1.0) and of("speech", volume=0.7, speed=0.5) == ("speech", 0.7)
+    a, b = clip(Path("a.mp4")), clip(Path("b.mp4"), audio=False)
+    shots = [render.Shot(a, 0, 4), render.Shot(b, 0, 4, sound="all", volume=2.0), render.Shot(a, 5, 9)]
+    joins = [Join(None, 0.0)] * 2
+    assert [p.heard for p in sound.pieces(shots, joins, "off")] == [False] * 3 and not sound.wanted(shots, "off")
+    shots[2] = replace(shots[2], sound="all")
+    assert [p.heard for p in sound.pieces(shots, joins, "off")] == [False, False, True] and sound.wanted(shots, "off")
+    # Only the clips of which something is heard are listened to
+    asked, keep = [], (sound.SpeechFinder, sound.speech, sound.known)
+    sound.SpeechFinder, sound.speech, sound.known = lambda: None, lambda c, *a: asked.append(c.name), lambda c: None
+    try:
+        c = clip(Path("c.mp4"))
+        for mode, want in (("off", ["a.mp4"]), ("speech", ["a.mp4", "c.mp4"])):
+            asked.clear()
+            sound.listen([*shots, render.Shot(c, 0, 4)], mode)
+            assert sorted(asked) == want, (mode, asked)
+    finally:
+        sound.SpeechFinder, sound.speech, sound.known = keep
+
+
+def test_one_shot_louder_quieter_or_silent():
+    voice = [clip(tone(f"voice-{f}.wav", f, 2.0)) for f in (300, 500, 700)]
+    music = tone("music.wav", 220, 1.0, 60)
+    shots = [render.Shot(c, 2, 12) for c in voice]
+    joins, said = [Join(None, 0.0)] * 2, {c.key: [(5.0, 9.0)] for c in voice}
+
+    def made(shots, mode="speech", music=music):
+        return sound.mix(shots, joins, 30.0, mode, music, fade_in=0, fade_out=0, music_fade_in=0, music_fade_out=0,
+                         speech_of=lambda c: said[c.key])
+    plain = made(shots)
+    as_loud = [strength(plain.samples, f, a, a + 2) for f, a in ((300, 4), (500, 14), (700, 24))]
+    for v in (0.0, 0.25, 0.5, 1.0, 2.0, 4.0):
+        m = made([shots[0], replace(shots[1], volume=v), shots[2]])
+        got = [strength(m.samples, f, a, a + 2) for f, a in ((300, 4), (500, 14), (700, 24))]
+        assert abs(got[0] / as_loud[0] - 1) < 0.01 and abs(got[2] / as_loud[2] - 1) < 0.01, (v, got, as_loud)
+        assert abs(got[1] / as_loud[1] - v) < 0.02 * max(v, 0.5), (v, got[1] / as_loud[1])
+        # The music makes room for what is heard: all the way for a voice as loud as the others, less for a quieter one
+        low = m.music_level[int(15 * R)]
+        assert abs(low - (1 - (1 - sound.DUCK) * min(1.0, v))) < 0.01, (v, low)
+        assert abs(m.music_level[int(5 * R)] - sound.DUCK) < 0.01
+        assert np.array_equal(m.samples[:9 * R], plain.samples[:9 * R])         # nothing else is any different
+    # Sounds between the words: under the music, as the whole video has them, but not in a shot the user wants to hear
+    beside = {}
+    for name, how in (("video", {}), ("chosen", {"sound": "all"}), ("louder", {"volume": 2.0}), ("most", {"volume": 4.0})):
+        m = made([shots[0], replace(shots[1], **how), shots[2]], "speech" if "sound" in how else "all")
+        beside[name] = strength(m.samples, 500, 10.2, 12.2) / (as_loud[1] * how.get("volume", 1.0))
+    assert abs(beside["video"] - sound.UNDER_MUSIC) < 0.01 and abs(beside["chosen"] - 1) < 0.01, beside
+    assert abs(beside["louder"] - sound.UNDER_MUSIC ** 0.5) < 0.01 and abs(beside["most"] - 1) < 0.01, beside
+    # Only that one of all of them: then the rest is just the music, as it is without any sound of the clips
+    m = made([shots[0], replace(shots[1], sound="speech"), shots[2]], "off")
+    song = sound.decode(music)
+    assert np.allclose(m.samples[:10 * R], sound._soft_limit(song[:10 * R]), atol=1e-6)
+    assert abs(strength(m.samples, 500, 14, 16) / as_loud[1] - 1) < 0.01
+
+
+def test_louder_does_not_crackle():
+    # Speech-like: a tone that swells and dies away, and a bang in it
+    t = np.arange(8 * R) / R
+    x = 0.12 * np.sin(2 * np.pi * 300 * t) * (0.55 + 0.45 * np.sin(2 * np.pi * 1.5 * t))
+    x[4 * R: 4 * R + R // 50] += 0.7 * np.sin(2 * np.pi * 900 * t[:R // 50]) * np.hanning(R // 50)
+    x = np.repeat(x[:, None], 2, 1).astype(np.float32)
+    loud = 6.0 * x
+    y = sound._held_down(loud, R)
+    assert np.abs(y).max() <= sound.TOP + 1e-6 and np.abs(loud).max() > 1.5, np.abs(y).max()
+    quiet = np.abs(loud).max(axis=1) > 1e-3
+    gain = y[quiet, 0] / loud[quiet, 0]
+    assert gain.max() <= 1 + 1e-6 and np.abs(np.diff(gain)).max() < 0.004, np.abs(np.diff(gain)).max()     # it eases in and out
+    # What is left of the tone is still that tone: nearly nothing at its overtones, which are what crackling is.
+    # (After the bang, where only the swelling is held down.)
+    def overtones(z):
+        s = np.abs(np.fft.rfft(z[5 * R: 7 * R, 0] * np.hanning(2 * R)))
+        return max(s[2 * 300 * k - 20: 2 * 300 * k + 20].max() for k in (3, 5)) / s[600 - 20: 600 + 20].max()
+    cut = np.clip(loud, -sound.TOP, sound.TOP)
+    again = 14.0 * x
+    assert overtones(sound._held_down(again, R)) < 0.003 < 0.02 < overtones(np.clip(again, -sound.TOP, sound.TOP)), (
+        overtones(sound._held_down(again, R)), overtones(np.clip(again, -sound.TOP, sound.TOP)), cut.max())
+    assert sound._held_down(x, R) is x and len(sound._held_down(x[:0], R)) == 0
+
+
+def test_the_preview_is_mixed_from_the_small_copies():
+    big, small = clip(tone("big.wav", 300, 0.5)), tone("small.wav", 800, 0.5)
+    keep = sound.proxies.proxy_path
+    sound.proxies.proxy_path = lambda c: small
+    try:
+        for from_copies, freq, other in ((False, 300, 800), (True, 800, 300)):
+            shots = [render.Shot(big, 0, 3), render.Shot(big, 4, 7), render.Shot(big, 8, 11, speed=1.5, own_speed=True)]
+            m = sound.mix(shots, [Join(None, 0.0)] * 2, 8.0, "all", speech_of=lambda c: [], small=from_copies)
+            for a in (1.5, 4, 6.2):
+                assert strength(m.samples, freq, a, a + 1) > 100 * strength(m.samples, other, a, a + 1), (from_copies, a)
+    finally:
+        sound.proxies.proxy_path = keep
+
+
 def test_real_speech_is_found_and_wind_is_not():
     if sys.platform != "win32":
         print("    (skipped: needs the Windows voice)")

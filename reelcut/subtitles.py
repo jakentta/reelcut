@@ -1,8 +1,8 @@
 """Subtitles: what is said in the video, from the text of words.py, as a file (.srt) and in the picture.
 
-Only what can be heard is written: the words inside the shots, and none where the clips' own sound is off or
-a shot plays too fast or too slowly for its sound to be used (see sound.py). The words go by the usual rules
-for subtitles: two lines at most, no longer than can be read at a glance, and on screen long enough to read.
+Only what can be heard is written: the words inside the shots whose own sound is heard (see sound.py). The words go by
+the usual rules for subtitles: two lines at most, no longer than can be read at a glance, and on screen long enough to
+read.
 
 In the picture they are drawn like the title (titles.py), but there can be hundreds, so they don't each get an
 input of their own: they are one stream of pictures, with an empty one wherever nothing is said.
@@ -81,11 +81,9 @@ def _parts(ws: list, letters: int) -> list[list]:
 def cues(shots, joins, known: dict, length: float, mode: str, width: int, height: int) -> list[Cue]:
     """The subtitles of a video of these shots (render.Shot). `known`: the lines of each clip by its key
     (words.Line), `mode`: which of the clips' sound is heard (sound.py)."""
-    if mode not in ("speech", "all"):
-        return []
     letters = LINE[_shape(width, height)]
     found = []                              # [start, end, words, the end of its shot]
-    for s, p in zip(shots, sound.pieces(shots, joins)):
+    for s, p in zip(shots, sound.pieces(shots, joins, mode)):
         if not p.heard:
             continue
         mine: list[list] = []
