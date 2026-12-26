@@ -397,4 +397,9 @@ if __name__ == "__main__":
             print("ok ", t.__name__)
         print(f"All {len(tests)} tests passed")
     finally:
+        for x in qapp.topLevelWidgets():
+            for player in [x] * isinstance(x, widgets.Player) + x.findChildren(widgets.Player):
+                player.release()                          # (Windows can't delete a clip that a player still holds)
+        # (the settings now, or Qt writes them when Python ends, which makes the folder again)
+        QSettings(str(HOME / "settings.ini"), QSettings.Format.IniFormat).sync()
         shutil.rmtree(HOME, ignore_errors=True)

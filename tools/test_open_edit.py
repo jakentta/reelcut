@@ -4,6 +4,7 @@ in a throw-away folder.
 
     python tools/test_open_edit.py
 """
+import atexit
 import json
 import os
 import shutil
@@ -30,6 +31,16 @@ from reelcut import app as rapp  # noqa: E402
 qapp = QApplication(sys.argv[:1])
 rapp.dark(qapp)
 rapp.QSettings = lambda *a: QSettings(str(HOME / "settings.ini"), QSettings.Format.IniFormat)
+
+
+@atexit.register
+def tidy_up():
+    """Also for a file that only borrows from this one. The settings are written first: Qt does it when Python ends, and
+    that would make the folder again."""
+    QSettings(str(HOME / "settings.ini"), QSettings.Format.IniFormat).sync()
+    shutil.rmtree(HOME, ignore_errors=True)
+
+
 rapp.MainWindow.make_preview = lambda self, *a, **k: None       # (not needed here)
 problems, boxes = [], []
 rapp.MainWindow.problem = lambda self, msg, *a: problems.append(msg)

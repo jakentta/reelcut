@@ -5,6 +5,7 @@ folder.
 
     python tools/test_place.py
 """
+import atexit
 import os
 import shutil
 import sys
@@ -15,6 +16,7 @@ from dataclasses import replace
 from pathlib import Path
 
 HOME = Path(tempfile.mkdtemp(prefix="reelcut-place-"))
+atexit.register(shutil.rmtree, HOME, ignore_errors=True)   # (also for a file that only borrows from this one)
 os.environ["REELCUT_HOME"] = str(HOME)                     # never the user's own Reelcut folder
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 os.environ.setdefault("QT_QPA_FONTDIR", r"C:\Windows\Fonts")

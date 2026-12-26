@@ -16,7 +16,7 @@ TMP = Path(tempfile.mkdtemp(prefix="reelcut-finder-test-"))
 os.environ["REELCUT_HOME"] = str(TMP / "home")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from PySide6.QtCore import QPoint, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, Qt, QUrl  # noqa: E402
 from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
@@ -201,6 +201,9 @@ if __name__ == "__main__":
         import traceback
         traceback.print_exc()
     finally:
+        for box in QApplication.topLevelWidgets():
+            if isinstance(box, finder.MusicFinder):
+                box.player.setSource(QUrl())              # (Windows can't delete a song that a player still holds)
         shutil.rmtree(TMP, ignore_errors=True)
     sys.stdout.flush()
     os._exit(code)

@@ -3,6 +3,8 @@ lengths, and that the video shows the right moment of the clip in every frame.
 
     python tools/test_speed.py
 """
+import atexit
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -19,6 +21,7 @@ from reelcut import edit, media, paths, render, sound, speed, steady, styles  # 
 from test_edit import DISSOLVES, clip, made_up_beats, make, shot  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix="reelcut-speed-"))
+atexit.register(shutil.rmtree, TMP, ignore_errors=True)
 
 
 def motion(duration: float, across: float = 0.0, forward: float = 0.0, sure: float = 1.0) -> steady.Motion:
