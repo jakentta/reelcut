@@ -9,6 +9,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -24,11 +25,12 @@ from reelcut.app import MainWindow  # noqa: E402
 make_preview = MainWindow.make_preview                      # (the next one puts something else in its place)
 
 import test_open_edit as base  # noqa: E402
-from PySide6.QtCore import QPointF, Qt  # noqa: E402
+from PySide6.QtCore import QPoint, QPointF, Qt  # noqa: E402
 from PySide6.QtMultimedia import QMediaPlayer  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
+from PySide6.QtWidgets import QDialog  # noqa: E402
 
-from reelcut import edit as edits, project, proxies, standout, steady, styles  # noqa: E402
+from reelcut import edit as edits, media, project, proxies, render, standout, steady, styles  # noqa: E402
 
 MainWindow.make_preview = make_preview
 steady.measure = standout.measure = lambda *a, **k: None    # (what shakes, and what stands out where, takes long to find)
@@ -253,6 +255,114 @@ def the_preview(w):
     base.wait(lambda: p.media.isPlaying() and told, "from the beginning", 10)
     assert p.place < 2
     print("ok   the Preview is made only when something changed, and begins at the shot being looked at")
+
+
+def asked_for(w):
+    """Once the button is pressed, the Preview comes and plays as soon as there is one of the video as it then is, whatever
+    is changed until then. But it takes nothing away from under the mouse, and never plays out of sight."""
+    p, bar, go, real = w.player, w.clipbar, threading.Event(), render.render
+    left, no_key = Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier
+    last, other = w.edit.active()[-1], w.edit.active()[5]
+
+    def held(shots, out, opts, progress=None, cancel=None):
+        """(A Preview is ready when the test says so, not when this PC gets to it.)"""
+        while not go.wait(0.01):
+            if cancel():
+                raise media.Cancelled
+        return real(shots, out, opts, progress=progress, cancel=cancel)
+
+    def pressed():
+        """A shot plays from its clip, something is changed, and the button is pressed: a Preview is being made."""
+        go.clear()
+        s = w.edit.active()[3]
+        w._select(s, play=True)
+        base.wait(lambda: p.mode == "shot" and p.place > s.start + 0.2, "the shot", 10)
+        w._toggle_shot(last)
+        w.preview_btn.click()
+        assert w.is_busy("preview") and p.mode == "shot"
+        return s, w.preview_ready
+
+    def it_is_ready(before):
+        go.set()
+        base.wait(lambda: w.preview_ready is not before, "a Preview that is ready", 60)
+        events(30)
+
+    def it_comes():
+        base.wait(lambda: p.mode == "preview" and p.media.playbackState() == Playing and there_is_a_picture(w),
+                  "the Preview", 60)
+        assert w._shown is w.preview_ready
+        assert [(s.clip, s.start, s.end) for s in w._shown.shots] == [(s.clip, s.start, s.end) for s in w._video_shots()]
+
+    render.render = held
+    try:
+        # Something is changed while it is being made...
+        pressed()
+        n = w.preview_n
+        w._toggle_shot(other)
+        base.wait(lambda: w.preview_n > n and w.is_busy("preview"), "the next one on its way", 5)
+        go.set()
+        it_comes()
+        # ... or in the very last moment: the one that is ready isn't of this video any more.
+        _, before = pressed()
+        w._toggle_shot(other)
+        w.preview_timer.start(60000)
+        it_is_ready(before)
+        assert w.preview_timer.isActive() and p.mode == "shot"
+        w.preview_timer.start(700)
+        it_comes()
+        # Changed and taken back: there is one of just this already, so nothing has to be made.
+        pressed()
+        w._toggle_shot(last)
+        it_comes()
+        assert not go.is_set() and not w.is_busy("preview") and w.preview_btn.text() == "Preview"
+        # So there is right after something that doesn't change the video, and then it comes at once.
+        w._select(w.edit.active()[3], play=True)
+        events()
+        w.refresh()
+        assert p.mode == "shot" and w.preview_timer.isActive()
+        w.preview_btn.click()
+        assert p.mode == "preview"
+        # A yellow bar is being pulled when it is ready: the picture there stays until the bar is let go.
+        s, before = pressed()
+        end = s.end
+        places = [QPoint(round(bar._x(t)), bar.height() // 2) for t in (end, end - 1)]
+        QTest.mousePress(bar, left, no_key, places[0])
+        QTest.mouseMove(bar, places[1])
+        it_is_ready(before)
+        assert p.mode == "shot" and p.media.playbackState() != Playing
+        QTest.mouseRelease(bar, left, no_key, places[1])
+        assert s.end < end - 0.5
+        it_comes()
+        w._undo()
+        assert s.end == end
+        # The same with a box open, like the one with the free music, where a song may be playing.
+        _, before = pressed()
+        box = QDialog(w)
+        box.setModal(True)
+        box.show()
+        it_is_ready(before)
+        assert p.mode == "shot"
+        box.close()
+        it_comes()
+        # Back on the first page nothing plays. It is there when one comes back and presses again.
+        _, before = pressed()
+        w._back()
+        it_is_ready(before)
+        assert w.pages.currentIndex() == 0 and p.mode is None and p.media.playbackState() != Playing
+        w.last_btn.click()
+        events()
+        assert w.pages.currentIndex() == 2 and p.mode is None
+        n = w.preview_n
+        w.preview_btn.click()
+        it_comes()
+        assert w.preview_n == n
+    finally:
+        render.render = real
+        go.set()
+    for s in (last, other):
+        if not s.enabled:
+            w._toggle_shot(s)
+    print("ok   asked for, the Preview comes whatever is changed meanwhile, but not under the mouse or out of sight")
 
 
 def looking_through(w):
@@ -588,6 +698,7 @@ def main():
     the_row_comes_along(w)
     no_copy_yet(w)
     speeds(w)
+    asked_for(w)
     another_style(w)
     an_older_edit(w)
     the_list_of_clips(w)

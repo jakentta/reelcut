@@ -246,7 +246,7 @@ class Pretend { static int Main(string[] a) {
   return n; } }""" % STARTED
 
 
-def gone(path, seconds=90):
+def is_gone(path, seconds=90):
     end = time.time() + seconds
     while time.time() < end and path.exists():
         time.sleep(0.05)
@@ -296,7 +296,7 @@ def install(reopen=False, change=None):
     if change:
         change()
     as_reelcut(f"assert update.apply({json.dumps(r)})" + ("; update.open_afterwards()" if reopen else ""))
-    assert gone(MARK)
+    assert is_gone(MARK)
     time.sleep(0.5 if reopen else 0)
     return RESULT.read_text(encoding="utf-8-sig").strip()
 
@@ -424,7 +424,7 @@ if sys.platform == "win32":
     (BACKUP / "Reelcut.exe").write_bytes((WORK / "pretend.exe").read_bytes() + b"the one before")
     as_reelcut("assert update.go_back(update.should_go_back())")
     case("...and opened", (True, "the version before", "the version before "),
-         lambda: (gone(MARK), which(), (time.sleep(0.7), started()[-1])[1]))
+         lambda: (is_gone(MARK), which(), (time.sleep(0.7), started()[-1])[1]))
     case("...with all its files, also when one was in use", (True, True),
          lambda: ((PROGRAM / "Reelcut.exe").read_bytes().endswith(b"the one before"), late.poll() is not None))
     case("...and the failing one is skipped from then on", True, lambda: version.VERSION in update.load_state()["bad"])

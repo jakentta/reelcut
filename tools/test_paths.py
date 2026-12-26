@@ -2,6 +2,7 @@
 
     python tools/test_paths.py
 """
+import ast
 import os
 import re
 import sys
@@ -84,6 +85,18 @@ def test_no_test_works_in_the_real_folder():
         loads = re.search(r"^(from|import) reelcut", text, re.M)
         own = re.search(r"^import (throwaway|test_open_edit)|^os\.environ\[.REELCUT_HOME.\] = ", text, re.M)
         assert f.name == "test_window.py" or loads is None or own and own.start() < loads.start(), f.name
+
+
+def test_no_name_is_used_twice():
+    """Of two functions with the same name in one class or file only the later one counts, and Python says nothing."""
+    root = Path(__file__).resolve().parent.parent
+    for f in sorted([*root.glob("reelcut/*.py"), *root.glob("tools/*.py")]):
+        tree = ast.parse(f.read_text(encoding="utf-8"))
+        for place in [tree, *(n for n in ast.walk(tree) if isinstance(n, ast.ClassDef))]:
+            names = [n.name for n in place.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))
+                     and not any(isinstance(d, ast.Attribute) and d.attr == "setter" for d in n.decorator_list)]
+            twice = {x for x in names if names.count(x) > 1}
+            assert not twice, (f.name, twice)
 
 
 if __name__ == "__main__":

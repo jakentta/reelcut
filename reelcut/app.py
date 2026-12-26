@@ -216,7 +216,8 @@ class MainWindow(QMainWindow):
         self._picture: tuple | None = None           # the still shown before/after: (its file, the image)
         self.preview_ready: Made | None = None       # the newest Preview
         self._shown: Made | None = None              # the one in the player (it can be older, until the next is made)
-        self._making: list | None = None             # the one being made, and whether to play it when it is ready
+        self._making: Made | None = None             # the one being made
+        self._preview_due = False                    # the button was pressed for one, and it hasn't come yet
         self._spans: list[edits.Span] = []           # where every shot is in the video now
         self._line: tuple[float | None, list] = (None, [])     # the line on the timeline, and the shots it was for
         self._restore: tuple | None = None            # a saved edit waiting for its clips' analysis
@@ -258,6 +259,8 @@ class MainWindow(QMainWindow):
         guard_wheel(QApplication.instance())     # the wheel scrolls the options, never changes them
         self.preview_timer = QTimer(self, singleShot=True, interval=700)
         self.preview_timer.timeout.connect(lambda: self.make_preview(autoplay=False))
+        self.show_timer = QTimer(self, singleShot=True, interval=100)       # a Preview waits for the mouse to be let go
+        self.show_timer.timeout.connect(self._show_newest)
         self.compare_timer = QTimer(self, singleShot=True, interval=30)     # follows a slider, without falling behind
         self.compare_timer.timeout.connect(lambda: self._compare())
         self.settle_timer = QTimer(self, singleShot=True, interval=300)     # a slider has come to rest
@@ -5041,7 +5044,7 @@ class MainWindow(QMainWindow):
         self.preview_timer.stop()
         if self.is_busy("preview"):
             self.jobs["preview"].cancel()
-        self.preview_wanted = False
+        self.preview_wanted = self._preview_due = False
         self.preview_ready = self._shown = self._making = None
         self._spans, self._line = [], (None, [])
         self.preview_btn.setText("Preview")
@@ -5071,9 +5074,30 @@ class MainWindow(QMainWindow):
         self._show_line()
         self._video_says(p.place)
 
+    def _show_newest(self):
+        """Shows the newest Preview: in the place of the one that is showing, or because the button was pressed for one
+        and none has come since. That one is always of the video as it is now, whatever was changed meanwhile. It waits
+        while something is being pulled (it would take the picture away from under the mouse) or a box is open, and
+        nothing starts to play once one has left this page."""
+        p, made = self.player, self.preview_ready
+        if self.pages.currentIndex() != 2:
+            self._preview_due = False
+        if made is None:
+            return
+        if self._preview_due:
+            if self.preview_timer.isActive() or self._making is not None and self.is_busy("preview"):
+                return                          # (something was changed since: the next one comes)
+            if QApplication.mouseButtons() != Qt.MouseButton.NoButton or QApplication.activeModalWidget() is not None:
+                self.show_timer.start()
+                return
+        due, self._preview_due = self._preview_due, False
+        if due or p.mode == "preview" and self._shown is not made:
+            self._show_made(made, play=True if due else None)
+
     def make_preview(self, autoplay=True):
-        """Makes the Preview, unless there is one of just this already, and shows it (`autoplay`: the button was
-        pressed) or puts it in the place of the one that is showing."""
+        """Makes the Preview, unless there is one of just this already. `autoplay`: the button was pressed, so it is shown
+        and played when it is ready; else it only takes the place of the one that is showing."""
+        self.preview_timer.stop()               # (what it was to do is done now)
         e = self.edit
         if e is None or not e.active():
             return
@@ -5088,20 +5112,21 @@ class MainWindow(QMainWindow):
             if self.is_busy("preview"):         # (of something that was taken back meanwhile)
                 self.jobs["preview"].cancel()
                 self.preview_btn.setText("Preview")
-            if autoplay or self.player.mode == "preview" and self._shown is not ready:
-                self._show_made(ready, play=True if autoplay else None)
+            self._making = None
+            self._preview_due |= autoplay
+            self._show_newest()
             return
         if self.is_busy("render"):
             if autoplay:
                 self._say("The Preview is made as soon as the video is ready.")
             return
+        self._preview_due |= autoplay
         self.preview_n += 1
         out = self.preview_dir / f"preview-{self.preview_n}.mp4"
         made = Made(out, e.starts(), list(self._spans), shots, replace(opts), mode)
-        if self._making is not None and self.is_busy("preview") and self._making[0].same(shots, opts, mode, there=False):
-            self._making[1] |= autoplay         # just this one is being made
-            return
-        self._making = wish = [made, autoplay]
+        if self._making is not None and self.is_busy("preview") and self._making.same(shots, opts, mode, there=False):
+            return                              # (just this one is being made)
+        self._making = made
         like = ready if ready is not None and ready.looks_same(shots, opts) else None
         self.preview_btn.setText("Making the preview…")
 
@@ -5140,8 +5165,7 @@ class MainWindow(QMainWindow):
                 return
             self.preview_btn.setText("Preview")
             self.preview_ready, self._making = made, None
-            if wish[1] or self.player.mode == "preview":
-                self._show_made(made, play=True if wish[1] else None)
+            self._show_newest()
             for old in self.preview_dir.glob("preview-*.mp4"):
                 if old != path and old != self.player.source:
                     try:
