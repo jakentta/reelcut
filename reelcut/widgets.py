@@ -428,6 +428,17 @@ class ShotDelegate(QStyledItemDelegate):
             f.setBold(True)
             p.setFont(f)
             p.drawText(nr, Qt.AlignmentFlag.AlignCenter, str(number))
+        # It came in with the clips added last
+        if self.strip.fresh and shot.clip.key in self.strip.fresh:
+            f = self.small(option.font)
+            f.setBold(True)
+            p.setFont(f)
+            box = QRectF(cr.right() + 6, cr.y() + 2, QFontMetrics(f).horizontalAdvance("New") + 14, 20)
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor("#7fc8a9"))
+            p.drawRoundedRect(box, 5, 5)
+            p.setPen(QColor("#111"))
+            p.drawText(box, Qt.AlignmentFlag.AlignCenter, "New")
         # Length, bottom right of the picture
         lr = QRectF(tr.right() - 52, tr.bottom() - 24, 46, 19)
         p.setPen(Qt.PenStyle.NoPen)
@@ -544,6 +555,7 @@ class ShotStrip(QListWidget):
         self.tags: dict[int, str] = {}
         self.badges: dict[int, tuple[str, bool]] = {}
         self.place: tuple[EditShot, int] | None = None      # see set_place
+        self.fresh: set[str] = set()                        # the clips (their keys) that were added last
         self.setViewMode(QListView.ViewMode.ListMode)
         self.setFlow(QListView.Flow.LeftToRight)
         self.setWrapping(False)

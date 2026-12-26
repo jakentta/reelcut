@@ -293,6 +293,168 @@ def test_a_new_style_keeps_what_you_set():
     assert abs(new.total() - 40) < 0.05 and len(new.shots) == len(old.shots)
 
 
+def picked(numbers, score=lambda n: 6 + n % 7 * 0.4, style=DISSOLVES) -> edit.Edit:
+    """An edit as Reelcut picks it from these clips: a pick and some more good footage in each."""
+    return edit.Edit([s for n in numbers for s in (shot(clip(n), 20, 26, score(n), good=(10, 40)),
+                                                   shot(clip(n), 60, 66, 5.0, "extra", good=(58, 75)))], style=style)
+
+
+def add(e, fresh, gone=()):
+    """The clips of `fresh` come into the edit; returns its shots of those that are new."""
+    had, now = {s.clip.key for s in e.shots}, {s.clip.key for s in fresh.shots}
+    new = []
+
+    def change():
+        new.extend(edit.bring_in(e, fresh, had, now))
+        edit.choose_new(e, new)
+    edit.by_hand(e, None, change)
+    return new
+
+
+def test_more_clips_for_an_edit():
+    old, every = range(0, 20, 2), range(20)                  # (every other clip is new, filmed between two old ones)
+    for on_beat in (False, True):
+        e = picked(old)
+        e.length_mode, e.target = "target", 32.0
+        if on_beat:
+            e.beats = made_up_beats()
+        edit.fit(e)
+        used = len(e.active())
+        assert 4 <= used < 10, used
+        s = e.active()[1]
+        pull(e, s, s.start + 0.5, s.end + 1.0)
+        mine, total = spans(e), e.total()
+        new = add(e, picked(every))
+        came = [s for s in e.active() if s in new]
+        assert len(new) == 20 and all(s.clip.recorded.minute % 2 for s in new) and len(e.shots) == 40
+        # As strict with the new ones as with the others: the same share of them, and the best ones.
+        assert len(came) == round(10 * used / 10) and min(s.score for s in came) >= sorted(
+            (s.score for s in new if s.kind == "pick"), reverse=True)[len(came) - 1]
+        assert not on_beat or max(off_beat(e)) <= edit.NEAR + 1e-6, off_beat(e)
+        # The others stay just as they are (on the beat, one may take up what is left over: half a beat at most).
+        now = spans(e, came)
+        moved = [k for k in mine if now[k] != mine[k]]
+        assert now.keys() == mine.keys() and (not moved or on_beat and all(abs(now[k][1] - mine[k][1]) < 0.26 for k in moved))
+        assert e.target == e.total() > total + 8 and [s.clip.recorded for s in e.active()] == sorted(s.clip.recorded for s in e.active())
+    # A video of all the good moments gets all the new ones.
+    e = picked(old)
+    edit.fit(e)
+    new = add(e, picked(every))
+    assert len(e.active()) == 20 and sum(s.enabled for s in new) == 10
+    # Clips that are gone take their shots with them, and nothing else.
+    left = {k: v for k, v in spans(e).items() if next(s for s in e.shots if id(s) == k).clip.recorded.minute < 15}
+    assert not add(e, picked(range(15))) and spans(e) == left and len(left) == 15
+    # In an order of one's own, each comes right after the one filmed before it.
+    e = picked(old)
+    edit.fit(e)
+    e.shots.sort(key=lambda s: -s.clip.recorded.minute)
+    e.order = "custom"
+    add(e, picked([*old, 7, 19]))
+    assert [s.clip.recorded.minute for s in e.active()] == [18, 19, 16, 14, 12, 10, 8, 6, 7, 4, 2, 0]
+    # One filmed before all the others comes before the first of them.
+    e = picked(range(5, 8))
+    edit.fit(e)
+    e.shots.sort(key=lambda s: -s.clip.recorded.minute)
+    e.order = "custom"
+    add(e, picked([2, 5, 6, 7]))
+    assert [s.clip.recorded.minute for s in e.active()] == [7, 6, 2, 5]
+
+
+def test_new_clips_that_show_the_same_again():
+    def fresh(better):
+        """Of clips 0 to 5: 1 shows the same as 0, and 3 as 2. The `better` ones count."""
+        f = picked(range(6))
+        pick = {s.clip.recorded.minute: s for s in f.shots if s.kind == "pick"}
+        for a, b in ((0, 1), (2, 3)):
+            best, other = (pick[a], pick[b]) if a in better else (pick[b], pick[a])
+            other.kind, other.repeat_of, other.auto = "repeat", best, False
+        return f
+    for better in ({0, 2}, {1, 3}):
+        e = picked([0, 2, 4])
+        edit.fit(e)
+        out = next(s for s in e.active() if s.clip.recorded.minute == 2)
+        edit.by_hand(e, out, lambda: setattr(out, "user", False))          # (left out: what shows the same may come in)
+        new = {s.clip.recorded.minute: s for s in add(e, fresh(better)) if s.kind != "extra"}
+        own = next(s for s in e.active() if s.clip.recorded.minute == 0)
+        assert new[1].kind == "repeat" and new[1].repeat_of is own and not new[1].enabled, better
+        assert new[5].enabled and own.kind == "pick"
+        assert new[3].enabled == (3 in better) and (new[3].repeat_of is (None if 3 in better else out)), better
+    # What it shows the same as isn't in the edit at all: then it is a moment of its own.
+    e = picked([0, 4])
+    e.shots = [s for s in e.shots if s.clip.recorded.minute]
+    edit.fit(e)
+    had, new = {clip(0).key, clip(4).key}, []
+
+    def change():
+        new.extend(edit.bring_in(e, fresh({0, 2}), had, {clip(n).key for n in range(6)}))
+        edit.choose_new(e, new)
+    edit.by_hand(e, None, change)
+    assert next(s for s in new if s.clip.recorded.minute == 1 and s.kind != "extra").enabled
+
+
+def test_a_video_in_hdr_takes_no_other_clips_by_itself():
+    e = picked(range(4))
+    edit.fit(e)
+    f = picked(range(6))
+    for s in f.shots:
+        if s.clip.recorded.minute == 5:
+            s.clip = replace(s.clip, transfer="bt709")
+    e.hdr_only = True
+    new = add(e, f)
+    assert {s.clip.recorded.minute for s in e.active()} == set(range(5)) and any(s.clip.transfer == "bt709" for s in new)
+
+
+def test_the_moments_picked_again_keep_an_order_of_ones_own():
+    old = picked(range(6))
+    edit.fit(old)
+    act = old.active()
+    pull(old, act[2], act[2].start + 1.0, act[2].end + 1.0)
+    old.shots.sort(key=lambda s: (s.clip.recorded.minute * 5) % 6)          # 0 5 4 3 2 1
+    old.order = "custom"
+    # Other moments of the same clips, one clip less and one more.
+    now = [n for n in range(7) if n != 4]
+    new = edit.Edit([shot(clip(n), 22, 25, 7.0) for n in now], style=replace(UPBEAT))
+    edit.carry_over(new, old, [s.clip for s in new.shots])
+    edit.fit(new)
+    assert [s.clip.recorded.minute for s in new.active()] == [0, 5, 6, 3, 2, 1] and new.order == "custom"
+    kept = next(s for s in new.active() if s.locked)
+    assert (kept.start, kept.end) == (act[2].start, act[2].end) and kept.clip.recorded.minute == 2
+
+
+def test_clips_read_anew_keep_what_was_set():
+    old = picked(range(4))
+    edit.fit(old)
+    act = old.active()
+    pull(old, act[0], act[0].start, act[0].end + 1.0)
+    act[1].exposure = 0.5
+    pull(old, act[2], act[2].start, act[2].end + 1.0)
+    before = [(s, s.clip, s.start, s.end) for s in old.shots]
+    # The first two are turned into normal colour now, the third is another, shorter file, and the fourth is gone.
+    clips = [replace(clip(0), conversion="abcdef123"), replace(clip(1), conversion="abcdef123"), clip(2, duration=26.5)]
+    new = edit.Edit([shot(c, 20, 26, 7.0) for c in clips], style=replace(DISSOLVES))
+    edit.carry_over(new, old, clips)
+    a, b, c = new.shots
+    assert a.clip is clips[0] and a.locked and (a.start, a.end) == (act[0].start, act[0].end) and a not in old.shots
+    assert b.clip is clips[1] and b.exposure == 0.5 and not c.locked and c.user is None and c.end <= 26.5
+    assert [(s, s.clip, s.start, s.end) for s in old.shots] == before       # (Undo goes back to these)
+
+
+def test_only_some_shots_get_another_speed():
+    e = picked(range(6))
+    for s in e.shots:
+        s.clip = replace(s.clip, fps=119.88)
+    e.slow_high_rate = False
+    edit.fit(e)
+    act, lengths = e.active(), [s.length for s in e.active()]
+    pull(e, act[0], act[0].start, act[0].end + 0.5)
+    e.slow_high_rate = True
+    before = spans(e)
+    edit.keep(e, only=[act[3]])
+    assert act[3].speed == 0.5 and spans(e, [act[3]]) == {k: v for k, v in before.items() if k != id(act[3])}
+    edit.keep(e)
+    assert all(s.speed == 0.5 for s in act[1:]) and [s.length for s in act[1:]] == lengths[1:]
+
+
 def test_saved_and_reopened():
     e = fitted(10, DISSOLVES, 60.0)
     s = e.active()[1]

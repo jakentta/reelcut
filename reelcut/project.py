@@ -90,7 +90,9 @@ def open_edit_file() -> Path:
 
 def about(path: Path) -> dict | None:
     """What a saved edit is, in short, for the first page: how many `clips` and `shots`, its `length`
-    in seconds and when it was `saved`. None when there is none, or it can't be opened."""
+    in seconds and when it was `saved`; the `paths` of its clips and the `interests` they were looked at for; how many
+    shots were changed `by_hand`, and what else is the user's `own` (in words); and whether it keeps its length whatever
+    shots are in it (`pinned`). None when there is none, or it can't be opened."""
     try:
         saved = load(path)
         d = json.loads(saved.path.read_text(encoding="utf-8"))
@@ -102,7 +104,13 @@ def about(path: Path) -> dict | None:
         return None
     if not used or not saved.clips:
         return None
-    return {"clips": len(saved.clips), "shots": len(used), "length": length, "saved": when, "video": saved.video}
+    by_hand = sum(any(s.get(k) is not None for k in ("user", "exposure", "window_at", "speed_set"))
+                  or bool(s.get("locked") or s.get("warmth")) for s in saved.shots)       # (as edit.touched says)
+    own = [what for what, there in (("the order of the shots", saved.order == "custom"),
+                                    ("the title", saved.titles != Titles()), ("the colours", saved.grade != Grade())) if there]
+    return {"clips": len(saved.clips), "shots": len(used), "length": length, "saved": when, "video": saved.video,
+            "paths": saved.clips, "interests": saved.interests, "by_hand": by_hand, "own": own,
+            "pinned": saved.length_mode == "song" or saved.length_mode == "target" and saved.pinned}
 
 
 def find_edit(path: Path) -> Path | None:

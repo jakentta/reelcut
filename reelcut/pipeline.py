@@ -334,6 +334,21 @@ def _pick(a: Analysis, progress=None, check_cancel=lambda: None) -> None:
     a.chosen.sort(key=lambda m: (m.clip.recorded, m.start))
 
 
+def keep_known(a: Analysis, old: Analysis, asked: list[media.Clip]) -> None:
+    """For an edit that goes on with other clips (`a`: what was found in those that were `asked` for): a clip of it that
+    can't be read just now, as its disk is off, say, stays in it with what is known of it."""
+    have = {c.key for c in a.clips}
+    for c in asked:
+        res = next((r for r in old.results if r.clip.key == c.key), None)
+        if c.key not in have and res is not None and c.key in old.stills:
+            a.clips.append(c)
+            a.results.append(res)
+            a.stills[c.key] = old.stills[c.key]
+            if c.name in a.unread:
+                a.unread.remove(c.name)
+    a.clips.sort(key=lambda c: (c.recorded, c.name))
+
+
 def repick(a: Analysis, lengths: tuple[float, float], progress=None, cancel=None,
            talking: bool | None = None) -> Analysis:
     """The same analysis picked again for other shot lengths, or with or without all the `talking` to the camera.

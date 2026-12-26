@@ -186,6 +186,13 @@ video into the window), change anything, and make it again. The edit you are wor
 itself as well, a few seconds after every change: when you start Reelcut again, **Carry on with it**
 on the first page puts it back as you left it.
 
+**More clips for a video you have begun.** "← Change the clips" goes back to the list. Drop more clips there and press
+**Add the new clips to it**: Reelcut finds their best moments and puts them in the edit, each after the shot filmed
+before it, marked "New". The shots that were there stay just as you made them. (If the video is to keep its length or
+match a song, the ones you haven't changed make room.) That works for the edit of last time too, right after Reelcut
+starts. When you take clips off the list, or write something else to look for, and press the big button, Reelcut asks
+first: keep the changes you made by hand, or start afresh. Undo brings back the edit as it was.
+
 **A bigger picture.** Drag the line under the picture up or down: what is below it then scrolls, and Reelcut
 remembers the height. "Bigger", under the picture, puts the shots and the sliders away for as long as you want.
 "Full screen" (or F11, or a double click on the picture) shows nothing but the picture; Esc goes back. The Preview
@@ -761,7 +768,8 @@ Tests (no clips or AI needed): `tools\test_picker.py`, `tools\test_render.py`, `
 `tools\test_words.py` (writing down what is said, and the Speech tab), `tools\test_subtitles.py` (subtitles as a file
 and in the picture), `tools\test_bigger.py` (the bigger picture, the full screen, a shot's speed chosen on its picture),
 `tools\test_place.py` (one stays at the same place when a shot is left out or changed, and a shot plays at just the speed
-it was set to), `tools\test_odd_clips.py` (files that are damaged, or a little out of the ordinary, and an AI engine that
+it was set to), `tools\test_more_clips.py` (other clips for an edit that has been begun, and what was changed in it by hand
+stays), `tools\test_odd_clips.py` (files that are damaged, or a little out of the ordinary, and an AI engine that
 goes away in the middle), `tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
 `tools\test_start.py` (one window at a time, and a version that can't be loaded),
 `tools\test_update.py` (automatic updates, against a web server on this PC

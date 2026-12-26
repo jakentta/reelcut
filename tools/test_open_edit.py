@@ -208,6 +208,7 @@ def main():
 def new_edit(w, clips):
     w._add_paths(clips)
     wait(lambda: len(w.clips) == len(clips) and w.go_btn.isEnabled(), "the clips")
+    w._ask = lambda *a: "afresh"                                     # (what to do about the edit of last time)
     w.start_analysis()
     wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and quiet(w), "the edit", 240)
 
@@ -229,6 +230,7 @@ def stopped(clips):
         go_on.wait(20)
         return answer(self, *a, **k)
     ai.OllamaServer.chat = slow
+    w._ask = lambda *a: "keep"                                       # (see test_more_clips.py)
     try:
         w.start_analysis()
         wait(asked.is_set, "the AI being asked", 60)

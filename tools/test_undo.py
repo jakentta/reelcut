@@ -304,6 +304,21 @@ def in_the_window():
     step("end", lambda: w.end_edit.setText("Three"), "the text at the end")
     step("subtitles", lambda: w.said_tab.as_file.setChecked(True), "the subtitles as a file")
     step("in the picture", lambda: w.said_tab.in_picture.setChecked(True), "the subtitles in the picture")
+    # The clips themselves (test_more_clips.py has the rest)
+    more = clips[0].with_name("more.mp4")
+    more.write_bytes(clips[0].read_bytes() + b"\x00\x00\x00\x08free")
+    w._back()
+    w._add_paths([more])
+    base.wait(lambda: len(w.clips) == 4 and w.add_btn.isEnabled(), "another clip on the list")
+    step("another clip", w.add_btn.click, "adding 1 clip")
+    w._ask = lambda *a: "keep"
+
+    def keep(change):
+        w._back()
+        change()
+        w.go_btn.click()
+    step("one clip less", lambda: keep(lambda: w._remove_clips([str(clips[1])])), "taking off 1 clip")
+    step("other words", lambda: keep(lambda: w.interests.setPlainText("boats")), "looking for other moments")
     missing = {"pin", "talking", "on_beat", "beat_speed", "beats", "sound", "even", "hold", "steady", "slow", "fast", "rate",
                "shape", "size", "codec", "title", "subtitle", "end_text",
                "said_file", "said_picture"} ^ (w._boxes().keys() - {"rate_talk"})
@@ -408,6 +423,7 @@ def in_the_window():
     w.settings.setValue("music", str(song))
     w._set_song(None)
     w.settings.setValue("music", str(song))
+    w.edit = None                                       # (the first one since the start)
     w._new_edit()
     s = w.edit.active()[0]
     w._toggle_shot(s)

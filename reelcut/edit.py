@@ -1124,9 +1124,11 @@ def by_hand(edit: Edit, shot: EditShot | None, change, afresh: bool = False) -> 
     With the cuts on the beat, the shots are whole beats long and so is what a yellow bar changes
     (beat_lengths), so the later cuts move from beat to beat. Where something is left over all the same
     (another shot comes first now, or the song's beats aren't even), the next shot Reelcut may change takes it
-    up, half a beat at most."""
+    up, half a beat at most. So does the shot that was the last one, when there is one after it now: the video ended
+    where it was to end, but this is a cut."""
     on_beat, mixed = _on_a_beat(edit), transitions(edit)
-    there = {id(s) for s in edit.active()}
+    act = edit.active()
+    there, last = {id(s) for s in act}, act[-1:]
     speed = shot.speed if shot is not None else 1.0
     change()
     if afresh and shot is not None:
@@ -1146,25 +1148,26 @@ def by_hand(edit: Edit, shot: EditShot | None, change, afresh: bool = False) -> 
                 _move_clear(o, act, shot)
     _speeds(edit, [s for s in new if not s.speed_why or s.speed_set is not None])
     own = {id(shot)} if shot is not None and shot.locked and abs(shot.speed - speed) > 1e-6 else set()
-    _settle(edit, on_beat | {id(s) for s in new}, own)
+    _settle(edit, on_beat | {id(s) for s in new + (last if last != act[-1:] else [])}, own)
     _follow(edit)
 
 
-def keep(edit: Edit, beats_moved: bool = False, mixed: dict[int, tuple[float, float]] | None = None) -> None:
+def keep(edit: Edit, beats_moved: bool = False, mixed: dict[int, tuple[float, float]] | None = None,
+         only: list[EditShot] | None = None) -> None:
     """A held edit after an option changed, or something about the clips became known: every shot keeps its
     length in the video, and only the speeds are decided again. A shot whose speed comes out as it was goes on
     showing just the same part of its clip. When the beats aren't where they were (another song, a nudge), each
     cut goes to the beat nearest to it. `mixed`: what `transitions` told before the option changed (with music they
-    last whole beats)."""
+    last whole beats). `only`: the shots whose speed may change (all of them)."""
     act = edit.active()
     views = edit.views or viewmod.Views()
     on_beat, long = _on_a_beat(edit), [s.length for s in act]
     was = {id(s): (s.start, s.end, s.speed) for s in act}
-    for s in act:
+    for s in act if only is None else [s for s in act if s in only]:
         if not s.fixed and s.speed_set is None and s.speed_why and not (s.speed_why == "beat" and edit.beat_speed):
             if _set_speed(s, 1.0, act, views):
                 s.speed_why = ""
-    _speeds(edit)
+    _speeds(edit, None if only is None else [s for s in act if s in only])
     same = [s for s in act if s.speed == was[id(s)][2]]
     while True:                             # (not where a shot with a new speed shows that footage now)
         ids = {id(s) for s in same}
@@ -1262,18 +1265,27 @@ def beat_lengths(edit: Edit, s: EditShot) -> np.ndarray | None:
     return grid[grid > start + 0.1] - start
 
 
-def carry_over(edit: Edit, old: Edit) -> None:
-    """What the user set by hand in `old`, put on `edit`: the same clips, picked again for other shot lengths.
-    A shot ticked or trimmed by hand stays in just as it was; one left out stays out."""
+def touched(s: EditShot) -> bool:
+    """Whether the user has done something to this shot: ticked it or not, pulled it, or given it a look or a speed."""
+    return (s.user is not None or s.locked or bool(s.warmth)
+            or (s.exposure, s.window_at, s.speed_set) != (None, None, None))
+
+
+def carry_over(edit: Edit, old: Edit, clips: list[Clip] | None = None) -> None:
+    """What the user set by hand in `old`, put on `edit`: the moments of its clips, picked again for other shot lengths or
+    other words to look for. A shot ticked or trimmed by hand stays in just as it was; one left out stays out; and shots
+    that were dragged into an order of their own keep it. `clips`: those of `edit`, if they aren't just the same (the
+    changes to the shots of any other clip go with it)."""
+    here = {c.path: c for c in clips} if clips is not None else None
     used: set[int] = set()
     for o in old.shots:
-        settings = (o.exposure, o.window_at, o.speed_set) != (None, None, None) or o.warmth
-        if o.user is None and not o.locked and not settings:
+        clip = o.clip if here is None else here.get(o.clip.path)
+        if clip is None or not touched(o) or clip is not o.clip and o.end > clip.duration:   # (another, shorter file now)
             continue
 
         def shared(s):
             return min(s.pick_end, o.end) - max(s.pick_start, o.start)
-        near = max((s for s in edit.shots if s.clip is o.clip and id(s) not in used), key=shared, default=None)
+        near = max((s for s in edit.shots if s.clip is clip and id(s) not in used), key=shared, default=None)
         if near is not None and shared(near) < 0.5 * min(o.source_length, near.pick_end - near.pick_start):
             near = None
         if near is None and o.user is not True:
@@ -1282,6 +1294,11 @@ def carry_over(edit: Edit, old: Edit) -> None:
             # As it was, start and end included. (Another moment picked from the same footage is then left
             # out by itself, as one that only carries on from it.)
             at = edit.shots.index(near) if near is not None else len(edit.shots)
+            if clip is not o.clip:                  # (read anew: `old` keeps its own shot)
+                like = near or next((s for s in edit.shots if s.clip is clip), o)
+                o = copy.copy(o)
+                o.clip, o.times, o.scores = clip, like.times, like.scores
+                o.still = near.still if near is not None else o.still
             edit.shots[at:at + (near is not None)] = [o]
             o.repeat_of = o.carries_on = o.unpulled = None      # (they are about the shots before)
             for s in edit.shots:
@@ -1292,7 +1309,89 @@ def carry_over(edit: Edit, old: Edit) -> None:
         near.user, near.exposure, near.window_at, near.warmth, near.speed_set = (
             o.user, o.exposure, o.window_at, o.warmth, o.speed_set)
         used.add(id(near))
+    if old.order == "custom":
+        _order_as(edit, old)
     apply_order(edit)
+
+
+def _order_as(edit: Edit, old: Edit) -> None:
+    """The shots in the order the user gave them in `old`: each at the place of the one that showed most of the same
+    footage there, and any other right after the one filmed before it."""
+    def place(s: EditShot) -> int | None:
+        if s in old.shots:
+            return old.shots.index(s)
+        shared = [(min(o.end, s.pick_end) - max(o.start, s.pick_start), -i) for i, o in enumerate(old.shots)
+                  if o.enabled and o.clip.path == s.clip.path]
+        most, i = max(shared, default=(0.0, 0))
+        return -i if most > 0 else None
+    places = {id(s): place(s) for s in edit.shots}
+    others = [s for s in edit.shots if places[id(s)] is None]
+    edit.shots = sorted((s for s in edit.shots if places[id(s)] is not None), key=lambda s: (places[id(s)], *_filmed(s)))
+    _put_between(edit, others, {id(s) for s in edit.shots})
+    edit.order = "custom"
+
+
+def _filmed(s: EditShot) -> tuple:
+    return s.clip.recorded, s.pick_start
+
+
+def _put_between(edit: Edit, new: list[EditShot], among: set[int]) -> None:
+    """Puts these shots in the list, whatever order that is in: each right after the one filmed last before it, of
+    those in `among` (ids), or before the first one filmed later."""
+    among = set(among)
+    for s in sorted(new, key=_filmed):
+        known = [(_filmed(o), i) for i, o in enumerate(edit.shots) if id(o) in among]
+        before = max((x for x in known if x[0] <= _filmed(s)), default=None)
+        after = min(known, default=None)
+        edit.shots.insert(before[1] + 1 if before else after[1] if after else len(edit.shots), s)
+        among.add(id(s))
+
+
+def bring_in(edit: Edit, fresh: Edit, had: set[str], now: set[str]) -> list[EditShot]:
+    """Other clips for an edit. `fresh` is one made anew of all its clips; `had`: the keys of those it was made of until
+    now, `now`: of those it is made of from now on. Its own shots stay just as they are (but those of clips that are
+    gone, go), and what `fresh` found in the clips that are new to it is put beside them: in its place, but not in the
+    video yet (choose_new). Returns those new shots."""
+    def key(s):
+        return s.clip.key, round(s.pick_start, 2), round(s.pick_end, 2)
+    edit.shots = [s for s in edit.shots if s.clip.key in now]
+    own = {key(s): s for s in edit.shots}
+    new = [s for s in fresh.shots if s.clip.key not in had]
+    # Which of the new ones show the same as one that is there? In `fresh` the better one of them counts; here the one
+    # that is in the video already does.
+    for s in fresh.shots:
+        best = s.repeat_of
+        if best is None or (s.clip.key in had) == (best.clip.key in had):
+            continue
+        if best.clip.key in had:
+            s.repeat_of = own.get(key(best))
+            if s.repeat_of is None:             # (it isn't in this edit)
+                s.kind = "pick"
+        elif best.kind == "pick" and key(s) in own and own[key(s)].enabled:
+            best.kind, best.repeat_of = "repeat", own[key(s)]
+    for s in new:
+        if s.repeat_of is not None and s.repeat_of.kind == "repeat" and s.repeat_of.repeat_of is not None:
+            s.repeat_of = s.repeat_of.repeat_of
+        s.auto = False
+    _put_between(edit, new, {id(s) for s in edit.active()})
+    return new
+
+
+def choose_new(edit: Edit, new: list[EditShot]) -> None:
+    """Takes the best of these shots, from clips that are new to the edit, into the video. All the good moments, if that is
+    what the video is made of. In one of a set length only the best few of the others are: it is as strict with these
+    then (but at least one goes in, and all that someone says to the camera)."""
+    ids = {id(s) for s in new}
+    others = [s for s in edit.shots if id(s) not in ids and s.kind == "pick" and s.talk is None and s.user is not False]
+    good = [s for s in new if s.kind == "pick" and not (edit.hdr_only and s.clip.colour != "hlg")]
+    good = _different(edit, sorted(good, key=lambda s: (s.talk is None, -s.priority)), edit.active())
+    if edit.length_mode != "picks" and others:
+        talks = [s for s in good if s.talk is not None]
+        rest = [s for s in good if s.talk is None]
+        n = round(len(rest) * sum(s.enabled for s in others) / len(others))
+        good = talks + rest[:max(n, 0 if talks else 1)]
+    for s in good:
+        s.auto = True
 
 
 def _follow(edit: Edit) -> None:

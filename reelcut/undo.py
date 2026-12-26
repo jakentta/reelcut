@@ -82,12 +82,13 @@ def _number(st: State, shot: EditShot) -> int | None:
 
 def describe(before: State, after: State, names: dict[str, str]) -> tuple[str, EditShot | None]:
     """What was changed between the two, in words, and the shot it was changed in. `names`: what the options are
-    called, the ones that bring others along first (a new song can change the length too)."""
+    called, the ones that bring others along first (a new song can change the length too); a function tells it from the
+    two states."""
     changed = _changed(before, after)
     kinds = {what for what, _ in changed}
     for name, text in names.items():
         if name in kinds and name not in ("order", "length"):
-            return text, None
+            return text(before, after) if callable(text) else text, None
     every = {id(s): s for s, _ in before.shots + after.shots}
     there = {id(s) for s, _ in before.shots}
     added = next((s for s, _ in after.shots if id(s) not in there and s.kind == "hand"), None)
@@ -170,7 +171,10 @@ class History:
         return self.states[self.at]
 
     def everywhere(self, window: dict, options: dict) -> None:
-        """Something that came in by itself, and was meant to be there from the beginning (the song of last time)."""
+        """Something that came in by itself, and was meant to be there from the beginning (the song of last time): not in
+        the edits before this one, though (other clips, or everything chosen anew)."""
+        clips = ("clips", None)
         for st in self.states:
-            st.window.update(window)
-            st.made.update({(name, None): v for name, v in options.items()})
+            if st.made.get(clips) == self.states[self.at].made.get(clips):
+                st.window.update(window)
+                st.made.update({(name, None): v for name, v in options.items()})

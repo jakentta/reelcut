@@ -27,6 +27,7 @@ from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QMessageBox, QPushButton, QScrollArea  # noqa: E402
 
 from reelcut import app as rapp  # noqa: E402
+from reelcut import edit as edits  # noqa: E402
 from reelcut import film, finder, library, light, media, paths, render, sound, space, spacebox  # noqa: E402
 from reelcut.speed import BY_HAND  # noqa: E402
 
@@ -78,6 +79,8 @@ def main() -> int:
         box.setChecked(True)
     w.rate_talk_box.setChecked(False)
     w.order_box.setCurrentIndex(w.order_box.findData("time"))
+    w.pin_box.setChecked(False)
+    w.len_picks.setChecked(True)
     for key in ("size_tall", "size_square"):          # the sizes remembered for the other shapes
         w.settings.remove(key)
     w.shape_box.setCurrentIndex(w.shape_box.findData("wide"))
@@ -118,6 +121,7 @@ def main() -> int:
 
     # Start page: drop the folder on the window
     wait(lambda: not w._adding, "remembered clips")
+    w._ask = lambda *a: "afresh"            # (about the changes in the edit there is: test_more_clips.py has the question)
     w._remove_clips(list(w.clips))
     shot("0-empty")
     all_clips, _ = media.find_clips(args.folder)
@@ -136,7 +140,36 @@ def main() -> int:
     check(not on_tab(w.size_note), "4K clips: no note about enlarging")
     check(not on_tab(w.sound_box) and not on_tab(w.sound_note),
           "drone clips have no sound: no clip sound choice is shown")
+
+    # Two more clips for that edit, in which a shot was left out and one slowed down by hand
+    def all_known():                        # (the song of last time, and how the picture moves, change the cuts too)
+        wait(lambda: not any(w.is_busy(n) for n in ("music", "proxies", "light")), "the song, the copies and the light")
+    all_known()
+    act = w.edit.active()
+    w._toggle_shot(act[-1])
+    w._by_hand(act[0], lambda: edits.set_speed_by_hand(w.edit, act[0], 0.8))
+    mine = [(s.clip.name, s.start, s.end, s.speed, s.enabled) for s in w.edit.shots]
+    total = w.edit.total()
     w._back()
+    two = [all_clips[5].path, all_clips[6].path]
+    drop(two)
+    wait(lambda: not w._adding, "adding 2 clips")
+    check(w.add_btn.isVisible() and "2 new clips" in w.add_btn.text(), f"two more clips on the list: '{w.add_btn.text()}'")
+    shot("1-more")
+    w.add_btn.click()
+    wait(lambda: w.pages.currentIndex() != 1, "the best moments of the 2 clips")
+    all_known()
+    came = [s for s in w.edit.shots if s.clip.path in two]
+    check(w.pages.currentIndex() == 2 and len(w.analysis.clips) == 5 and any(s.enabled for s in came)
+          and [(s.clip.name, s.start, s.end, s.speed, s.enabled) for s in w.edit.shots if s not in came] == mine,
+          f"they come in with {sum(s.enabled for s in came)} shots, and the others stay as they were "
+          f"({rapp.mmss(total)} -> {rapp.mmss(w.edit.total())})")
+    shot("2-more")
+    w._undo()
+    check(len(w.analysis.clips) == 3 and [(s.clip.name, s.start, s.end, s.speed, s.enabled) for s in w.edit.shots] == mine,
+          "Undo takes them out again")
+    w._back()
+    w._remove_clips([str(x) for x in two])
 
     # Clips smaller than 4K: 1080p is suggested, and choosing 4K says it only enlarges them
     small = [c for c in all_clips if max(c.width, c.height) < 3840]

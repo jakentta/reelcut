@@ -5,6 +5,7 @@
 import json
 import sys
 import tempfile
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 
@@ -13,6 +14,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE))
 
 from reelcut import edit, project, render, styles  # noqa: E402
+from reelcut.titles import Titles  # noqa: E402
 from test_edit import DISSOLVES, clip, made_up_beats, make, shot  # noqa: E402
 
 
@@ -258,6 +260,22 @@ def test_the_open_edit_saved_by_itself():
         edit.fit(e)
         project.save(project.snapshot(e, clips, "x", None, (3840, 2160), "hevc", "hdr", Path(""), []), f)
         assert abs(project.about(f)["length"] - e.total()) < 0.02
+        # What there is to lose: the clips it is made of, what was looked for, and how much was changed by hand.
+        got = project.about(f)
+        assert got["paths"] == [str(c.path) for c in clips] and got["interests"] == "x"
+        assert (got["by_hand"], got["own"], got["pinned"]) == (2, [], False), got        # (one left out, one slowed down)
+        for change in ("exposure", "warmth", "window_at"):
+            s = next(s for s in e.active() if not edit.touched(s))
+            setattr(s, change, 0.3)
+        next(s for s in e.active() if not edit.touched(s)).locked = True
+        project.save(project.snapshot(e, clips, "x", None, (3840, 2160), "hevc", "hdr", Path(""), []), f)
+        assert project.about(f)["by_hand"] == sum(edit.touched(s) for s in e.shots) == 6
+        e.order, e.pinned = "custom", True
+        e.grade = replace(e.grade, warmth=0.2)
+        project.save(project.snapshot(e, clips, "x", None, (3840, 2160), "hevc", "hdr", Path(""), [],
+                                      titles=Titles("A day out")), f)
+        got = project.about(f)
+        assert got["own"] == ["the order of the shots", "the title", "the colours"] and got["pinned"] is True, got
         for broken in ("", "{", "[]", '{"reelcut_edit": 99}', '{"reelcut_edit": 1, "shots": 3}'):
             f.write_text(broken, encoding="utf-8")
             assert project.about(f) is None, broken

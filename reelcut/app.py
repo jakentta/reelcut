@@ -35,6 +35,7 @@ from . import edit as edits
 from . import views as viewmod
 from . import finder, spacebox
 from . import cutlist, speed, undo, words
+from .askbox import AskBox
 from .saidtab import SaidTab
 from .start import setup_logging                 # noqa: F401 - (the window test starts here)
 from .version import VERSION
@@ -198,6 +199,13 @@ class MainWindow(QMainWindow):
         self._spans: list[edits.Span] = []           # where every shot is in the video now
         self._line: tuple[float | None, list] = (None, [])     # the line on the timeline, and the shots it was for
         self._restore: tuple | None = None            # a saved edit waiting for its clips' analysis
+        self._how = ""                               # what the search on its way is for (see _find), "" when there is none
+        self._asked: list[media.Clip] = []           # ... and the clips it is about
+        self._then = None                            # ... and what to do when the saved edit is open
+        self._whole = True                           # ... in which nothing was missing
+        self._page: tuple[dict, str] = ({}, "")      # the list of clips and the words on the first page before that
+        self._origin: tuple[int, str] = (0, "")      # which edit this is, by number, and what made it (for Undo)
+        self.added_note = ""                         # what the page says about clips that were added to the edit
         self.reopened: str = ""                      # what the page says about a reopened edit ("" = a new one)
         self.reopen_note: str = ""
         self.from_video: str = ""                    # the video whose edit is open, if it is one's
@@ -365,6 +373,13 @@ class MainWindow(QMainWindow):
                                  "Reelcut saves the open edit by itself, a few seconds after every change.")
         self.last_btn.clicked.connect(self._carry_on)
         row.addWidget(self.last_btn)
+        self.add_btn = QPushButton("Add the new clips to it")
+        self.add_btn.setObjectName("primary")
+        self.add_btn.setToolTip("Finds the best moments of the clips that are new on the list, and puts them in the edit, "
+                                "beside its own shots.\nThose stay just as they are (but if the video is to keep its length, "
+                                "they make room).")
+        self.add_btn.clicked.connect(self._add_new)
+        row.addWidget(self.add_btn)
         self.last_row.hide()
         lay.addWidget(self.last_row)
         lay.addWidget(heading("Clips"))
@@ -450,6 +465,7 @@ class MainWindow(QMainWindow):
         outer.addStretch(1)
 
         self.clips: dict[str, media.Clip] = {}
+        self._last: dict | None = None             # what is known of the last edit (project.about)
         self.seen: dict[str, bool] = {}
         self.skipped_notes: list[str] = []
         self._adding = 0
@@ -599,8 +615,9 @@ class MainWindow(QMainWindow):
         if f:
             self.open_edit(Path(f))
 
-    def open_edit(self, path: Path):
-        """Reopens the edit saved next to a video Reelcut made: the same clips, settings and shots."""
+    def open_edit(self, path: Path, then=None):
+        """Reopens the edit saved next to a video Reelcut made: the same clips, settings and shots. `then`: what to do
+        once it is open."""
         if self.is_busy("render") or self.is_busy("analysis") or self._adding:
             QMessageBox.information(self, "Reelcut", "Wait until Reelcut has finished what it is doing, then try again.")
             return
@@ -612,6 +629,7 @@ class MainWindow(QMainWindow):
         if saved.path != project.open_edit_file():
             self.settings.setValue("last_dir", str(saved.path.parent))
         self._adding += 1
+        self._then = then
         self._show_clips()
 
         def work(job):
@@ -657,9 +675,11 @@ class MainWindow(QMainWindow):
         has seen them before); _analysis_done then puts the shots back."""
         self._drop_repick()                    # (it is for the old edit)
         self.history.clear()
+        self.added_note, self.strip.fresh = "", set()
         self.edit = None                       # nothing reacts to the controls while they are set
         self.analysis = None
         self.selected = None
+        self._page = self.clips, self._interests()
         self.clips = {str(c.path): c for c in clips.values()}
         media.right_clocks(list(self.clips.values()))
         self._save_clips()
@@ -740,7 +760,9 @@ class MainWindow(QMainWindow):
         self._set_grade(g)
         found = {i: c.path for i, c in clips.items()}
         self._restore = (saved, found, notes)
-        self.start_analysis()
+        s = self._to_look_for()
+        self.settings.setValue("interests", s.interests)
+        self._find(list(self.clips.values()), replace(s, as_before=saved.before_talking))
 
     def _restore_edit(self, a: pipeline.Analysis):
         saved, found, notes = self._restore
@@ -776,6 +798,8 @@ class MainWindow(QMainWindow):
             text.append(f"its shots are in the order they had; Reelcut would sort them differently now: to have that, choose “{how}” "
                         f"as the order")
         self.reopen_note = "; ".join(text)
+        self._whole = not notes
+        self._note()
         # What is saved of it already stays as it is until something is changed: with a clip not found
         # (its disk is off, say), saving at once would drop that clip's shots for good.
         self._kept = self._edit_now()
@@ -812,7 +836,7 @@ class MainWindow(QMainWindow):
 
     def _show_last(self):
         """The row about the last edit on the first page, if there is one."""
-        got = project.about(project.open_edit_file())
+        got = self._last = project.about(project.open_edit_file())
         self.last_row.setVisible(got is not None)
         if got is None:
             return
@@ -822,13 +846,55 @@ class MainWindow(QMainWindow):
                 f"{m} clip{'s' if m != 1 else ''}, {mmss(got['length'])} long")
         self.last_label.setText(text if open_now else f"{text}  ·  {_day(got['saved'])}")
         self.last_btn.setText("Back to it" if open_now else "Carry on with it")
+        self._show_new()
+
+    def _show_new(self):
+        """Clips on the list that the last edit isn't made of can be added to it."""
+        n = len(self._new_clips())
+        self.add_btn.setVisible(n > 0)
+        self.add_btn.setText(f"Add the {n} new clips to it" if n != 1 else "Add the new clip to it")
+        for b in (self.last_btn, self.add_btn):
+            b.setEnabled(not self._adding)
+
+    def _new_clips(self) -> list[media.Clip]:
+        """The clips on the list that aren't in the edit: the one that is open, or else the last one."""
+        if self.edit is not None and self.analysis is not None:
+            there = {c.path for c in self.analysis.clips}
+        elif self._last is not None:
+            there = {Path(x) for x in self._last["paths"]}
+        else:
+            return []
+        return [c for c in self.clips.values() if c.path not in there]
 
     def _carry_on(self):
         """Back to the edit that is still open, or to the one that was open when Reelcut last closed."""
         if self.edit is not None and self.analysis is not None:
+            media.right_clocks(self.analysis.clips)     # (other clips on the list may have told something else)
             self.pages.setCurrentIndex(2)
         else:
-            self.open_edit(project.open_edit_file())
+            self._open_last()
+
+    def _open_last(self, then: str = ""):
+        """Opens the last edit again. Clips that were put on the list since then stay on it; with `then` they come into
+        the edit at once ("add"), or the edit is of just the clips on the list from now on ("keep")."""
+        def go_on():
+            listed, text = self._page
+            if then == "keep":
+                self.clips = listed
+                self.interests.setPlainText(text)
+            else:
+                self.clips = {**listed, **self.clips}
+            self._save_clips()
+            self._show_clips()
+            if then and not self._whole:
+                # (To go on would lose the shots of a clip that can't be found just now, as its disk is off, say.)
+                self.reopen_note += ("; nothing else has been done yet: to go on without it, go back to the clips and press "
+                                     "the button again")
+                self._show_folder()
+                self._note()
+            elif then:
+                (self._add_new if then == "add" else self._keep_changes)()
+        self.open_edit(project.open_edit_file(), go_on)
 
     def _remove_clips(self, paths: list[str]):
         for p in paths:
@@ -854,7 +920,7 @@ class MainWindow(QMainWindow):
         clips = sorted(self.clips.values(), key=lambda c: (c.recorded, c.name))
         self.clip_list.set_clips(clips, self.seen)
         self.go_btn.setEnabled(not self._adding)        # wait until every clip has been read
-        self.last_btn.setEnabled(not self._adding)
+        self._show_new()
         if self._adding:
             text = "Reading the clips…"
         elif not clips:
@@ -987,25 +1053,148 @@ class MainWindow(QMainWindow):
         return page
 
     def start_analysis(self):
+        """The big button: a new edit of the clips on the list. When the one there is has changes made by hand, it is
+        asked first whether they are to stay."""
         if self._adding:
             return
-        clips = sorted(self.clips.values(), key=lambda c: (c.recorded, c.name))
-        if not clips:
+        if not self.clips:
             QMessageBox.information(self, "Reelcut", "Drop some clips or a folder of clips into the window first, "
                                                       "or use Add clips… or Add a folder….")
             return
-        interests = self._interests()
-        self.settings.setValue("interests", interests)
-        if self._restore is None:              # (a reopened edit may have shown it otherwise)
-            self.talk_box.blockSignals(True)
-            self.talk_box.setChecked(self.settings.value("talking", True, type=bool))
-            self.talk_box.blockSignals(False)
-        s = pipeline.Settings(interests=interests, shot_lengths=self.style.lengths, talking=self.talk_box.isChecked(),
-                              as_before=self._restore is not None and self._restore[0].before_talking)
+        what = self._keep_or_not()
+        if what == "keep" and self.edit is not None:
+            self._keep_changes()
+        elif what:                             # ("keep": of an edit that isn't open; "back": nothing is new)
+            {"keep": lambda: self._open_last("keep"), "back": self._carry_on, "afresh": self._afresh}[what]()
+
+    def _afresh(self):
+        """A new edit of the clips on the list: everything is chosen by Reelcut."""
+        self.settings.setValue("interests", self._interests())
+        # (A reopened edit may have shown it otherwise. The tick itself follows when the moments are found.)
+        self._find(list(self.clips.values()), replace(self._to_look_for(), talking=self._talking_too()))
+
+    def _talking_too(self) -> bool:
+        """Whether a new edit has the parts in which someone talks to the camera, whole."""
+        return self.settings.value("talking", True, type=bool)
+
+    def _to_look_for(self) -> pipeline.Settings:
+        """What the moments are chosen by, as the controls say now."""
+        return pipeline.Settings(interests=self._interests(), shot_lengths=self.style.lengths,
+                                 talking=self.talk_box.isChecked())
+
+    def _against_the_list(self) -> tuple[int, int, str]:
+        """How the list differs from the edit there is: how many clips are new on it, how many of the edit's aren't on
+        it any more, and what else would make Reelcut choose other moments (in words)."""
+        here = {c.path: c for c in self.clips.values()}
+        a = self.analysis if self.edit is not None else None
+        there = {c.path: c for c in a.clips} if a is not None else {Path(x): None for x in self._last["paths"]}
+        changed = [(c, here[p]) for p, c in there.items() if c is not None and p in here and here[p].key != c.key]
+        other = ""
+        if self._interests() != (a.settings.interests if a is not None else self._last["interests"]):
+            other = "You changed what to look for."
+        elif any(c.conversion == x.conversion for c, x in changed):
+            other = "Some of its clips have changed on the disk."
+        elif changed:
+            other = "Some of its clips are turned into normal colour in another way now."
+        elif a is not None and not self._picks_are_right():
+            other = "You changed how the moments are chosen."
+        elif a is not None and not a.scorer.ground and any(c.audio and not c.is_drone for c in a.clips):
+            other = "An older Reelcut chose its moments, without the parts where someone talks to the camera."
+        return len(here.keys() - there.keys()), len(there.keys() - here.keys()), other
+
+    def _keep_or_not(self) -> str:
+        """What the big button does when there is an edit already: "afresh", without asking if nothing in it was
+        changed by hand, or none of its clips is on the list any more; "keep" the changes, "back" to it as nothing is new,
+        or "" (nothing at all)."""
+        open_now = self.edit is not None and self.analysis is not None
+        if not open_now and self._last is None:
+            return "afresh"
+        if open_now:                           # (its title and colours stay on their page anyway)
+            n = sum(map(edits.touched, self.edit.shots))
+            own = ["the order of the shots"] if self.edit.order == "custom" else []
+            pinned, there = self._pinned(), len(self.analysis.clips)
+        else:
+            n, own, pinned, there = self._last["by_hand"], self._last["own"], self._last["pinned"], len(self._last["paths"])
+        new, gone, other = self._against_the_list()
+        if not (n or own) or gone == there:
+            return "afresh"
+        mine = listed([f"{n} shot{'s' if n != 1 else ''}"] * (n > 0) + own, "and")
+        text = [f"In {'the edit that is open' if open_now else 'your last edit'}, you changed {mine} by hand."]
+        if new:
+            text.append(f"{new} clip{'s' if new != 1 else ''} on the list {'are' if new != 1 else 'is'} new.")
+        if gone:
+            text.append(f"{gone} of its clips {'are' if gone != 1 else 'is'}n't on the list any more.")
+        if other:
+            text.append(other)
+        keep = "Keep my changes"
+        if len(text) == 1:
+            keep = "Back to it" if open_now else "Carry on with it"
+            what = "Nothing on this page has changed since, so it stays as it is."
+        elif other or pinned:
+            what = ("The shots you changed stay just as you made them, and those you left out stay out. "
+                    + ("The video keeps its length: " if pinned and not other else "") + "Reelcut chooses the others anew.")
+        else:
+            what = " ".join(
+                [f"Its shots stay as they are, and the best moments of the new clip{'s' if new != 1 else ''} are added."] * (new > 0)
+                + [f"The shots of the clip{'s' if gone != 1 else ''} that {'are' if gone != 1 else 'is'}n't on the list go"
+                   + ("." if new else ", the others stay as they are.")] * (gone > 0))
+        return self._ask("Keep the changes you made?", " ".join(text), [
+            ("keep" if len(text) > 1 else "back", keep, what),
+            ("afresh", "Start afresh", "Reelcut chooses all the shots anew. " + (
+                "Undo brings this edit back, until you close Reelcut." if open_now else
+                "Your last edit is then gone. (Videos you made of it stay.)"))])
+
+    def _ask(self, title: str, text: str, answers: list[tuple[str, str, str]]) -> str:
+        return AskBox(self, title, text, answers).ask()
+
+    def _add_new(self):
+        """The clips that are new on the list come into the edit: its own shots stay just as they are."""
+        if self._adding:
+            return
+        if self.edit is None or self.analysis is None:
+            self._open_last("add")
+            return
+        a, new = self.analysis, self._new_clips()
+        if not new:                            # (its clips had only moved, say)
+            self.added_note = "All the clips on the list were in it already"
+            self._show_folder()
+            self.pages.setCurrentIndex(2)
+            return
+        # (The words are the edit's own, whatever the page says now: for others, its clips had to be looked at again.)
+        s = replace(a.settings, shot_lengths=self.style.lengths, talking=self.talk_box.isChecked())
+        self._find(a.clips + new, s, "stay" if self._picks_are_right() else "carry")
+
+    def _keep_changes(self):
+        """The edit is made of the clips on the list from now on, and what was set by hand in it stays."""
+        new, gone, other = self._against_the_list()
+        if not new and not gone and not other:
+            self._carry_on()
+            return
+        s, before = self._to_look_for(), self.analysis
+        if not before.scorer.ground:           # (an older Reelcut didn't have the choice)
+            s = replace(s, talking=self._talking_too()) if other else replace(s, as_before=before.settings.as_before)
+        self.settings.setValue("interests", s.interests)
+        left = any(s.clip.path in {c.path for c in self.clips.values()} for s in self.edit.active())
+        self._find(list(self.clips.values()), s, "stay" if left and not other else "carry")
+
+    def _find(self, clips: list[media.Clip], s: pipeline.Settings, how: str = "new"):
+        """Has the best moments of these clips found, for a "new" edit (or the one in _restore), or for the edit that is
+        open: then all its shots "stay" as they are, or what was set by hand in it is to "carry" over to other moments."""
+        if self._restore is None:
+            self._then = None                  # (it was for an edit that couldn't be opened)
+        self._note()                           # (what was changed last is a step of its own)
+        self._drop_repick()                    # (the moments are picked for the style as it is now anyway)
+        known = {c.key: c for c in self.analysis.clips} if how != "new" else {}
+        clips = [known.get(c.key, c) for c in clips]        # (its shots are told by it: a clip read anew is still the same)
+        clips.sort(key=lambda c: (c.recorded, c.name))
+        self._how, self._asked = how, clips
+        self.clips.update({str(c.path): c for c in clips})  # (what the edit is made of is on the list too)
+        self._save_clips()
         self.work_title.setText("Reading the clips…")
         self.work_detail.setText("")
         self.work_proxies.setText("")
-        self.work_note.setText(f"Everything runs on this PC, on the {self.gpu}.")
+        self.work_note.setText(f"Everything runs on this PC, on the {self.gpu}."
+                               + (" What you changed in your edit stays." if how != "new" else ""))
         self.work_bar.setValue(0)
         self.pages.setCurrentIndex(1)
         self._t0 = time.time()
@@ -1159,8 +1348,8 @@ class MainWindow(QMainWindow):
             # How the picture moves in each clip decides the speeds: Reelcut's choice is made again
             # (but not in a reopened edit, which shows the video as it was made until something changes).
             with self._by_itself():
-                if todo and self.edit is not None and not self.reopened:
-                    self.refit()
+                if todo:
+                    self._speeds_anew()
                 else:
                     self.refresh()
 
@@ -1180,10 +1369,7 @@ class MainWindow(QMainWindow):
             # Shots without speech may be slowed now (but nothing changes by itself in a reopened edit).
             self._listening = False
             with self._by_itself():
-                if self.edit is not None and not self.reopened:
-                    self.refit()
-                else:
-                    self.refresh()
+                self._speeds_anew()
             return
         if p[0] == "copied":
             self._copied = True
@@ -1490,8 +1676,8 @@ class MainWindow(QMainWindow):
 
     def stop_analysis(self):
         """Back to the edit that was open before, or to the clips."""
-        self._restore = None
-        for name in ("analysis", "proxies", "light", "repick", "words"):
+        self._forget_search()
+        for name in ("analysis", "proxies", "light", "words"):
             j = self.jobs.get(name)
             if j:
                 j.cancel()
@@ -1499,15 +1685,26 @@ class MainWindow(QMainWindow):
         a = self.analysis
         self.pages.setCurrentIndex(0 if a is None else 2)
         if a is not None:
-            self.talk_box.blockSignals(True)
-            self.talk_box.setChecked(a.settings.talking)
-            self.talk_box.blockSignals(False)
+            media.right_clocks(a.clips)
             self.start_proxies(a.clips)        # (what was still missing for its own clips)
             self.start_light(a.clips)
             self.refresh()
 
+    def _forget_search(self):
+        """The search was stopped, or went wrong. When it was for a saved edit, the first page is as it was before."""
+        if self._restore is not None:
+            self.clips, text = self._page
+            self.interests.setPlainText(text)
+            self.settings.setValue("interests", text)
+            self._save_clips()
+            self._show_clips()
+        self._restore = self._then = None
+        self._how = ""
+        if self.edit is not None and not self._picks_are_right():
+            self._repick_timer.start()         # (its style was changed just before the search)
+
     def _analysis_failed(self, msg):
-        self._restore = None
+        self._forget_search()
         self._show_last()
         if msg or self.pages.currentIndex() == 1:       # (stopped: stop_analysis has shown the right page)
             self.pages.setCurrentIndex(0)
@@ -1515,23 +1712,105 @@ class MainWindow(QMainWindow):
             self.problem(msg)
 
     def _analysis_done(self, a: pipeline.Analysis):
-        self.analysis = a
-        self.selected = self._playing = self._speed_asked = None
-        self._drop_preview()
-        if self._restore is not None:
-            self._restore_edit(a)
+        how, self._how = self._how, ""
+        if how != "new" and self.edit is not None:
+            self._go_on_with(a, how)
         else:
-            self.reopened = self.reopen_note = self.from_video = ""
-            self._new_edit()
-        self.player.release()
+            self.analysis = a
+            self.selected = self._playing = self._speed_asked = None
+            self._drop_preview()
+            if self._restore is not None:
+                self._restore_edit(a)
+            else:
+                self.reopened = self.reopen_note = self.from_video = ""
+                self._origin = (self._origin[0] + 1, "choosing all the shots anew")
+                self._tick_talking(a)
+                self._new_edit()
+            self.player.release()
         self.pages.setCurrentIndex(2)
         self._show_folder()
         self._show_status()
         if not self.is_busy("light"):           # (otherwise once it is done)
             self._exact_speeds()
+        then, self._then = self._then, None
+        if then is not None:                    # (there is more to come for the edit that was opened)
+            then()
+
+    def _tick_talking(self, a: pipeline.Analysis):
+        self.talk_box.blockSignals(True)
+        self.talk_box.setChecked(a.settings.talking)
+        self.talk_box.blockSignals(False)
+
+    def _go_on_with(self, a: pipeline.Analysis, how: str):
+        """The edit that is open goes on with other clips (see _find): one step to undo."""
+        e, old = self.edit, self.analysis
+        self.player.release()
+        pipeline.keep_known(a, old, self._asked)
+        had, now = {c.key for c in old.clips} | {s.clip.key for s in e.shots}, {c.key for c in a.clips}
+        paths, before = {c.path for c in a.clips}, {c.path for c in old.clips}
+        came, went = [c for c in a.clips if c.path not in before], [c for c in old.clips if c.path not in paths]
+        if not came and not went and how != "carry":
+            self.analysis = a                   # (none of the new ones can be read: nothing changes, and the page says so)
+            return
+        was_hdr, shot, was, self.selected = self._hdr(), self.selected, self._spans, None
+        did = [f"{word} {len(c)} clip{'s' if len(c) != 1 else ''}"
+               for word, c in (("adding", came), ("taking off", went)) if c]
+        self._origin = (self._origin[0] + 1, " and ".join(did) or "looking for other moments")
+        with self._one_step():
+            self.analysis = a
+            self._tick_talking(a)
+            if how == "carry":
+                self._new_edit(before=e)
+            else:
+                fresh = edits.from_analysis(a, style=self.style)
+
+                def change():
+                    new = edits.bring_in(e, fresh, had, now)
+                    self._sync_edit()           # (whether the video is still HDR, say)
+                    edits.choose_new(e, new)
+                self._by_hand(None, change)
+            self.strip.fresh = {c.key for c in came}
+            self.added_note = self._about_the_new(came, went, how == "carry", was_hdr)
+            self._show_size()
+            self.refresh()
+        first = next((s for s in self.edit.active() if s.clip.key in self.strip.fresh), None)
+        if first is not None:                   # what is new is to be seen
+            self._select(first)
+            self._show_shot(first, still="start")
+        elif shot is not None and shot in self.edit.shots:
+            self._select(shot)
+        elif shot is not None:
+            self._choose_instead(shot, was)
+
+    def _about_the_new(self, came: list[media.Clip], went: list[media.Clip], anew: bool, was_hdr: bool) -> str:
+        """What the page says once the edit has gone on with other clips."""
+        said, n, m = [], len(came), len(went)
+        if came:
+            shots = [s for s in self.edit.shots if s.clip.key in self.strip.fresh]
+            used = len({s.clip.key for s in shots if s.enabled})
+            clips, them = (f"{n} new clips", "them") if n != 1 else ("1 new clip", "it")
+            if used:
+                said.append(f"{clips}{f', {used} of them in the video' if used < n else ''}: "
+                            f"{'their' if used > 1 else 'its'} shots are marked “New”")
+            elif shots:
+                said.append(f"{clips}, but nothing in {them} went into the video by itself: tick “Show all good footage” to "
+                            f"see what there is")
+            else:
+                said.append(f"{clips}, but Reelcut found no good moments in {them}")
+        if went:
+            said.append(f"{m} clip{'s' if m != 1 else ''} taken off, with {'their' if m != 1 else 'its'} shots")
+        if anew:
+            said.append("What you changed by hand stayed, and Reelcut chose the other shots anew")
+        if came and self._interests() != self.analysis.settings.interests:
+            said.append("The AI looked for the same in the new clips as in the others, not for what you have written since")
+        if was_hdr and not self._hdr():
+            said.append("The video was HDR until now. " + self._not_hdr())
+        return ". ".join(said)
 
     def _show_folder(self):
         a = self.analysis
+        if a is None:
+            return
         text = (f"<b>{len(a.clips)} clips</b>  ·  {sum(c.duration for c in a.clips) / 60:.0f} minutes of footage"
                 f"  ·  the video is saved in {a.folder / 'Output'}")
         notes = []
@@ -1541,6 +1820,8 @@ class MainWindow(QMainWindow):
         if a.unread:
             names = listed(a.unread) if len(a.unread) < 5 else f"{', '.join(a.unread[:3])} and {len(a.unread) - 3} other clips"
             notes.append(f"{names} can't be read, so {'it is' if len(a.unread) == 1 else 'they are'} left out")
+        if self.added_note:
+            text += f"<br><span style='color:#7fc8a9'>{self.added_note}.</span>"
         for note in notes:
             text += f"<br><span style='color:#e0a35f'>{note}.</span>"
         self.folder_label.setText(text)
@@ -1561,6 +1842,8 @@ class MainWindow(QMainWindow):
                     f"shots {', '.join(n[:-1])} and {n[-1]} now play at just the speed you set for them")
             self.reopen_note = "; ".join(t for t in (self.reopen_note, note) if t)
             self._show_folder()
+            with self._by_itself():             # (Undo comes back to it with that note)
+                self.refresh()
 
     def _show_status(self):
         a = self.analysis
@@ -1583,6 +1866,8 @@ class MainWindow(QMainWindow):
         top = QHBoxLayout(self.top_part)
         top.setContentsMargins(0, 0, 0, 0)
         back = QPushButton("← Change the clips")
+        back.setToolTip("To the list of clips: add some to this edit, take some off, or look for something else in them.\n"
+                        "The changes you made here can stay.")
         back.clicked.connect(self._back)
         top.addWidget(back)
         self.folder_label = QLabel("")
@@ -2522,27 +2807,31 @@ class MainWindow(QMainWindow):
         return ("target", "song")[self.len_group.checkedId() - 1] if self.len_group.checkedId() > 0 else "picks"
 
     def _new_edit(self, before: edits.Edit | None = None):
-        """An edit of the moments picked. `before`: the edit until now, when only the shot lengths changed: what
-        was set by hand in it stays."""
+        """An edit of the moments picked. `before`: the edit until now, when only the shot lengths changed (or the
+        clips, or what to look for): what was set by hand in it stays."""
         a = self.analysis
         if before is None:
+            self.added_note, self.strip.fresh = "", set()
             self._drop_repick()                # (it is for the edit until now)
-            self.history.clear()
+            if self.edit is None:              # (or else Undo brings back the one there was)
+                self.history.clear()
         self.edit = edits.from_analysis(a, style=self.style)
         if before is not None:
-            edits.carry_over(self.edit, before)
+            edits.carry_over(self.edit, before, a.clips)
         elif self._exact is not None:          # (the last video's length had followed the changes made in it)
             self._set_target(int(self.settings.value("target_seconds", 120)))
             self._exact = None
-        self.edit.order = self.order_box.currentData()
-        if self.edit.order == "custom":
+        if self.edit.order != "custom":        # (else the shots are in the order they were dragged into before)
+            self.edit.order = self.order_box.currentData()
+        if self.edit.order == "custom" and before is None:
             self.edit.order = "time"
             self._set_order_box("time")
         if self.song is None and self.settings.value("music", ""):
             p = Path(self.settings.value("music"))
             if p.exists():
                 self._load_song(p, by_itself=True)
-        self._suggest_size()
+        if before is None:
+            self._suggest_size()               # (or else it stays as it is: a reopened edit has its own)
         self.recut()
 
     def recut(self):
@@ -2555,9 +2844,10 @@ class MainWindow(QMainWindow):
         edits.correct_light(e, self.lights)
         self.refresh()
 
-    def refit(self):
+    def refit(self, only: list[edits.EditShot] | None = None):
         """After an option changed, or something about the clips became known. Once a shot was changed by hand, all
-        of them keep their lengths, and only what the option is about changes (edit.keep)."""
+        of them keep their lengths, and only what the option is about changes (edit.keep). `only`: the shots whose speed
+        may change by it."""
         e = self.edit
         if e is None:
             return
@@ -2568,7 +2858,7 @@ class MainWindow(QMainWindow):
         if not e.held or not same and self._pinned():
             self.recut()
             return
-        edits.keep(e, beats_moved=not same and now is not None, mixed=mixed)
+        edits.keep(e, beats_moved=not same and now is not None, mixed=mixed, only=only)
         edits.correct_light(e, self.lights)
         self._show_length()
         self.refresh()
@@ -2644,6 +2934,16 @@ class MainWindow(QMainWindow):
         e.slow_speech = self.rate_talk_box.isChecked()
         e.clip_sound = self._sound_mode()
         e.speech = self.speeches
+
+    def _speeds_anew(self):
+        """How the picture moves in the clips, or where someone speaks, became known: Reelcut decides the speeds again.
+        In a reopened edit only those of the shots that came in with other clips since: it shows the video as it was
+        made until something is changed."""
+        new = [s for s in self.edit.shots if s.clip.key in self.strip.fresh] if self.edit is not None else []
+        if self.edit is not None and (not self.reopened or new):
+            self.refit(new if self.reopened else None)
+        else:
+            self.refresh()
 
     def _after_light(self):
         """New light measurements, and perhaps new camera records: with those, Reelcut can tell
@@ -2808,6 +3108,8 @@ class MainWindow(QMainWindow):
                 "order": self.order_box.currentIndex(), "length": self.len_group.checkedId(),
                 "seconds": self._target_seconds(), "exact": self._exact, "end": self.end_group.checkedId(),
                 "boxes": {name: shown(box) for name, box in self._boxes().items()},
+                "origin": self._origin, "fresh": frozenset(self.strip.fresh),
+                "about": (self.reopened, self.reopen_note, self.from_video, self.added_note),
                 "settings": {key: self.settings.value(key) for key in REMEMBERED}}
 
     def _options(self, now: dict) -> dict:
@@ -2815,7 +3117,8 @@ class MainWindow(QMainWindow):
         mode = self._length_mode()
         # (A length that followed the shots is none that was asked for.)
         asked = None if mode != "target" else "it follows" if now["exact"] is not None else now["seconds"]
-        return {**now["boxes"], "style": now["style"], "grade": now["grade"], "bars": now["bar_shift"],
+        return {**now["boxes"], "clips": now["origin"][0],
+                "style": now["style"], "grade": now["grade"], "bars": now["bar_shift"],
                 "song": now["song"].path if now["song"] else None, "music_end": now["end"],
                 "colour": now["settings"]["colour"], "length": (mode, asked)}
 
@@ -2823,7 +3126,8 @@ class MainWindow(QMainWindow):
         """What the options are called when they are taken back. The ones that bring others along come first."""
         def quoted(*names):
             return {name: f"“{self._boxes()[name].text()}”" for name in names}
-        return {"style": "the style", "song": "the music", "shape": "the shape of the video",
+        return {"clips": lambda before, after: after.window["origin"][1],
+                "style": "the style", "song": "the music", "shape": "the shape of the video",
                 "size": "the size of the video", "codec": "the kind of file", "colour": "HDR or normal colour",
                 "grade": "the colours", "sound": "the sound from the clips", "music_end": "how the music ends",
                 "beats": "moving the beats", "bars": "where the bars start",
@@ -2835,8 +3139,8 @@ class MainWindow(QMainWindow):
 
     def _note(self):
         """Something may have changed: if the user changed it, it is now a step for Undo (see undo.py)."""
-        if self.edit is None or self._hush or self._picking or self._repick_timer.isActive():
-            return
+        if self.edit is None or self._hush or self._picking or self._repick_timer.isActive() or self._how:
+            return                              # (or on its way to be: another edit, or the same with other clips)
         if QApplication.mouseButtons() != Qt.MouseButton.NoButton:      # a slider or a window on its way
             self.note_timer.start()
             return
@@ -2913,12 +3217,14 @@ class MainWindow(QMainWindow):
 
     def _put_back(self, st: undo.State, shot: edits.EditShot | None = None):
         """Everything as it stood then. `shot`: the one that changes, to show it."""
-        now, shows, was = st.window, self.selected, self._spans
+        now, shows, was, a = st.window, self.selected, self._spans, self.analysis
         self.settle_timer.stop()
         self.speed_timer.stop()
         self._speed_asked = None
         self.edit = None                        # nothing reacts to the controls while they are set
         self.analysis = now["analysis"]
+        self._origin, self.strip.fresh = now["origin"], set(now["fresh"])
+        self.reopened, self.reopen_note, self.from_video, self.added_note = now["about"]
         for key, v in now["settings"].items():
             if v is None:
                 self.settings.remove(key)
@@ -2955,8 +3261,13 @@ class MainWindow(QMainWindow):
         self._show_size()
         there = {id(s) for s in self.edit.shots}
         self.selected = s = next((s for s in (shot, shows) if s is not None and id(s) in there), None)
+        self._show_folder()
         self._itself = True                     # (going back is no new step)
         try:
+            if a is not None and {c.key for c in a.clips} != {c.key for c in self.analysis.clips}:
+                media.right_clocks(self.analysis.clips)
+                self.start_proxies(self.analysis.clips)     # (what may still be missing for these clips)
+                self.start_light(self.analysis.clips)
             self.refresh()
         finally:
             self._itself = False
@@ -3086,16 +3397,29 @@ class MainWindow(QMainWindow):
             self.size_note.hide()
 
     def _picks_hdr(self) -> bool:
-        """True when every moment the AI picked is HLG (HDR) footage."""
+        """True when every moment the AI picked is HLG (HDR) footage, but for those the user left out: then other footage
+        isn't used to fill the length."""
         e = self.edit
-        picks = [x for x in e.shots if x.kind == "pick"] if e else []
+        picks = [x for x in e.shots if x.kind == "pick" and x.user is not False] if e else []
         return bool(picks) and all(x.clip.colour == "hlg" for x in picks)
 
     def _hdr(self) -> bool:
         """The video stays HDR when HDR is chosen and every shot in it is HLG footage."""
         e = self.edit
-        return (e is not None and self._picks_hdr() and self.settings.value("colour", "hdr") == "hdr"
+        return (e is not None and self.settings.value("colour", "hdr") == "hdr"
                 and render.can_be_hdr([render.Shot(x.clip, x.start, x.end) for x in e.active()]))
+
+    def _not_hdr(self) -> str:
+        """What keeps the video from being HDR, in words."""
+        act = self.edit.active()
+        n = [str(i) for i, x in enumerate(act, 1) if x.clip.colour != "hlg"]
+        so = "so the video is in normal colour"
+        if len(n) == len(act):
+            return f"The footage isn't HDR (HLG), {so}"
+        if len(n) == 1:
+            return f"Shot {n[0]} isn't HDR (HLG) footage, {so}. Untick it to have it in HDR"
+        which = f"Shots {listed(n, 'and')}" if len(n) < 7 else f"{len(n)} of the {len(act)} shots"
+        return f"{which} aren't HDR (HLG) footage, {so}. Untick them to have it in HDR"
 
     def _colour_changed(self, *_):
         self.settings.setValue("colour", self.colour_box.currentData())
@@ -3103,38 +3427,40 @@ class MainWindow(QMainWindow):
         if e is None:
             return
         self._sync_edit()
-        if e.hdr_only and any(s.user is None and s.clip.colour != "hlg" for s in e.active()):
-            self.recut()                       # footage in normal colour has to go
-        else:
+        out = [s for s in e.active() if s.user is None and s.clip.colour != "hlg"] if e.hdr_only else []
+        if not out:
             self.refit()
+        elif e.held:                           # footage in normal colour has to go, and the other shots stay as they are
+            self._by_hand(None, lambda: [setattr(s, "auto", False) for s in out])
+        else:
+            self.recut()
 
     def _colour_state(self):
         e = self.edit
         if e is None:
             return
-        offered = self._picks_hdr()
+        # Offered when the video is HDR then, or would be without what was ticked by hand.
+        offered = self._picks_hdr() or render.can_be_hdr([render.Shot(x.clip, x.start, x.end) for x in e.active()])
+        want = self.settings.value("colour", "hdr")
         self.colour_box.blockSignals(True)
         self.colour_box.setEnabled(offered)
-        key = self.settings.value("colour", "hdr") if offered else "normal"
+        key = want if offered else "normal"
         self.colour_box.setCurrentIndex(max(0, self.colour_box.findData(key)))
         self.colour_box.blockSignals(False)
         hdr = self._hdr()
         self.codec_box.setEnabled(not hdr)
         normal = sorted({short_name(x.clip) for x in e.shots if x.clip.colour != "hlg"})
-        ticked = sorted({short_name(x.clip) for x in e.active() if x.clip.colour != "hlg"})
         if hdr:
             text = ("10-bit H.265 in HLG, labelled so YouTube shows it as HDR. "
                     "(The Preview here is in normal colour.)")
-            if normal:
+            if normal and e.hdr_only:
                 text += (f" Footage in normal colour ({', '.join(normal)}) is used only if you tick it, "
                          f"which would make the video normal colour.")
+            elif normal:
+                text += f" With footage in normal colour in it ({', '.join(normal)}), it would be in normal colour."
             self.colour_note.setText(text)
-        elif not offered:
-            self.colour_note.setText("Some of the picked shots are not HDR (HLG) footage, "
-                                     "so the video is in normal colour.")
-        elif key == "hdr" and ticked:
-            self.colour_note.setText(f"You ticked footage in normal colour ({', '.join(ticked)}), so the video "
-                                     f"will be in normal colour. Untick it to keep the video HDR.")
+        elif want == "hdr" and e.active():
+            self.colour_note.setText(self._not_hdr() + ".")
         else:
             self.colour_note.setText("Converted to normal colour: looks the same on every screen.")
         flat = sorted({short_name(x.clip) for x in e.active() if x.clip.log and not x.clip.conversion})
@@ -3195,7 +3521,7 @@ class MainWindow(QMainWindow):
         self._repick_timer.stop()
         if self._picking:
             self._picking = False
-            self.jobs["repick"].cancel()
+            self.drop_job("repick")             # (gone at once: the next one needn't wait for it to end)
             self._busy(None)
 
     def _toggle_shot(self, shot):
