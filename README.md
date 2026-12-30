@@ -29,11 +29,13 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
-This is an early version. New in 0.24:
+This is an early version. New in 0.25:
 
-- The sound of a single shot: make it louder, quieter or silent, and choose all of it or only what is said.
-- A shot at a speed you set keeps its sound, slower or faster but never higher or lower.
-- On a wide screen the settings of a shot stand side by side, so the picture above them is bigger.
+- Good views filmed by hand (phone, camera, action camera) are told from dull ones, so the better ones go
+  into the video. Until now nearly all of them got the same score.
+
+New in 0.24: the sound of a single shot can be louder, quieter or silent, and a shot at a speed you set keeps
+its sound.
 
 New in 0.23: a shot plays at just the speed you set, to a hundredth; nothing jumps back to the beginning when you
 change a shot; clips can be added to a video you have begun, and the edits you were in before stay on the first page.
