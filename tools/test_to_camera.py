@@ -454,7 +454,7 @@ class Finder:
         return loud.astype(np.float32)
 
 
-def answer(self, model, images, text, timeout=300, schema=None, system=None):
+def answer(self, model, images, text, timeout=300, schema=None, system=None, sure=False):
     """Someone talks to the camera in the 25-second clip, from 0 to 15 s; nothing much happens in it otherwise."""
     if schema is ai.SAME_SCHEMA:
         return {"message": {"content": json.dumps({"first": "a", "second": "b", "same": False})}}

@@ -8,6 +8,8 @@
 - Asks one question about footage from a drone, and another about everything else, which is mostly
   about people: a video blog, a day out, sports. Asked the drone question, the AI wrote "man speaking
   indoors, looking at camera" and gave it 3 of 10, below a still view of an empty swimming pool.
+- Asks a few more things about a view with nobody near in it, not filmed from a drone: the question about
+  everything else gives nearly all of those the same score, good and dull ones alike.
 """
 from __future__ import annotations
 
@@ -17,13 +19,15 @@ import hashlib
 import http.client
 import json
 import logging
+import math
 import os
+import re
 import subprocess
 import threading
 import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import paths, win
@@ -105,13 +109,14 @@ SCHEMA = {
 # --- the same for footage not filmed from a drone -----------------------------------------------------
 GROUND_VERSION = 1
 LENS_COVERED = "lens covered"
+NOBODY_THERE = "nobody there and nothing happening"
 GROUND_PROBLEMS = [
     LENS_COVERED,
     "blurry",
     "too dark",
     "too bright",
     "camera swinging round or pointing at nothing",
-    "nobody there and nothing happening",
+    NOBODY_THERE,
 ]
 TO_CAMERA, AWAY, NOBODY = "to camera", "away", "none"
 
@@ -160,6 +165,76 @@ SCHEMA_GROUND = {
     },
     "required": ["who", "face", "speaking", "covered", "description", "problems", "interest"],
 }
+
+
+# --- ... and about a view with nobody near in it --------------------------------------------------------
+# Of 40 views filmed by hand, good and dull ones, the question above gave 24 a 6 and 13 a 5.
+# Other wordings of "give it a score" did hardly better: the small model finds a number it likes and stays with it.
+# Asked plain yes-or-no questions it does see the difference, most of all in how sure it is of each answer. Of all the
+# pairs of those views that are clearly not equally good, the question above put 63 % in the right order, these 93 %; of
+# drone views they were not made with, 99 %. One still is enough, and takes a second.
+VIEW_VERSION = 1
+SYSTEM_VIEW = "You judge views for a travel video."
+USER_VIEW = """Look at this view, filmed by someone on a trip.
+
+Answer each with true or false:
+- "people": are people or animals the main thing in the picture?
+- "photo": would most people stop here to take a photo of the view?
+- "beautiful": is it a beautiful view, one for a travel brochure?
+- "stands_out": is there something special to see: the sea, a mountain view, a cliff, a waterfall, a sunset, a dramatic sky, snow?
+- "ordinary": is it an everyday sight that nobody would look at twice?
+- "spoiled": is the view spoiled: seen through a dirty windscreen, partly hidden by a car's dashboard, blurred, or grey and dull?
+
+Answer only with JSON."""
+VIEW_FOR, VIEW_AGAINST = ("photo", "beautiful", "stands_out"), ("ordinary", "spoiled")
+SCHEMA_VIEW = {
+    "type": "object",
+    "properties": {k: {"type": "boolean"} for k in ("people", *VIEW_FOR, *VIEW_AGAINST)},
+    "required": ["people", *VIEW_FOR, *VIEW_AGAINST],
+}
+VIEW_UP_TO = 6        # a look that the first question gave more than this clearly shows what the viewer described, or fun
+VIEW_MIDDLE, VIEW_STEP = 5.5, 0.5     # the score of a view that is neither, and what being surer of the answers adds
+SUREST = 6.0          # (as the logarithm of the odds: 400 to 1)
+# Whom the first question's description may name. From its one still the second often misses somebody small or half hidden,
+# whom the first saw in one of its three: then it may find the view better than the first did, but never worse.
+SOMEBODY = re.compile(
+    r"\b(m[ae]n|wom[ae]n|child(ren)?|boys?|girls?|people|persons?|toddlers?|bab(y|ies)|kids?|adults?|teen\w*|someone|somebody|"
+    r"famil(y|ies)|friends?|couple|crowd|swimmers?|divers?|surfers?|skiers?|hikers?|walkers?|runners?|cyclists?|riders?|players?|"
+    r"dogs?|pupp(y|ies)|cats?|kittens?|horses?|cows?|sheep|birds?|ducks?|animals?)\b", re.I)
+
+
+def how_sure(reply: dict) -> dict[str, float]:
+    """How sure the AI is that each yes-or-no question in its reply is to be answered with yes, from 0 to 1. Without
+    what it says of that (an engine that doesn't tell), 1 or 0 for its plain answers."""
+    try:
+        said = json.loads(reply["message"]["content"])
+    except (KeyError, TypeError, ValueError):
+        return {}
+    if not isinstance(said, dict):
+        return {}
+    out = {k: float(v) for k, v in said.items() if isinstance(v, bool)}
+    text = ""
+    for token in reply.get("logprobs") or []:
+        if token["token"].strip(" ,}\n") in ("true", "false") and text.count('"') >= 2:
+            key = text.rsplit('"', 2)[1]
+            yes, no = (sum(math.exp(o["logprob"]) for o in token.get("top_logprobs") or [] if o["token"].strip() == w)
+                       for w in ("true", "false"))
+            if key in out and yes + no > 0:
+                out[key] = round(yes / (yes + no), 5)
+        text += token["token"]
+    return out
+
+
+def view_score(sure: dict[str, float]) -> float | None:
+    """How good a view is, about 2.5 to 8.5 of 10; None when it is about people or animals, or the AI didn't say."""
+    if sure.get("people", 1.0) > 0.5 or not all(k in sure for k in VIEW_FOR + VIEW_AGAINST):
+        return None
+
+    def odds(p: float) -> float:
+        p = min(max(p, 1e-6), 1 - 1e-6)
+        return min(max(math.log(p / (1 - p)), -SUREST), SUREST)
+    good = sum(odds(sure[k]) for k in VIEW_FOR) - sum(odds(sure[k]) for k in VIEW_AGAINST)
+    return round(VIEW_MIDDLE + VIEW_STEP * good / len(VIEW_FOR + VIEW_AGAINST), 2)
 
 
 def where_text(start: float, end: float, duration: float) -> str:
@@ -318,7 +393,8 @@ class OllamaServer:
         return None
 
     def chat(self, model: str, images: list[bytes], text: str, timeout: float = 300,
-             schema: dict | None = None, system: str | None = SYSTEM) -> dict:
+             schema: dict | None = None, system: str | None = SYSTEM, sure: bool = False) -> dict:
+        """`sure`: the reply also says how likely each word of the answer was (see how_sure)."""
         messages = [{"role": "system", "content": system}] if system else []
         messages.append({"role": "user", "content": text,
                          "images": [base64.b64encode(i).decode() for i in images]})
@@ -326,6 +402,7 @@ class OllamaServer:
             "model": model, "stream": False, "think": False, "format": schema or SCHEMA, "keep_alive": "30m",
             "options": {"temperature": 0, "seed": 0, "num_ctx": NUM_CTX, "num_predict": 200},
             "messages": messages,
+            **({"logprobs": True, "top_logprobs": 12} if sure else {}),
         }
         for again in (True, False):
             try:
@@ -398,7 +475,7 @@ def choose_model(server: OllamaServer, sample_images: list[bytes], say=print,
 
 @dataclass
 class Verdict:
-    interest: int           # after Reelcut's own rules (see Scorer.score)
+    interest: float         # after Reelcut's own rules (see Scorer.score)
     description: str
     problems: list[str] = field(default_factory=list)
     camera: str = ""
@@ -423,18 +500,33 @@ def ground_id(interests: str, model: str, every: float, group: int, width: int) 
     return hashlib.sha1(raw.encode()).hexdigest()[:12]
 
 
+def view_id(model: str, width: int) -> str:
+    raw = json.dumps([VIEW_VERSION, SYSTEM_VIEW, USER_VIEW, model, width])
+    return hashlib.sha1(raw.encode()).hexdigest()[:12]
+
+
+def may_be_a_view(verdict: dict) -> bool:
+    """Whether a saved answer about footage not from a drone could be of a view with nobody near in it, which
+    is worth a second question."""
+    return (verdict["interest"] <= VIEW_UP_TO and not verdict.get("speaking") and not any(verdict.get("faces") or [])
+            and LENS_COVERED not in verdict["problems"])
+
+
 class Scorer:
     """Scores groups of stills against the user's description, caching every answer on disk.
     `ground`: footage that isn't from a drone gets the question made for it. Without it, it gets the drone
-    question, as up to version 0.15: only to open an edit from then with the same moments."""
+    question, as up to version 0.15: only to open an edit from then with the same moments.
+    `views`: views with nobody near in them, not from a drone, are judged by a second question. Without it, as up
+    to version 0.24: to open an edit from then with the same moments."""
 
     def __init__(self, server: OllamaServer, model: str, interests: str, every: float = 1.0,
-                 group: int = 3, width: int = 768, ground: bool = True):
+                 group: int = 3, width: int = 768, ground: bool = True, views: bool = True):
         self.server, self.model, self.interests = server, model, interests.strip()
         self.every, self.group, self.width = every, group, width
         self.pid = prompt_id(interests, model, every, group, width)
         self.ground_pid = ground_id(interests, model, every, group, width) if ground else self.pid
-        self.ground = ground
+        self.ground, self.views = ground, ground and views
+        self.view_pid = view_id(model, width)
 
     def text(self, where: str, ground: bool = False) -> str:
         return (USER_GROUND if ground else USER).format(
@@ -444,8 +536,21 @@ class Scorer:
     def _cache_file(self, clip: Clip) -> Path:
         return paths.cache_dir() / clip.key / f"ai-{self.pid if clip.is_drone else self.ground_pid}.json"
 
+    def _view_file(self, clip: Clip) -> Path:
+        # (A file of its own: an older version, gone back to, wouldn't understand the other one with this in it.)
+        return paths.cache_dir() / clip.key / f"view-{self.view_pid}.json"
+
     def load(self, clip: Clip) -> dict[str, dict]:
-        return _load(self._cache_file(clip))
+        """The saved answers of the looks about which there is nothing more to ask."""
+        saved = _load(self._cache_file(clip))
+        if not self.views or clip.is_drone or not saved:
+            return saved
+        views = _load(self._view_file(clip))
+        return {k: v for k, v in saved.items() if k in views or not may_be_a_view(v)}
+
+    def seen_all(self, clip: Clip) -> bool:
+        """Whether the AI has nothing more to say of the looks it has begun with."""
+        return len(self.load(clip)) == len(_load(self._cache_file(clip)))
 
     def _image(self, path: Path) -> bytes:
         if self.width >= 768:
@@ -459,7 +564,27 @@ class Scorer:
         return buf.tobytes()
 
     def score(self, clip: Clip, key: str, files: list[Path], start: float, end: float) -> Verdict:
-        cache = self.load(clip)
+        v = self._first(clip, key, files, start, end)
+        if self.views and not clip.is_drone and may_be_a_view(v.__dict__):
+            score = view_score(self._sure_of_view(clip, key, files[len(files) // 2]))
+            if score is not None and SOMEBODY.search(v.description):
+                score = max(score, v.interest)
+            if score is not None:              # (nobody there: that is no fault in a view)
+                return replace(v, interest=score, problems=[p for p in v.problems if p != NOBODY_THERE])
+        return v
+
+    def _sure_of_view(self, clip: Clip, key: str, still: Path) -> dict[str, float]:
+        """The answers to the second question, about one still."""
+        cache = _load(self._view_file(clip))
+        if key not in cache:
+            self.server.start()
+            cache[key] = how_sure(self.server.chat(self.model, [self._image(still)], USER_VIEW, schema=SCHEMA_VIEW,
+                                                   system=SYSTEM_VIEW, sure=True))
+            _save(self._view_file(clip), cache)
+        return cache[key]
+
+    def _first(self, clip: Clip, key: str, files: list[Path], start: float, end: float) -> Verdict:
+        cache = _load(self._cache_file(clip))
         if key in cache:
             return Verdict(**cache[key])
         t = time.time()

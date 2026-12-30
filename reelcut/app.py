@@ -823,7 +823,10 @@ class MainWindow(QMainWindow):
         self._restore = (saved, found, notes)
         s = self._to_look_for()
         self.settings.setValue("interests", s.interests)
-        self._find(list(self.clips.values()), replace(s, as_before=saved.before_talking))
+        # (One of drone clips only has nothing to keep as it was: clips filmed by hand that are added to it are new.)
+        by_hand = any(not c.is_drone for c in self.clips.values())
+        self._find(list(self.clips.values()), replace(s, as_before=saved.before_talking,
+                                                      before_views=saved.before_views and by_hand))
 
     def _restore_edit(self, a: pipeline.Analysis):
         saved, found, notes = self._restore
@@ -850,6 +853,9 @@ class MainWindow(QMainWindow):
                         f"(the AI's moments have changed since)")
         if saved.before_talking and not a.scorer.ground and any(c.audio and not c.is_drone for c in a.clips):
             text.append("an older Reelcut chose its moments, without the parts where someone talks to the camera: to have "
+                        "them chosen anew, go back to the clips and start again")
+        elif a.settings.before_views:
+            text.append("an older Reelcut chose its moments, and didn't tell good views filmed by hand from dull ones: to have "
                         "them chosen anew, go back to the clips and start again")
         if saved.subtitles and not self.said_tab.on.isChecked():
             text.append("it has subtitles: to have them again, tick “Show what is said, as text” on the tab Speech")
@@ -1272,6 +1278,8 @@ class MainWindow(QMainWindow):
         s, before = self._to_look_for(), self.analysis
         if not before.scorer.ground:           # (an older Reelcut didn't have the choice)
             s = replace(s, talking=self._talking_too()) if other else replace(s, as_before=before.settings.as_before)
+        if not other:                          # (its shots stay as they are, so its moments have to as well)
+            s = replace(s, before_views=before.settings.before_views)
         self.settings.setValue("interests", s.interests)
         left = any(s.clip.path in {c.path for c in self.clips.values()} for s in self.edit.active())
         self._find(list(self.clips.values()), s, "stay" if left and not other else "carry")
@@ -3074,6 +3082,7 @@ class MainWindow(QMainWindow):
         e.pinned = self.pin_box.isChecked()
         # (None: its moments are still those an older Reelcut chose, and stay so when it is opened again.)
         e.talking = self.talk_box.isChecked() if self.analysis.scorer.ground else None
+        e.views_judged = not self.analysis.settings.before_views
         e.music_length = self.song.duration if self.song else None
         e.music_end = "cut" if self.end_cut.isChecked() else "fade"
         e.hdr_only = self._picks_hdr() and self.settings.value("colour", "hdr") == "hdr"

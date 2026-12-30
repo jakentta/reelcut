@@ -202,6 +202,8 @@ class Edit:
                                     # what is heard of the clips' own sound: "speech", "all" or "off" (sound.py)
     speech: dict | None = field(default=None, compare=False, repr=False)
                                     # where someone speaks in each clip listened to so far, by clip key
+    views_judged: bool = True       # its moments were chosen with good and dull views filmed by hand told apart
+                                    # (ai.view_score); no: by version 0.24 or older, and they stay the same
     talking: bool | None = True     # someone talking to the camera goes in, whole (chosen when the moments are
                                     # picked). None: picked by a version that didn't look for it
     pinned: bool = False            # a set length stays when a shot is changed by hand: the others make up for it

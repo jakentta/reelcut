@@ -3,7 +3,7 @@
 Everything is in Reelcut's own folder (%USERPROFILE%\\.reelcut), never next to the clips:
   cache\\<clip>\\   one folder for each clip Reelcut has seen, named after the clip and a code made
                   from its place, size and date (a clip that is moved or changed counts as new):
-      ai-*.json, technical.json, light-*.json, motion-*.npz, camera-*.json, standout-*.npz
+      ai-*.json, view-*.json, technical.json, light-*.json, motion-*.npz, camera-*.json, standout-*.npz
                   the AI's answers and the measurements: small (under half a MB a clip). Always
                   kept, so the AI never has to look at a clip again.
       stills\\     the stills the AI looked at (about a third of the space): made again in a few

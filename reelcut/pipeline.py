@@ -37,6 +37,8 @@ class Settings:
     talking: bool = True        # the parts where someone talks to the camera go in, whole (to_camera.py)
     as_before: bool = False     # for an edit saved by version 0.15 or older: the same moments as then, if the AI's
                                 # answers from then are all there (footage from a drone is judged the same way anyway)
+    before_views: bool = False  # for an edit saved by version 0.24 or older: the same moments as then, with views filmed by
+                                # hand all scored alike (see ai.view_score)
     log_lut: str = ""           # a .cube file for clips filmed in D-Log M (the window sets it per camera itself)
 
 
@@ -166,9 +168,10 @@ def done_before(clip: media.Clip, interests: str, every: float = 1.0, group: int
     model = _remembered_model(gpu_name())
     if not model:
         return False
-    answers = ai.Scorer(ai.OllamaServer(), model, interests, every, group).load(clip)
+    scorer = ai.Scorer(ai.OllamaServer(), model, interests, every, group)
+    answers = scorer.load(clip)
     # (Stopped half-way, it has answers for the first part of the clip only: they go by time, 3 s apart.)
-    return bool(answers) and max(map(float, answers)) > clip.duration - 2 * every * group
+    return bool(answers) and scorer.seen_all(clip) and max(map(float, answers)) > clip.duration - 2 * every * group
 
 
 def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = None, say=print, progress=None,
@@ -237,7 +240,7 @@ def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = No
     keys = {c.key: [f"{all_stills[c.key].times[g.indices[0]]:.3f}" for g in plans[c.key]] for c in clips}
 
     def all_cached(model: str, ground: bool = True) -> bool:
-        sc = ai.Scorer(server, model, s.interests, s.every, s.group, ground=ground)
+        sc = ai.Scorer(server, model, s.interests, s.every, s.group, ground=ground, views=not s.before_views)
         return all(k in sc.load(c) for c in clips for k in keys[c.key])
 
     choice, ground = None, True
@@ -262,7 +265,7 @@ def analyse_clips(clips: list[media.Clip], s: Settings, folder: Path | None = No
         _remember_model(gpu, choice.model)
     else:
         choice = ai.ModelChoice(s.model, 1.0)
-    scorer = ai.Scorer(server, choice.model, s.interests, s.every, s.group, ground=ground)
+    scorer = ai.Scorer(server, choice.model, s.interests, s.every, s.group, ground=ground, views=not s.before_views)
     todo = sum(1 for c in clips for k in keys[c.key] if k not in scorer.load(c))
     done, t0 = 0, time.time()
     for c in clips:

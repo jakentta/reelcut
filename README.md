@@ -463,6 +463,18 @@ a hard cut. An edit made with version 0.15 or older opens with the moments it ha
 clips and start again to have them chosen the new way (the AI then looks at the clips that aren't
 from a drone once more: about a second for every second of footage).
 
+**Good and dull views.** That second set of questions is about people, and a small AI model asked for
+a score likes to stay with one number: of 40 views filmed by hand it gave 24 a 6 and 13 a 5, whatever
+they showed. So where nobody is near, it is asked a few plain yes-or-no questions more, about one still:
+would people stop here to take a photo, is there something special to see, is it an everyday sight, is it
+spoiled by a dirty windscreen? What counts is how sure it is of each answer. Of all the pairs of those
+views in which one is clearly better, the old score put 63% in the right order, and these answers 93%.
+Clips from a drone, people and talking to the camera are judged as before, and a view with somebody in
+it can only gain by the new questions. They take about a second more for every three seconds of footage
+with nobody near. Clips filmed by hand that the AI has seen before get these questions, and only these,
+the next time they are used for a new edit; an edit made with version 0.24 or older opens with the
+moments it had.
+
 **No skipping ahead along one camera move.** Two bits of one long, steady drone flight, a few
 seconds apart, look like the video skipped ahead when they follow each other, and a dissolve
 between them only draws attention to it. So Reelcut never joins two shots where the camera simply

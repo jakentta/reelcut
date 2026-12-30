@@ -83,6 +83,7 @@ class Saved:
                                    # but about its own, also one the user had set
     talking: bool = False          # the parts where someone talks to the camera kept whole (to_camera.py)
     before_talking: bool = False   # saved by a version (0.15 or older) that didn't look for them
+    before_views: bool = False     # saved by a version (0.24 or older) that gave all views filmed by hand the same score
     pinned: bool = False           # "Keep this length": the other shots make up for one changed by hand
     work: str = ""                 # which edit it is (see new_work): one saved before 0.23 goes by when that was
 
@@ -232,6 +233,7 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
         "target": round(edit.target, 3),
         **({"pinned": True} if edit.pinned else {}),
         **({"talking": edit.talking} if edit.talking is not None else {}),
+        **({"views_judged": True} if edit.views_judged else {}),
         "music": str(music) if music else None,
         "music_end": edit.music_end,
         "size": list(size), "codec": codec, "colour": colour,
@@ -312,7 +314,8 @@ def load(path: Path) -> Saved:
             beat_speed=bool(d.get("beat_speed", False)), slow_high_rate=bool(d.get("slow_high_rate", False)),
             slow_speech=bool(d.get("slow_speech", d.get("slow_high_rate", False))),
             pinned=bool(d.get("pinned", False)), talking=bool(d.get("talking", False)),
-            before_talking="talking" not in d, quiet_speeds="sound_at_any_speed" not in d,
+            before_talking="talking" not in d, before_views=not d.get("views_judged", False),
+            quiet_speeds="sound_at_any_speed" not in d,
             work=re.sub(r"[^0-9 -]", "", str(d.get("work") or d.get("saved") or "").translate({ord("T"): " ", ord(":"): "-"})))
     except (KeyError, TypeError, ValueError, IndexError, AttributeError) as ex:
         raise NotAnEdit(f"{f.name} is damaged and can't be opened ({ex}).") from None
@@ -444,6 +447,7 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
                    beat_speed=saved.beat_speed, slow_high_rate=saved.slow_high_rate,
                    slow_speech=saved.slow_speech, pinned=saved.pinned,
                    talking=None if saved.before_talking else saved.talking,
+                   views_judged=not saved.before_views,
                    held=True)                  # as it was made: a change to one shot leaves the others alone
     if e.order in ("time", "buildup"):
         as_saved, was = list(e.shots), e.active()

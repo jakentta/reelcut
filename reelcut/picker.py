@@ -10,7 +10,7 @@ import cv2
 import numpy as np
 
 from . import to_camera
-from .ai import Verdict
+from .ai import NOBODY_THERE, Verdict
 from .media import Clip
 from .stills import Stills
 from .technical import StillCheck, TechVerdict, judge
@@ -37,7 +37,7 @@ PROBLEM_FACTORS = {
     "nothing in particular to see": 0.8,
     # ... in footage not filmed from a drone (a covered lens caps the score at 1 as well)
     "camera swinging round or pointing at nothing": 0.8,
-    "nobody there and nothing happening": 0.8,
+    NOBODY_THERE: 0.8,
 }
 
 TALK_SCORE = 7.0       # someone talking to the camera counts for at least this much, whatever the AI gives the picture
