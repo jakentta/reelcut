@@ -256,6 +256,12 @@ def main() -> int:
     wait(lambda: w.pages.currentIndex() != 1, "analysis")
     check(w.pages.currentIndex() == 2 and w.edit is not None, f"analysis done in {time.time() - t:.0f} s")
     e = w.edit
+    wait(lambda: w.player.preview_playing, "the Preview that plays by itself", timeout=1800)
+    check(w._found is None and w.player.source == w.preview_ready.path and "Press Preview" in w.player.hint.text(),
+          f"the Preview plays by itself {time.time() - t:.0f} s after the search was begun")
+    shot("2-by-itself")
+    w.player.release()                      # (what follows begins without one, as when an edit is opened again)
+    w._drop_preview()
 
     # Lengths
     w.len_picks.setChecked(True)

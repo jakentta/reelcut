@@ -218,6 +218,8 @@ class MainWindow(QMainWindow):
         self._shown: Made | None = None              # the one in the player (it can be older, until the next is made)
         self._making: Made | None = None             # the one being made
         self._preview_due = False                    # the button was pressed for one, and it hasn't come yet
+        self._found: tuple | None = None             # the moments have just been found: the Preview is made and played by
+                                                     # itself, unless the player shows something else by then than this
         self._spans: list[edits.Span] = []           # where every shot is in the video now
         self._line: tuple[float | None, list] = (None, [])     # the line on the timeline, and the shots it was for
         self._restore: tuple | None = None            # a saved edit waiting for its clips' analysis
@@ -259,6 +261,8 @@ class MainWindow(QMainWindow):
         guard_wheel(QApplication.instance())     # the wheel scrolls the options, never changes them
         self.preview_timer = QTimer(self, singleShot=True, interval=700)
         self.preview_timer.timeout.connect(lambda: self.make_preview(autoplay=False))
+        self.found_timer = QTimer(self, interval=300)                       # the first one waits until all is measured
+        self.found_timer.timeout.connect(self._preview_of_found)
         self.show_timer = QTimer(self, singleShot=True, interval=100)       # a Preview waits for the mouse to be let go
         self.show_timer.timeout.connect(self._show_newest)
         self.compare_timer = QTimer(self, singleShot=True, interval=30)     # follows a slider, without falling behind
@@ -1823,6 +1827,7 @@ class MainWindow(QMainWindow):
 
     def _analysis_done(self, a: pipeline.Analysis):
         how, self._how = self._how, ""
+        origin, saved = self._origin, self._restore is not None
         if how != "new" and self.edit is not None:
             self._go_on_with(a, how)
         else:
@@ -1851,6 +1856,11 @@ class MainWindow(QMainWindow):
         then, self._then = self._then, None
         if then is not None:                    # (there is more to come for the edit that was opened)
             then()
+        elif not saved and self._origin != origin and self.edit is not None and self.edit.active():
+            self._found = self._in_player()
+            self.player.hint.setText("The Preview is on its way: it plays here by itself when it is ready.\n"
+                                     "Click a shot below to see just that shot.")
+            self.found_timer.start()
 
     def _tick_talking(self, a: pipeline.Analysis):
         self.talk_box.blockSignals(True)
@@ -3779,11 +3789,23 @@ class MainWindow(QMainWindow):
             at = edits.same_place(at, was, now)
         self._line = (at, now)
         self.timeline.set_playhead(at)
+        self.clipbar.set_place(self._in_clip(mode))
         x = edits.span_at(at, now) if at is not None else None
         if x is None:
             self.strip.set_place(None)
         else:
             self.strip.set_place(x.shot, (at - x.start) / max(x.end - x.start, 0.01), follow=p.preview_playing)
+
+    def _in_clip(self, mode: str | None) -> float | None:
+        """Where in the chosen shot's clip the picture is that is shown, by itself or in the Preview; None when it is of
+        another shot."""
+        s, at = self.selected, self.player.place
+        if s is None:
+            return None
+        if mode == "shot":
+            return at if self._playing is s else None
+        x = edits.span_at(at, self._shown.spans) if mode == "preview" and self._shown is not None else None
+        return x.clip_from + (at - x.start) * x.speed if x is not None and x.shot is s else None
 
     def _stay_in_video(self):
         """When the shot the Preview is in has been left out of the video, it goes on with the next one at once."""
@@ -3906,8 +3928,18 @@ class MainWindow(QMainWindow):
         played = "" if abs(s.speed - 1) < 1e-3 else f", {speed.describe(s.speed)}"
         self.trim_label.setText(f"<b>{short_name(s.clip)}</b>  {mmss(start, True)} – {mmss(end, True)}  "
                                 f"({(end - start) / s.speed:.1f} s{played}, {state})<br>"
-                                f"<span style='color:#9aa0a8'>{s.description}</span>" + self._hold_line(s)
-                                + self._steady_line(s))
+                                f"<span style='color:#9aa0a8'>{s.description}</span>" + self._frozen_line(s, start, end)
+                                + self._hold_line(s) + self._steady_line(s))
+
+    def _frozen_line(self, s, start: float, end: float) -> str:
+        """Says when the picture stands still in a part of the shot while its sound goes on: it is no fault of Reelcut's."""
+        res = next((r for r in self.analysis.results if r.clip.key == s.clip.key), None) if self.analysis else None
+        for a, b in res.frozen if res is not None else ():
+            if min(end, b) - max(start, a) > 0.2:
+                until = "" if b >= s.clip.duration - 0.1 else f" to {mmss(b)}"
+                return (f"<br><span style='color:#e0a35f'>The picture stands still from {mmss(a)}{until}: the camera "
+                        f"recorded it that way.</span>")
+        return ""
 
     def _show_bright(self):
         s, e = self.selected, self.edit
@@ -5054,6 +5086,7 @@ class MainWindow(QMainWindow):
         if self.is_busy("preview"):
             self.jobs["preview"].cancel()
         self.preview_wanted = self._preview_due = False
+        self._found_over()
         self.preview_ready = self._shown = self._making = None
         self._spans, self._line = [], (None, [])
         self.preview_btn.setText("Preview")
@@ -5083,6 +5116,28 @@ class MainWindow(QMainWindow):
         self._show_line()
         self._video_says(p.place)
 
+    def _in_player(self) -> tuple:
+        """What is being looked at: which shot (a still can stand in for it), and whether it plays or is compared."""
+        p = self.player
+        shot = self._waits[0] if p.stands_in and self._waits is not None else self._playing
+        return id(shot), p.mode == "compare" or p.media.isPlaying()
+
+    def _found_over(self):
+        """The Preview isn't to play by itself any more (or it does by now)."""
+        self._found = None
+        self.found_timer.stop()
+        self.player.hint.setText(self.player.HINT)
+
+    def _preview_of_found(self):
+        """The moments have been found: the Preview is made and played by itself, so that one who does something else
+        meanwhile hears that all is ready. It waits for the song and for all that is measured in the clips, as each
+        of them can change the shots."""
+        if self._found is None or self.edit is None or not self.edit.active() or self.pages.currentIndex() != 2:
+            self._found_over()
+        elif not any(map(self.is_busy, ("analysis", "music", "light", "proxies", "repick", "render"))):
+            self.found_timer.stop()
+            self.make_preview(autoplay=True, found=True)
+
     def _show_newest(self):
         """Shows the newest Preview: in the place of the one that is showing, or because the button was pressed for one
         and none has come since. That one is always of the video as it is now, whatever was changed meanwhile. It waits
@@ -5091,6 +5146,10 @@ class MainWindow(QMainWindow):
         p, made = self.player, self.preview_ready
         if self.pages.currentIndex() != 2:
             self._preview_due = False
+        if self._found is not None and not self.found_timer.isActive() and \
+                (not self._preview_due or self._found != self._in_player()):
+            self._preview_due = False           # (a shot was looked at meanwhile: that isn't taken away)
+            self._found_over()
         if made is None:
             return
         if self._preview_due:
@@ -5100,13 +5159,18 @@ class MainWindow(QMainWindow):
                 self.show_timer.start()
                 return
         due, self._preview_due = self._preview_due, False
+        if due:
+            self._found_over()
         if due or p.mode == "preview" and self._shown is not made:
             self._show_made(made, play=True if due else None)
 
-    def make_preview(self, autoplay=True):
+    def make_preview(self, autoplay=True, found=False):
         """Makes the Preview, unless there is one of just this already. `autoplay`: the button was pressed, so it is shown
-        and played when it is ready; else it only takes the place of the one that is showing."""
+        and played when it is ready; else it only takes the place of the one that is showing. `found`: nobody pressed it,
+        the moments have just been found."""
         self.preview_timer.stop()               # (what it was to do is done now)
+        if autoplay and not found:
+            self._found_over()
         e = self.edit
         if e is None or not e.active():
             return
@@ -5184,6 +5248,7 @@ class MainWindow(QMainWindow):
 
         def failed(msg):
             self.preview_btn.setText("Preview")
+            self._found_over()
             if msg:
                 self.problem(f"The Preview could not be made.\n\n{msg}", job.log)
         job = self.run_job("preview", work, progress, done, failed)
@@ -5430,6 +5495,7 @@ class MainWindow(QMainWindow):
             self._one.closing()                # started again meanwhile, Reelcut waits for this one to end
         self._remember_window()
         self.keep_timer.stop()
+        self.found_timer.stop()
         self._keep_edit()                      # what was changed in the last seconds
         for j in list(self._running):
             j.cancel()

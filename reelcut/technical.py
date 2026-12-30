@@ -72,6 +72,37 @@ def _motion(a: np.ndarray, b: np.ndarray, orb, matcher):
     return (nx - cx) / w, (ny - cy) / h, angle, math.log(max(scale, 1e-3)), diff, ratio
 
 
+SAME = 0.0003         # stills that differ less are one and the same picture
+TOUCHED_UP = 0.008    # ... and up to so much when it is only written a little better, as happens every second or so
+
+
+def frozen(checks: list[StillCheck], duration: float) -> list[tuple[float, float]]:
+    """Where the picture stands still while the clip goes on, by the first and last still that show it: the camera (or
+    a program that repaired the clip) wrote one picture again and again, often until the clip ends, with the sound going
+    on. Such stills are exactly alike, but for a touch now and then. A camera never films the same picture twice, not
+    even on a tripod or on a drone that hovers: of 8,700 other stills the calmest two differed by 0.002. Nowhere when
+    all of the clip is one picture, as in a video made of a photo: that is what it is about."""
+    def alike(c: StillCheck, by: float) -> bool:
+        return c.matched >= 0.8 and c.change < by and max(abs(c.dx), abs(c.dy), abs(c.zoom)) < 0.001
+    runs: list[list[int]] = []                 # the first and last still of each
+    for i in range(1, len(checks)):
+        if not alike(checks[i], SAME):
+            continue
+        last = runs[-1][1] if runs else 0
+        if runs and checks[i - 1].t - checks[last].t <= 2.1 and all(alike(c, TOUCHED_UP) for c in checks[last + 1:i]):
+            runs[-1][1] = i
+        else:
+            runs.append([i - 1, i])
+    out = []
+    for first, b in runs:
+        a = first                              # (at most a second more, in which it has only just begun to stand still)
+        while a > 0 and checks[first].t - checks[a - 1].t <= 1.1 and alike(checks[a], TOUCHED_UP):
+            a -= 1
+        out.append((0.0 if a == 0 else checks[a].t, duration if b == len(checks) - 1 else checks[b].t))
+    out = [(a, b) for a, b in out if b - a >= 0.9]
+    return [] if out == [(0.0, duration)] else out
+
+
 def analyse(clip: Clip, stills: Stills, progress=None) -> list[StillCheck]:
     cache = paths.cache_dir() / clip.key / "technical.json"
     try:

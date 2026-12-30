@@ -982,12 +982,13 @@ class ClipBar(QWidget):
         self.new_len = None             # how long a new shot is when it is just clicked; None = none can be added
         self.step = None                # ... and with the cuts on the beat, whole times this
         self.ghost: tuple[float, float] | None = None       # the new shot, as it would be
+        self.place: float | None = None     # where in the clip the picture is that is shown, when it is of this shot
         self.setMinimumHeight(67)
         self.setMouseTracking(True)
 
     def set_shot(self, shot, others, min_len, max_len, lengths=None, new_len=None, step=None):
         if shot is not self.shot:
-            self.drag = None                    # (another shot came up under the mouse: the pull was not for it)
+            self.drag = self.place = None       # (another shot came up under the mouse: the pull was not for it)
         if not (self.drag and self.drag[0] == "new"):
             self.ghost = None
         self.new_len, self.step = new_len, step
@@ -996,6 +997,18 @@ class ClipBar(QWidget):
         if shot and not (self.drag and self.drag[0]):       # (while a bar is held, it stays under the mouse)
             self.a, self.b = shot.start, shot.end
         self.update()
+
+    def set_place(self, t: float | None):
+        """The shot plays, and is at `t` in its clip (None: something else is shown)."""
+        if t != self.place:
+            self.place = t
+            self.update()
+
+    def played(self) -> float | None:
+        """How far the yellow stretch is filled: up to the place that is shown, if that is in it and no bar is held."""
+        if self.place is None or self.drag and self.drag[0] or not self.a - 0.05 <= self.place <= self.b + 0.05:
+            return None
+        return min(max(self.place, self.a), self.b)
 
     def _x(self, t):
         return 8 + (self.width() - 16) * t / max(self.shot.clip.duration, 0.1)
@@ -1042,6 +1055,11 @@ class ClipBar(QWidget):
         p.setPen(QPen(ACCENT, 2))
         p.setBrush(QColor(242, 193, 46, 60))
         p.drawRect(rr)
+        at = self.played()
+        if at is not None:                      # what has been played of it, up to a white line
+            x = self._x(at)
+            p.fillRect(QRectF(rr.left(), top, x - rr.left(), bottom - top), QColor(242, 193, 46, 110))
+            p.fillRect(QRectF(x - 1, top, 2, bottom - top), QColor("#ffffff"))
         p.setBrush(ACCENT)
         for x in (rr.left(), rr.right()):
             p.drawRoundedRect(QRectF(x - 4, top + (bottom - top) / 2 - 12, 8, 24), 3, 3)
@@ -1622,6 +1640,7 @@ class Player(QWidget):
     shot_position = Signal(float)   # seconds into the clip, while one shot plays
     bigger = Signal(bool)           # "Bigger" pressed: more room for the picture, or as it was
     full = Signal(bool)             # "Full screen" pressed, or the picture double-clicked
+    HINT = "Press Preview to watch the whole video.\nClick a shot below to see just that shot."
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1634,8 +1653,7 @@ class Player(QWidget):
         self._was = 0                   # where it was at the last report (ms)
         self._jumped = 0.0              # when it was last sent somewhere else
         self.stack = QStackedWidget()
-        self.hint = QLabel("Press Preview to watch the whole video.\n"
-                           "Click a shot below to see just that shot.")
+        self.hint = QLabel(self.HINT)
         self.hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.hint.setStyleSheet("background:#000; color:#9aa0a8; font-size:15px;")
         self.video = VideoView()
@@ -1982,6 +2000,9 @@ class Player(QWidget):
         self._set_comparing(False)
         self.video.set_window(None)
         self.stack.setCurrentWidget(self.hint)
+        self.caption.setText("")
+        self.slider.setValue(0)
+        self.time.setText("0:00 / 0:00")
 
     # Controls
     def _jump(self, ms: int):

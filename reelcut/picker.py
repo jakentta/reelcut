@@ -13,7 +13,7 @@ from . import to_camera
 from .ai import NOBODY_THERE, Verdict
 from .media import Clip
 from .stills import Stills
-from .technical import StillCheck, TechVerdict, judge
+from .technical import StillCheck, TechVerdict, frozen, judge
 from .views import APART, SOON
 
 MIN_SCORE = 4.5        # a clip whose best moment scores below this is left out
@@ -84,6 +84,7 @@ class ClipResult:
     talks_found: list[to_camera.Talk] = field(default_factory=list)   # where someone talks to it
     talks: list[to_camera.Talk] = field(default_factory=list)  # ... and those that are moments of their own
     said: list[tuple[float, float]] = field(default_factory=list)   # where any voice is heard
+    frozen: list[tuple[float, float]] = field(default_factory=list)     # where the picture stands still (technical.py)
 
 
 def plan_groups(clip: Clip, stills: Stills, every: float, size: int) -> list[Group]:
@@ -145,7 +146,10 @@ def score_clip(clip: Clip, stills: Stills, checks: list[StillCheck], tech: list[
                 s *= PROBLEM_FACTORS.get(p, 1.0)
         s *= tech[i].factor
         scores.append(min(10.0, s))
-    return ClipResult(clip, list(stills.times), scores, groups, tech, faces=faces, talks_found=talks, said=list(said or []))
+    still = frozen(checks, clip.duration)
+    scores = [0.0 if any(a <= t <= b for a, b in still) else s for t, s in zip(stills.times, scores)]
+    return ClipResult(clip, list(stills.times), scores, groups, tech, faces=faces, talks_found=talks, said=list(said or []),
+                      frozen=still)
 
 
 class Stretches:
@@ -209,8 +213,11 @@ def most_moments(duration: float) -> int:
 
 def _beside_talks(res: ClipResult, lengths: tuple[float, float]) -> Stretches:
     """The stretches left beside the parts where someone talks to the camera, which are taken as they are. One
-    that only goes on from them doesn't count either: the same face, just before or after."""
+    that only goes on from them doesn't count either: the same face, just before or after. And none in which the
+    picture stands still."""
     out = Stretches(res, *lengths)
+    for a, b in res.frozen:                # (it may have begun just after the still before)
+        out.block(max((t for t in res.times if t < a), default=0.0), b)
     if not res.talks or not len(out.every):
         return out
     start, end = out.every[:, 2], out.every[:, 3]
@@ -244,7 +251,8 @@ def pick_moments(res: ClipResult, stills: Stills, lengths: tuple[float, float] =
         return                         # (beside the talking it is a further moment, so it has to be a good one)
     if first is None or first[0] < MIN_SCORE:
         best = first[0] if first else 0
-        res.skipped = f"nothing good enough (best stretch scored {best:.1f} of 10)"
+        res.skipped = (f"nothing good enough (best stretch scored {best:.1f} of 10)" if first or not res.frozen else
+                       "the camera filmed only a picture that stands still in most of it")
         return
     most, found, looks = most_moments(clip.duration), [first], {}
 

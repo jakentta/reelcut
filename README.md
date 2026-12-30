@@ -81,14 +81,17 @@ options on tabs, over 1,100 songs that need no credit, and fewer good moments le
 2. You describe, in plain words, what you find interesting. (It starts with general words that suit
    most footage; your own give better picks.)
 3. Reelcut takes a still every second or so, and the AI scores each one against your
-   description. Sharpness, exposure and camera movement are checked too.
+   description. Sharpness, exposure and camera movement are checked too, and a part in which the picture
+   stands still while the sound goes on (cameras sometimes end a clip that way) is never picked.
 4. It picks the best moment from each clip, two from a longer one and up to one a minute from a
    clip of several minutes, leaves out repeats, and fits them to your music: every cut lands on a
    beat, and the best shot lands on the song's big moment. Where someone talks to the camera, as in
    a video blog, it keeps all of it, in whole sentences.
-5. You check the picks (click a shot to watch it; pull its yellow bars to change where it starts and
-   ends, and you see the picture there as you pull), watch a quick low-resolution preview of the whole
-   video, and only then make the final 4K video. Your original clips are never changed or moved.
+5. When that is done, a quick low-resolution preview of the whole video, with your music, starts to play by itself,
+   so you notice it while you do something else. (Not when you are looking at a shot by then.)
+6. You check the picks (click a shot to watch it; pull its yellow bars to change where it starts and
+   ends, and you see the picture there as you pull), and only then make the final 4K video. Your original
+   clips are never changed or moved.
 
 You choose how long the video is: all the good moments, a set length (for example 2 minutes),
 or exactly as long as your song. Shots are added, dropped, lengthened or shortened to fit, and
@@ -440,9 +443,9 @@ shots you chose can't add up to a length you ask for, the video comes as near to
 Reelcut says so.
 
 **Another part of the same clip.** The bar under the pictures shows the whole clip of the shot you clicked,
-with the shot in yellow. Click a free part of it, or drag across exactly the part you want: that becomes a
-shot of its own, next to the first one, and you can do it as often as there is room. It starts and ends
-where you set it, and Reelcut then keeps the clip's other shots in the video too. Click another shot of the same clip
+with the shot in yellow, which fills up as the shot plays. Click a free part of it, or drag across exactly the part you
+want: that becomes a shot of its own, next to the first one, and you can do it as often as there is room. It starts and
+ends where you set it, and Reelcut then keeps the clip's other shots in the video too. Click another shot of the same clip
 in the bar to change that one. Untick the new shot, or use Undo, to take it out again.
 
 **Talking to the camera.** Footage from a drone and footage of people need different questions.
@@ -821,6 +824,8 @@ it was set to), `tools\test_more_clips.py` (other clips for an edit that has bee
 stays), `tools\test_odd_clips.py` (files that are damaged, or a little out of the ordinary, and an AI engine that
 goes away in the middle), `tools\test_talk.py` (people talking in clips filmed at 120 fps aren't silenced),
 `tools\test_shot_sound.py` (the sound of a single shot, in the window, the Preview and the video),
+`tools\test_frozen.py` (a picture that stands still is never picked, the Preview that plays by itself when the moments are
+found, and the yellow bar that fills up),
 `tools\test_start.py` (one window at a time, and a version that can't be loaded),
 `tools\test_update.py` (automatic updates, against a web server on this PC
 with a throw-away key, including the hidden install and roll-back scripts),
