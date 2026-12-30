@@ -29,10 +29,16 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
-This is an early version. New in 0.25:
+This is an early version. New in 0.26:
 
-- Good views filmed by hand (phone, camera, action camera) are told from dull ones, so the better ones go
-  into the video. Until now nearly all of them got the same score.
+- When the best moments have been found, the Preview is made and starts to play by itself, with your music, so you
+  notice it while you do something else.
+- The yellow part of the clip bar fills up as its shot plays.
+- A part of a clip in which the picture stands still while the sound goes on is never picked, and a shot that has
+  some of it says so.
+
+New in 0.25: good views filmed by hand (phone, camera, action camera) are told from dull ones, so the better ones go
+into the video.
 
 New in 0.24: the sound of a single shot can be louder, quieter or silent, and a shot at a speed you set keeps
 its sound.
