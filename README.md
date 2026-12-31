@@ -104,9 +104,12 @@ or exactly as long as your song. Shots are added, dropped, lengthened or shorten
 when the song is longer than the video it fades out or stops at the end, as you prefer.
 
 Once you change a shot yourself (make it longer or shorter, take it out, put one in, move it), the
-other shots stay as they are, and the video gets longer or shorter instead; the set length follows.
-If the length matters more, tick "Keep this length" next to it: then the other shots make up for
-your changes, as they always do with "Match the song". (Up to version 0.13.1 they did every time.)
+other shots stay as they are, and the video gets longer or shorter instead; a set length follows.
+With "Match the song", Reelcut then says how much longer or shorter than the song the video is. You
+can go on until it fits (the last shot can be pulled to end just with the song), or press "Fit the
+video to the song again": the shots you changed stay, and Reelcut chooses the others anew.
+If the length matters more all the time, tick "Keep this length when I change a shot": then the other
+shots make up for each of your changes. (Up to version 0.26 they always did with "Match the song".)
 
 The video is 4K when there is 4K footage, and 1080p when the clips are smaller (you can still
 choose 4K; Reelcut then says it only enlarges them). It can be wide (16:9), tall (9:16, for
@@ -216,8 +219,8 @@ the text and the colours of the one before.
 
 **More clips for a video you have begun.** "← Change the clips" goes back to the list. Drop more clips there and press
 **Add the new clips to it**: Reelcut finds their best moments and puts them in the edit, each after the shot filmed
-before it, marked "New". The shots that were there stay just as you made them. (If the video is to keep its length or
-match a song, the ones you haven't changed make room.) That works for the edit of last time too, right after Reelcut
+before it, marked "New". The shots that were there stay just as you made them. (If "Keep this length when I change a
+shot" is ticked, the ones you haven't changed make room.) That works for the edit of last time too, right after Reelcut
 starts. When you take clips off the list, or write something else to look for, and press the big button, Reelcut asks
 first: keep the changes you made by hand, or start afresh. Undo brings back the edit as it was, and so does "Earlier
 edits…".
@@ -832,6 +835,7 @@ goes away in the middle), `tools\test_talk.py` (people talking in clips filmed a
 `tools\test_shot_sound.py` (the sound of a single shot, in the window, the Preview and the video),
 `tools\test_frozen.py` (a picture that stands still is never picked, the Preview that plays by itself when the moments are
 found, and the yellow bar that fills up),
+`tools\test_song_length.py` (a video that matches its song, when shots are changed by hand),
 `tools\test_start.py` (one window at a time, and a version that can't be loaded),
 `tools\test_update.py` (automatic updates, against a web server on this PC
 with a throw-away key, including the hidden install and roll-back scripts),

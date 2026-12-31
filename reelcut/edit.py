@@ -24,8 +24,9 @@ Once the user changes a shot by hand (its start or end, its tick, its place, its
 as they are too, and the video gets longer or shorter (by_hand): cutting all of them again at every pull
 felt as if Reelcut undid one's work. From then on the edit is `held`: options and new measurements change
 the shots' speed or light, not their lengths (keep), until the user asks for something that needs a new
-cut, such as another length or style. Only when the length is pinned ("Keep this length", or a video that
-matches the song) do the other shots make up for a change, as they did before.
+cut, such as another length or style. Only when the length is pinned ("Keep this length") do the other shots
+make up for a change, as they did before. A video that matches the song is no exception (it was, up to 0.26):
+someone who sets nearly every shot by hand can't have the others change each time.
 
 No two shots join where the camera simply carried on (views.py): a further bit of a clip, or of a
 clip filmed straight after, is used only where it shows a new view, and shots never grow towards
@@ -206,7 +207,8 @@ class Edit:
                                     # (ai.view_score); no: by version 0.24 or older, and they stay the same
     talking: bool | None = True     # someone talking to the camera goes in, whole (chosen when the moments are
                                     # picked). None: picked by a version that didn't look for it
-    pinned: bool = False            # a set length stays when a shot is changed by hand: the others make up for it
+    pinned: bool = False            # a set length, or the song's, stays when a shot is changed by hand: the others
+                                    # make up for it
     held: bool = field(default=False, compare=False, repr=False)
                                     # a shot was changed by hand, so all the shots stay as they are (by_hand)
 
@@ -1299,7 +1301,7 @@ def put_in(edit: Edit, new: EditShot, beside: EditShot) -> None:
 
 def beat_lengths(edit: Edit, s: EditShot) -> np.ndarray | None:
     """How long a shot can be in the video for the cut after it to land on a beat; None when the cuts aren't
-    on the music."""
+    on the music. The last shot of a video that matches the song can end just with it."""
     beat = edit.beat
     if beat is None:
         return None
@@ -1309,7 +1311,10 @@ def beat_lengths(edit: Edit, s: EditShot) -> np.ndarray | None:
         return beat * np.arange(1, int(most / beat) + 1)
     start = edit.starts()[act.index(s)]
     grid = edit.beats.grid("beat", start + most)
-    return grid[grid > start + 0.1] - start
+    ends, song = grid[grid > start + 0.1], edit.music_length if edit.length_mode == "song" else None
+    if s is act[-1] and song and start + 0.1 < song <= start + most:
+        ends = np.sort(np.append(ends[np.abs(ends - song) > beat / 2], song))
+    return ends - start
 
 
 def touched(s: EditShot) -> bool:

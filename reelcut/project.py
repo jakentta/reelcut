@@ -121,7 +121,7 @@ def about(path: Path) -> dict | None:
     return {"clips": len(saved.clips), "shots": len(used), "length": length, "saved": when, "video": saved.video,
             "paths": saved.clips, "interests": saved.interests, "by_hand": by_hand, "own": own,
             "changed": bool(by_hand or own), "title": saved.titles.title.strip(), "work": saved.work,
-            "pinned": saved.length_mode == "song" or saved.length_mode == "target" and saved.pinned}
+            "pinned": saved.length_mode in ("song", "target") and saved.pinned}
 
 
 def folder_name(clips: list[str]) -> str:

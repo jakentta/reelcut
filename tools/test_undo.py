@@ -261,7 +261,10 @@ def in_the_window():
 
     # 2. The options
     step("music", lambda: w._load_song(song, switch_to_song=True), "the music")
-    assert w.song.beats is not None and w.edit.beat is not None and w._length_mode() == "song"
+    assert w.song.beats is not None and w.edit.beat is not None and w._length_mode() == "picks"      # (shots were changed by hand)
+    step("matching the song", lambda: w.len_song.setChecked(True), "the length of the video")
+    step("a pull, and the video isn't as long any more", lambda: w._trimmed(w.selected.start, w.selected.end - 0.8), "shot")
+    step("fitted again", w.fit_btn.click, "fitting the video to the song")
     step("nudge", lambda: w.beat_offset_box.setValue(30), "moving the beats")
     step("bars", w.bar_btn.click, "where the bars start")
     step("no beats", lambda: w.beat_box.setChecked(False), "“Cut on the beat”")
@@ -272,7 +275,7 @@ def in_the_window():
     step("how the music ends", lambda: w.end_cut.setChecked(True), "how the music ends")
     step("a pull, and the length follows", lambda: w._trimmed(w.selected.start, w.selected.end - 0.8), "shot")
     step("the same length once more", lambda: w.target_box.setTime(QTime(0, 0, 14)), "the length of the video")
-    step("keep this length", w.pin_box.click, "“Keep this length”")
+    step("keep this length", w.pin_box.click, "“Keep this length when I change a shot”")
     step("a pull, and the others make up", lambda: w._trimmed(w.selected.start, w.selected.end - 0.5), "shot")
     step("all the good moments", lambda: w.len_picks.setChecked(True), "the length of the video")
     step("no music", w.no_music.click, "the music")

@@ -2393,28 +2393,37 @@ class MainWindow(QMainWindow):
         self.target_box.left.connect(self.refresh)
         row.addWidget(self.target_box)
         self._exact: float | None = None              # the length to the hundredth, when it followed a change by hand
-        row.addSpacing(10)
-        self.pin_box = QCheckBox("Keep this length")
-        self.pin_box.setToolTip("Off: when you change a shot by hand, the other shots stay as they are and the video\n"
-                                "gets longer or shorter. On: the other shots make up for the change, so the video\n"
-                                "keeps this length.")
-        self.pin_box.setChecked(self.settings.value("pin_length", False, type=bool))
-        self.pin_box.toggled.connect(self._pin_changed)
-        row.addWidget(self.pin_box)
         row.addStretch(1)
         for i, b in enumerate((self.len_picks, self.len_target, self.len_song)):
             self.len_group.addButton(b, i)
         lay.addWidget(self.len_picks)
         lay.addLayout(row)
         lay.addWidget(self.len_song)
-        self.len_song.setToolTip("The video stays as long as the song: when you change a shot by hand, the other\n"
-                                 "shots make up for it")
+        self.len_song.setToolTip("Reelcut chooses the shots and their lengths so that the video ends with the song")
+        # (for a set length and for the song's)
+        self.pin_box = QCheckBox("Keep this length when I change a shot")
+        self.pin_box.setToolTip("Off: when you change a shot by hand, the other shots stay as they are and the video\n"
+                                "gets longer or shorter. On: the other shots make up for the change, so the video\n"
+                                "keeps the length you set, or the song's.")
+        self.pin_box.setChecked(self.settings.value("pin_length", False, type=bool))
+        self.pin_box.toggled.connect(self._pin_changed)
+        lay.addSpacing(4)
+        lay.addWidget(self.pin_box)
         mode = self.settings.value("length_mode", "picks")
         {"picks": self.len_picks, "target": self.len_target, "song": self.len_song}.get(mode, self.len_picks).setChecked(True)
         self.len_group.idToggled.connect(lambda i, on: on and self._length_changed())
         self.length_info = QLabel("")
         self.length_info.setWordWrap(True)
         lay.addWidget(self.length_info)
+        self.fit_btn = QPushButton("Fit the video to the song again")
+        self.fit_btn.setToolTip("Once: the shots you changed stay as they are, and Reelcut chooses the others and their\n"
+                                "lengths anew, so that the video ends with the song. Undo brings them back.")
+        self.fit_btn.clicked.connect(self._fit_again)
+        self.fit_btn.hide()
+        row = QHBoxLayout()
+        row.addWidget(self.fit_btn)
+        row.addStretch(1)
+        lay.addLayout(row)
 
         # Music
         lay.addStretch(1)
@@ -3058,13 +3067,31 @@ class MainWindow(QMainWindow):
     def _pinned(self) -> bool:
         """Whether the video keeps its length when a shot is changed by hand."""
         mode = self._length_mode()
-        return mode == "song" and self.song is not None or mode == "target" and self.pin_box.isChecked()
+        return self.pin_box.isChecked() and (mode == "target" or mode == "song" and self.song is not None)
 
     def _pin_changed(self, on):
         self.settings.setValue("pin_length", on)
         if self.edit is not None:
             self.edit.pinned = on
-            self.refresh()
+            if on and self._off_the_song():     # (the length to keep is the song's, and the video hasn't got it)
+                self.recut()
+            else:
+                self.refresh()
+
+    def _fit_again(self):
+        """Matches the song once more, after changes by hand: one step to undo."""
+        self._origin = (self._origin[0] + 1, "fitting the video to the song")
+        self.recut()
+
+    def _off_the_song(self) -> float:
+        """How many seconds longer than the song the video has become by the changes made by hand (less than 0: shorter),
+        when it was to match it. 0.0 as well when it is off for another reason, such as too little footage."""
+        e = self.edit
+        if not e.held or e.length_mode != "song" or not e.music_length or not e.active() or not \
+                any(s.user is not None or s.locked or s.speed_set is not None for s in e.shots):
+            return 0.0
+        off = e.total() - e.music_length
+        return off if abs(off) > 0.05 else 0.0
 
     def _show_length(self):
         """The set length follows the changes made by hand. (It isn't remembered for the next video.)"""
@@ -3215,7 +3242,14 @@ class MainWindow(QMainWindow):
             text += (f"<br><span style='color:#9aa0a8'>Some shots are longer than {longest:g} s: the rest of "
                      f"the footage only carries on from shots already in, so longer shots fill the "
                      f"length instead of bits that skip ahead.</span>")
-        if e.shortfall:
+        off = 0.0 if e.pinned else self._off_the_song()
+        if off:
+            much = f"{abs(off):.1f} s" if abs(off) < 9.95 else mmss(abs(off))
+            text += (f"<br><span style='color:#e0a35f'>It is {much} " + (
+                "longer than the song: the song starts again there." if off > 0 else
+                "shorter than the song.") + "</span><br><span style='color:#9aa0a8'>The other shots stay as they are when "
+                "you change one.</span>")
+        elif e.shortfall:
             text += (f"<br><span style='color:#e0a35f'>There is not enough good footage for "
                      f"{mmss(e.wanted_length())}; the video will be {mmss(total)}.</span>")
         elif e.unfit:
@@ -3224,7 +3258,8 @@ class MainWindow(QMainWindow):
                    "With shots as long as this style's")
             text += (f"<br><span style='color:#e0a35f'>{why}, it can't be just {mmss(e.wanted_length())}; "
                      f"the video will be {mmss(total)}.</span>")
-        self.pin_box.setEnabled(e.length_mode == "target")
+        self.fit_btn.setVisible(bool(off))
+        self.pin_box.setEnabled(e.length_mode != "picks")
         if e.held and e.length_mode == "target" and self._exact is not None and not e.pinned:
             text += ("<br><span style='color:#9aa0a8'>It follows the shots you change. Tick “Keep this length” "
                      "to have the others make up for it.</span>")
@@ -4842,7 +4877,8 @@ class MainWindow(QMainWindow):
             else:
                 with self._one_step():
                     self._set_song(song)
-                    if switch_to_song and not self.len_target.isChecked():
+                    # (Not once a shot was changed by hand: that would choose all the others anew.)
+                    if switch_to_song and not self.len_target.isChecked() and not (self.edit is not None and self.edit.held):
                         self.len_song.setChecked(True)
         self.run_job("music", work, done=done,
                      failed=lambda msg: (self._show_song(self.song), msg and self.problem(msg)))
@@ -4931,8 +4967,11 @@ class MainWindow(QMainWindow):
         self._show_song(song)
         self.settings.setValue("music", str(song.path) if song else "")
         if song is None and self.len_song.isChecked():
+            self.len_group.blockSignals(True)   # (the shots are chosen anew below, unless one was changed by hand)
             self.len_picks.setChecked(True)
-        if self._length_mode() == "song":
+            self.len_group.blockSignals(False)
+            self.settings.setValue("length_mode", self._length_mode())
+        if self._length_mode() == "song" and self._pinned():
             self.recut()                       # as long as this song now
         else:
             self.refit()

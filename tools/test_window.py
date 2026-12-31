@@ -481,7 +481,9 @@ def main() -> int:
     check(w.player.mode != "compare" and w.player.stack.currentWidget() is not sd, "Before / after switched off")
     w._select(None)
 
-    # Matching a song, changes made by hand keep the length: the other shots make up for them
+    # Matching a song with "Keep this length" ticked: the other shots make up for a change made by hand
+    check(w.pin_box.isEnabled() and not w.pin_box.isChecked(), "the song's length can be kept or not")
+    w.pin_box.click()
     first = e.active()[0]
     w._toggle_shot(first)
     check(not first.enabled and abs(e.total() - song) < 0.06, f"untick a shot -> still {e.total():.2f} s")
@@ -501,6 +503,22 @@ def main() -> int:
     shot("3-trimmed")
     w._untrim()
     check(not s.locked, "let Reelcut decide again")
+    # ... and without it they stay as they are, until the video is fitted to the song again.
+    tab = tabs.currentIndex()
+    tabs.setCurrentIndex(0)                    # (where it is said)
+    w.pin_box.click()
+    keeps, total = {id(x): (x.start, x.end, x.speed) for x in e.active() if x is not s}, e.total()
+    w._trimmed(s.start, s.start + [v for v in w.clipbar.lengths if v < s.source_length - 1][-1])
+    moved = sum((x.start, x.end, x.speed) != keeps[id(x)] for x in e.active() if x is not s)
+    check(len(e.active()) == len(keeps) + 1 and moved <= len(keeps) // 3 and e.total() < total - 0.5
+          and w.fit_btn.isVisible() and "shorter than the song" in w.length_info.text(),
+          f"without it {len(keeps) - moved} of the {len(keeps)} others stay just as they were: {total:.2f} -> {e.total():.2f} s")
+    shot("3-off-the-song")
+    w.fit_btn.click()
+    check(abs(e.total() - song) < 0.06 and s.locked and not w.fit_btn.isVisible(), f"and fitted again: {e.total():.2f} s")
+    w._untrim()
+    w.fit_btn.click()
+    tabs.setCurrentIndex(tab)
 
     # With a set length it's the length that follows: the other shots stay as they are, cuts on the beat ...
     def others(but):
@@ -560,7 +578,7 @@ def main() -> int:
     wait(lambda: w.target_box.settled, "the new length")
     w.len_song.setChecked(True)
     wait(lambda: True, "")
-    check(not w.pin_box.isEnabled() and abs(e.total() - song) < 0.06, "as long as the song again")
+    check(abs(e.total() - song) < 0.06, "as long as the song again")
     e.shots.sort(key=lambda x: (x.clip.recorded is None, x.clip.recorded, x.pick_start))
     w._select(None)
 
@@ -618,10 +636,12 @@ def main() -> int:
         mouse(bar, QEvent.Type.MouseButtonRelease, QPointF(to, 30), held=False)
         until = time.time() + 0.5
         wait(lambda: time.time() > until, "")
+        stay = sum(x in stood[-1] for x in stands() if x[0] != id(s) and x[4])
         check((s.start, s.end) == (bar.a, bar.b) and s.locked and not w.player.media.isPlaying()
               and now - 0.04 < pictures[-1] < now + 0.01 and mm(s.start) in label and mm(s.end) in label
-              and abs(e.total() - song) < 0.06,
-              f"pulling its {which} by {by:+.1f} s shows the picture there: {w.player.caption.text()}")
+              and stay >= 2 * (len(e.active()) - 1) // 3,
+              f"pulling its {which} by {by:+.1f} s shows the picture there, and {stay} of the {len(e.active()) - 1} others "
+              f"stay just as they were: {w.player.caption.text()}")
         stood.append(stands())
 
     # Undo takes the pulls back one by one, and the picture follows; Redo brings them again
