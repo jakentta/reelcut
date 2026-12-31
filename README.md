@@ -29,13 +29,16 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
-This is an early version. New in 0.26:
+This is an early version. New in 0.27:
 
-- When the best moments have been found, the Preview is made and starts to play by itself, with your music, so you
-  notice it while you do something else.
-- The yellow part of the clip bar fills up as its shot plays.
-- A part of a clip in which the picture stands still while the sound goes on is never picked, and a shot that has
-  some of it says so.
+- With "Match the song", changing a shot leaves the other shots as they are, too. Reelcut says how much longer or
+  shorter than the song the video is, and "Fit the video to the song again" fits it once, when you want that.
+- "Keep this length when I change a shot" is for a set length and for the song: tick it to have the other shots make up
+  for each change.
+- The last shot can be pulled to end just with the song.
+
+New in 0.26: the Preview plays by itself when the best moments have been found, the yellow part of the clip bar fills up
+as its shot plays, and a picture that stands still is never picked.
 
 New in 0.25: good views filmed by hand (phone, camera, action camera) are told from dull ones, so the better ones go
 into the video.
