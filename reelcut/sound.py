@@ -6,8 +6,8 @@ it:
   - "speech": only where someone speaks; wind and engine noise in between are left out,
   - "all":    all of it: quietly under the music, and louder in a shot in which someone speaks,
   - "off":    none of it.
-Where someone is heard speaking, the music eases down and comes back up afterwards; a cough or a
-single word leaves it as it is. Only the music moves: with "all", a shot's own sound is as loud at its end as at its
+Where someone is heard speaking, the music eases down and comes back up afterwards, so slowly and seldom that nobody
+notices (`ducking`); a cough or a single word leaves it as it is. Only the music moves: with "all", a shot's own sound is as loud at its end as at its
 beginning (the water of a rapid that swelled with every word was worse than none).
 
 That is for the whole video. For a single shot the user can choose otherwise: what is heard of it, and how
@@ -75,8 +75,11 @@ AMBIENT_LEVEL = 0.05         # a shot without speech, about -26 dB
 UNDER_MUSIC = 0.4            # the clip's own sound between speech, when there is music (-8 dB)
 DUCK = 0.35                  # the music while someone speaks (-9 dB: still clearly there)
 EARLY, LATE = 0.25, 0.5      # the clip sound opens this long before speech and stays after it
-DOWN, UP = 1.0, 2.0          # the music eases down over DOWN seconds and back up over UP seconds
-JOIN_SPEECH = 3.0            # speech this close together keeps the music down in between, not pumping ...
+# The viewer shouldn't notice the music moving: it does so slowly, and seldom.
+DOWN, UP = 4.0, 6.0          # it eases down over DOWN seconds, before the first word, and back up over UP seconds
+UNTIL_UP = 14.0              # it only comes back up when nobody speaks for this long (so it is up for some seconds, too)
+LEAST_FAR = 0.2              # it stays where it is for what would lower it by less than this share (about 1 dB)
+JOIN_SPEECH = 3.0            # speech this close together belongs together ...
 JOIN_IN_SHOT = 8.0           # ... and in one and the same shot, this close
 # A cough, a grunt or a single word doesn't lower the music: a stretch with less than BRIEF seconds
 # of speech in it leaves the music as it is, one with FULL seconds or more lowers it all the way,
@@ -463,7 +466,11 @@ def steadies(shots: list[Piece], said: dict[int, list | None], music: bool) -> d
 
 def ducking(shots: list[Piece], said: dict[int, list | None]) -> list[tuple[float, float, float]]:
     """Where the music goes down: (from, to, how far: 0 = not at all, 1 = all the way), in the video's time.
-    `said`: the speech in each shot that is heard (spoken), by its number."""
+    `said`: the speech in each shot that is heard (spoken), by its number.
+
+    It stays down until nobody has spoken for UNTIL_UP seconds, however little is said in between. But what would hardly
+    lower the music by itself (a cough) doesn't keep it down either. And if it would have to go down right after the video begins,
+    it begins low."""
     heard, pauses = [], []
     for i, local in said.items():
         p = shots[i]
@@ -483,8 +490,35 @@ def ducking(shots: list[Piece], said: dict[int, list | None]) -> list[tuple[floa
         amount = sum(min(b, B) - max(a, A) for a, b in words if b > A and a < B)
         here = [(b - a, loud) for a, b, loud in heard if b > A and a < B]
         loud = sum(d * v for d, v in here) / sum(d for d, _ in here)
-        out.append((A, B, loud * min(1.0, max(0.0, (amount - BRIEF) / (FULL - BRIEF)))))
+        far = loud * min(1.0, max(0.0, (amount - BRIEF) / (FULL - BRIEF)))
+        if far < LEAST_FAR:
+            continue
+        if out and A - out[-1][1] < UNTIL_UP:
+            out[-1] = (out[-1][0], B, max(out[-1][2], far))
+        else:
+            out.append((A if A > DOWN + 3 else 0.0, B, far))
     return out
+
+
+def music_level(ducks: list[tuple[float, float, float]], n: int, rate: int) -> np.ndarray:
+    """How loud the music is over time (1 = as recorded). It moves evenly for the ear: in dB, not in numbers, which would be
+    fastest where it is quietest."""
+    return DUCK ** _bump(n, rate, [d[:2] for d in ducks], DOWN, UP, [_in_db(d[2]) for d in ducks])
+
+
+def _in_db(far: float) -> float:
+    """How far the music is down, as a share of the way in dB."""
+    return math.log(1 - (1 - DUCK) * far) / math.log(DUCK)
+
+
+def music_points(ducks: list[tuple[float, float, float]], length: float) -> list[tuple[float, float]]:
+    """The same as a line with few points, for other programs: (seconds, level)."""
+    at = {0.0, length}
+    for a, b, _ in ducks:
+        at |= {t for k in (0, 0.25, 0.5, 0.75, 1) for t in (a - k * DOWN, b + k * UP) if 0 < t < length}
+    at = sorted(at)
+    level = music_level(ducks, int(length * 100) + 2, 100)
+    return [(t, float(np.interp(t * 100, np.arange(len(level)), level))) for t in at]
 
 
 def _bump(n: int, rate: int, spans, rise: float, fall: float, heights=None) -> np.ndarray:
@@ -652,7 +686,7 @@ def mix(shots, joins, length: float, mode: str, music: Path | None = None, music
     _fade_ends(clip_bus, rate, fade_in, fade_out, length)
 
     ducks = ducking(parts, said)
-    heard, depth = [d[:2] for d in ducks], [d[2] for d in ducks]
+    heard = [d[:2] for d in ducks]
     out = clip_bus
     level = None
     if music:
@@ -664,7 +698,7 @@ def mix(shots, joins, length: float, mode: str, music: Path | None = None, music
         if len(track) < n:
             track = np.vstack([track, np.zeros((n - len(track), 2), np.float32)])
         _fade_ends(track, rate, music_fade_in, min(music_fade_out, length / 3), length)
-        level = 1 - (1 - DUCK) * _bump(n, rate, heard, DOWN, UP, depth)
+        level = music_level(ducks, n, rate)
         out = clip_bus + track * level[:, None]
     return Mix(_soft_limit(out).astype(np.float32), heard, level)
 

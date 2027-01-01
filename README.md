@@ -729,10 +729,10 @@ out the wind and engine noise in between; "All of it, under the music" keeps eve
 in shots in which nobody speaks and louder in the others. There all of a shot's own sound is as loud from
 beginning to end, so that the water doesn't swell with every word: only the music moves. Shots from one and the same clip
 that follow each other are as loud as the one in which the most is said, so that it doesn't drop away at the cut either. Either way the music
-eases down by 9 dB over a second while someone speaks
-(still clearly there) and back up over two seconds after; it stays down through short pauses (up to three
-seconds, or eight within one shot) rather than bobbing up and down. A cough, a grunt or a single word leaves it as it is, and a few
-words lower it only part of the way. The shots' sound crossfades over the same dissolves as the picture, and
+goes down by 9 dB where someone speaks (still clearly there), and nobody should notice that it does: it eases down over four
+seconds, ready when the first word comes, and back up over six, evenly for the ear, and it only comes back up when
+nobody speaks for 14 seconds. If someone speaks right at the beginning, it begins low. A cough, a grunt or a single word leaves
+it as it is, and a few words lower it only part of the way. The shots' sound crossfades over the same dissolves as the picture, and
 speech is brought to an even level, whatever the camera recorded.
 
 Speech is found by Silero VAD, in the background as soon as a clip's small preview copy is made (a fifth of a second

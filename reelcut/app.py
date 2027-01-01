@@ -5054,10 +5054,10 @@ class MainWindow(QMainWindow):
         elif e is not None and not any(s.clip.audio for s in e.active()):
             text = "None of the shots in the video has sound of its own."
         elif mode == "speech":
-            text = "Speech is kept and the noise between left out; the music dips while someone speaks."
+            text = "Speech is kept and the noise between left out; the music goes down gently where someone speaks."
         elif mode == "all":
-            text = ("The clips' sound plays under the music, louder in shots in which someone speaks. The music dips while "
-                    "they do.")
+            text = ("The clips' sound plays under the music, louder in shots in which someone speaks. There the music "
+                    "goes down gently.")
         elif e is not None and (heard := self._heard()):
             text = f"Only the music is heard, and shot{'s' * (len(heard) > 1)} {_numbers(heard)}, as you chose."
         else:

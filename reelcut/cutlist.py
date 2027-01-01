@@ -366,8 +366,7 @@ def _music(pair: _Pair, files: _Files, opts, fps: Fraction, total: int, length: 
     line = [(0.0, 0.0 if opts.music_fade_in else 1.0), (opts.music_fade_in, 1.0), (length - out, 1.0),
             (length, 0.0 if out else 1.0)]
     if ducks:
-        line = _multiplied(line, _bumps([d[:2] for d in ducks], [1 - (1 - sound.DUCK) * d[2] for d in ducks], 1.0,
-                                        sound.DOWN, sound.UP, length))
+        line = _multiplied(line, sound.music_points(ducks, length))
     at, once = 0, max(1, round(song * fps))
     while at < total:                                   # (it starts again when it is shorter than the video)
         frames = min(once, total - at)

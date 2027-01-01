@@ -95,7 +95,7 @@ def test_music_is_lowered_while_someone_speaks():
     assert 0.2 < lv[int((15 - sound.DOWN / 2) * R)] < 0.95                     # on its way down, smoothly
     # "speech": the clip is heard only around the speech, at the speech level, over the music.
     music_alone = level(m.samples, 2, 6)
-    assert abs(level(m.samples, 9, 14) - music_alone) < 0.002                  # only the music: clip is silent
+    assert abs(level(m.samples, 8, 10.5) - music_alone) < 0.002                # only the music: clip is silent
     assert strength(m.samples, 440, 16, 18) > 3 * strength(m.samples, 220, 16, 18)
     assert abs(level(m.samples, 16, 18) - sound.SPEECH_LEVEL) < 0.01
     # "all": the clip's sound is under the music between the speech too.
@@ -110,34 +110,53 @@ def test_music_is_lowered_while_someone_speaks():
     assert not sound.wanted(shots, "off") and not sound.wanted([shots[0], shots[2]], "speech")
 
 
-def test_a_cough_leaves_the_music_alone():
-    voice = clip(tone("voice2.wav", 440, 2.0))
+def test_the_music_moves_slowly_and_seldom():
+    voice = clip(tone("voice2.wav", 440, 2.0, 120))
     music = tone("music.wav", 220, 1.0, 60)
-    shots = [render.Shot(voice, 0, 40)]
-    joins = []
-    # A cough at 5 s, two quick words at 15 s and 16 s, and a sentence from 25 s to 29 s.
-    said = {voice.key: [(5.0, 5.4), (15.0, 15.6), (16.2, 16.9), (25.0, 29.0)]}
-    m = sound.mix(shots, joins, 40.0, "speech", music, fade_in=0, fade_out=0, music_fade_in=0,
-                  music_fade_out=0, speech_of=lambda c: said[c.key])
+    shots = [render.Shot(voice, 0, 120)]
+    # A cough at 5 s, two quick words at 20 s, a sentence from 50 s to 54 s, a word at 64 s, a sentence at 75 s, and one at 100 s
+    said = [(5.0, 5.4), (20.0, 20.6), (21.2, 21.9), (50.0, 54.0), (64.0, 64.9), (75.0, 77.0), (100.0, 102.0)]
+    m = sound.mix(shots, [], 120.0, "speech", music, fade_in=0, fade_out=0, music_fade_in=0, music_fade_out=0,
+                  speech_of=lambda c: said)
     lv = m.music_level
-    assert abs(lv[int(5.2 * R)] - 1) < 1e-6                                   # the cough: no change
-    words = lv[int(16 * R)]
+    assert np.abs(lv[:int(15.9 * R)] - 1).max() < 1e-6                        # the cough: no change
+    words = lv[int(21 * R)]
     assert sound.DUCK + 0.1 < words < 0.95, words                            # a few words: part of the way
-    assert abs(lv[int(27 * R)] - sound.DUCK) < 1e-6                           # a sentence: all the way
-    # Gentle: never more than a quarter of the way down in a tenth of a second.
-    steps = np.abs(np.diff(lv[:: R // 10]))
-    assert steps.max() < 0.25 * (1 - sound.DUCK), steps.max()
+    assert np.abs(lv[int(50 * R):int(77 * R)] - sound.DUCK).max() < 1e-6     # sentences: all the way, and it stays there
+    assert abs(lv[int(83.1 * R)] - 1) < 1e-6 and abs(lv[int(95.9 * R)] - 1) < 1e-6       # up again when it's quiet for long
+    assert m.speech == [(20.0, 21.9), (50.0, 77.0), (100.0, 102.0)], m.speech
+    # Nobody should notice: never faster than 4 dB in a second, and as fast at its quietest as at its loudest.
+    steps = np.abs(np.diff(20 * np.log10(lv[:: R // 10]))) * 10
+    assert 3 < steps.max() < 4, steps.max()
+    half = lv[int((50 - sound.DOWN / 2) * R)]
+    assert abs(half - sound.DUCK ** 0.5) < 1e-3, half
+    # The same for other programs, with few points
+    ducks = [(20.0, 21.9, 0.5), (50.0, 77.0, 1.0)]
+    points, whole = sound.music_points(ducks, 120.0), sound.music_level(ducks, 12000, 100)
+    line = np.interp(np.arange(12000) / 100, [t for t, _ in points], [v for _, v in points])
+    assert len(points) < 25 and np.abs(20 * np.log10(line / whole)).max() < 0.6, np.abs(20 * np.log10(line / whole)).max()
+    assert sound.music_points([], 30.0) == [(0.0, 1.0), (30.0, 1.0)]
 
 
-def test_the_music_stays_down_within_a_shot():
+def test_when_the_music_goes_down():
     a, b = clip(Path("a.mp4")), clip(Path("b.mp4"))
-    shots = [render.Shot(a, 0, 20), render.Shot(b, 0, 20)]
-    p = sound.pieces(shots, [Join(None, 0.0)])
-    # Two calls six seconds apart in one shot: down all the time in between. In two shots: up again between them.
+    p = sound.pieces([render.Shot(a, 0, 40), render.Shot(b, 0, 40)], [Join(None, 0.0)])
+
+    def down(first, second=()):
+        return sound.ducking(p, {0: list(first), 1: list(second)})
+    # Until nobody has spoken for UNTIL_UP seconds, in one shot or in several
+    assert down([(10, 12), (25, 27)]) == [(10, 27, 1.0)] and down([(10, 12), (26.5, 28)]) == [(10, 12, 1.0), (26.5, 28, (1.5 - 0.6) / 1.4)]
+    assert down([(30, 32)], [(4, 6)]) == [(30, 46, 1.0)] and down([(20, 22)], [(4, 6)]) == [(20, 22, 1.0), (44, 46, 1.0)]
+    # Calls far apart in one shot count together; a cough doesn't count at all, and doesn't keep the music down
+    assert down([(10, 11), (17, 18)]) == [(10, 18, 1.0)] and down([(10, 10.5)]) == [] == down([(10, 10.8)])
+    assert down([(10, 12), (22, 22.3), (34, 36)]) == [(10, 12, 1.0), (34, 36, 1.0)]
+    # Right at the beginning: it begins low
+    assert down([(5, 8)]) == [(0.0, 8, 1.0)] and down([(7.5, 10)]) == [(7.5, 10, 1.0)]
+
+
+def test_how_loud_a_shot_is():
+    p = sound.pieces([render.Shot(clip(Path("a.mp4")), 0, 20)], [])
     calls = [(2.0, 4.0), (10.0, 12.0)]
-    assert sound.ducking(p, {0: calls, 1: []}) == [(2.0, 12.0, 1.0)]
-    assert sound.ducking(p, {0: [(15.0, 17.0)], 1: [(3.0, 5.0)]}) == [(15.0, 17.0, 1.0), (23.0, 25.0, 1.0)]
-    assert sound.ducking(p, {0: [(2.0, 4.0), (12.5, 14.5)], 1: []}) == [(2.0, 4.0, 1.0), (12.5, 14.5, 1.0)]      # (too far apart)
     # How loud the shot itself is: by how much is said in it, up to BRIEF seconds (the same twice counts once)
     under = sound.UNDER_MUSIC
     for said, want in (([], under), ([(1.0, 1.3)], under + (1 - under) / 2), ([(1.0, 1.3), (1.1, 1.3)], under + (1 - under) / 2),
@@ -334,10 +353,12 @@ def test_one_shot_louder_quieter_or_silent():
         assert abs(got[0] / as_loud[0] - 1) < 0.01 and abs(got[2] / as_loud[2] - 1) < 0.01, (v, got, as_loud)
         assert abs(got[1] / as_loud[1] - v) < 0.02 * max(v, 0.5), (v, got[1] / as_loud[1])
         # The music makes room for what is heard: all the way for a voice as loud as the others, less for a quieter one
-        low = m.music_level[int(15 * R)]
+        # (here in a video without the others, which would keep it down)
+        alone = made([replace(shots[0], volume=0.0), replace(shots[1], volume=v), replace(shots[2], volume=0.0)])
+        low = alone.music_level[int(15 * R)]
         assert abs(low - (1 - (1 - sound.DUCK) * min(1.0, v))) < 0.01, (v, low)
         assert abs(m.music_level[int(5 * R)] - sound.DUCK) < 0.01
-        assert np.array_equal(m.samples[:9 * R], plain.samples[:9 * R])         # nothing else is any different
+        assert np.array_equal(m.samples[:7 * R], plain.samples[:7 * R])         # nothing else is any different
     # A shot in which someone speaks is as loud between the words. One in which nobody does is under the music, as the whole
     # video has it, but not when the user wants to hear it
     beside, quiet = {}, {}
@@ -353,7 +374,7 @@ def test_one_shot_louder_quieter_or_silent():
     # Only that one of all of them: then the rest is just the music, as it is without any sound of the clips
     m = made([shots[0], replace(shots[1], sound="speech"), shots[2]], "off")
     song = sound.decode(music)
-    assert np.allclose(m.samples[:10 * R], sound._soft_limit(song[:10 * R]), atol=1e-6)
+    assert np.allclose(m.samples[:9 * R], sound._soft_limit(song[:9 * R]), atol=1e-6)
     assert abs(strength(m.samples, 500, 14, 16) / as_loud[1] - 1) < 0.01
 
 

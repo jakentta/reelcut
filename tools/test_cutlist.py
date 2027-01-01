@@ -201,7 +201,9 @@ def test_the_clips_own_sound():
     music = keys(by["music-1-1"])
     down = [v for f, v in music if abs(f - (p.at + 1.0) * FPS) <= 1]
     assert len(down) == 1 and abs(down[0] - sound.DUCK) < 1e-6, music
-    assert max(v for _, v in music) == 1 and music[0][1] == 0 and music[-1][1] < 0.01
+    # (the first words come so early that the music begins low, and it stays so until the last ones)
+    assert music[0][1] == 0 and music[-1][1] < 0.01 and len(music) < 20, music
+    assert all(abs(v - sound.DUCK) < 1e-3 for f, v in music if opts.music_fade_in * FPS + 1 < f < (p.at + 1.0) * FPS + 2), music
     # "speech": only the shots where someone speaks, and nothing in between; not looked for yet: all of it
     seq, got = tracks("speech")
     assert [t for t in got if t[0].startswith("shot")] == [["shot-2-sound-1", "shot-5-sound-1"], ["shot-2-sound-2", "shot-5-sound-2"]]
