@@ -1,5 +1,6 @@
 """Tests for the clips' own sound: where the shots' sound goes, how the music is lowered while
-someone speaks, and (on Windows) that real speech is found and wind noise isn't.
+someone speaks, that a shot's own sound stays as loud as it is meanwhile, that voices are found in the noise of
+water, and (on Windows) that real speech is found and wind noise isn't.
 
     python tools/test_sound.py
 
@@ -101,6 +102,9 @@ def test_music_is_lowered_while_someone_speaks():
     m2 = sound.mix(shots, joins, length, "all", music, fade_in=0, fade_out=0, music_fade_in=0,
                    music_fade_out=0, speech_of=lambda c: said[c.key])
     assert strength(m2.samples, 440, 9, 14) > 0.2 * strength(m2.samples, 220, 9, 14)
+    # ... and as loud there as it is while someone speaks: only the music moves.
+    own = [strength(m2.samples, 440, a, a + 1) for a in range(8, 26)]
+    assert max(own) < 1.01 * min(own) and np.array_equal(m2.music_level, m.music_level), own
     assert strength(m.samples, 440, 9, 14) < 0.001 * strength(m.samples, 220, 9, 14)
     # "off" (or drone clips only): no soundtrack is made at all; render.py lays the music itself.
     assert not sound.wanted(shots, "off") and not sound.wanted([shots[0], shots[2]], "speech")
@@ -123,6 +127,123 @@ def test_a_cough_leaves_the_music_alone():
     # Gentle: never more than a quarter of the way down in a tenth of a second.
     steps = np.abs(np.diff(lv[:: R // 10]))
     assert steps.max() < 0.25 * (1 - sound.DUCK), steps.max()
+
+
+def test_the_music_stays_down_within_a_shot():
+    a, b = clip(Path("a.mp4")), clip(Path("b.mp4"))
+    shots = [render.Shot(a, 0, 20), render.Shot(b, 0, 20)]
+    p = sound.pieces(shots, [Join(None, 0.0)])
+    # Two calls six seconds apart in one shot: down all the time in between. In two shots: up again between them.
+    calls = [(2.0, 4.0), (10.0, 12.0)]
+    assert sound.ducking(p, {0: calls, 1: []}) == [(2.0, 12.0, 1.0)]
+    assert sound.ducking(p, {0: [(15.0, 17.0)], 1: [(3.0, 5.0)]}) == [(15.0, 17.0, 1.0), (23.0, 25.0, 1.0)]
+    assert sound.ducking(p, {0: [(2.0, 4.0), (12.5, 14.5)], 1: []}) == [(2.0, 4.0, 1.0), (12.5, 14.5, 1.0)]      # (too far apart)
+    # How loud the shot itself is: by how much is said in it, up to BRIEF seconds (the same twice counts once)
+    under = sound.UNDER_MUSIC
+    for said, want in (([], under), ([(1.0, 1.3)], under + (1 - under) / 2), ([(1.0, 1.3), (1.1, 1.3)], under + (1 - under) / 2),
+                       ([(1.0, 1.6)], 1.0), (calls, 1.0)):
+        assert abs(sound.steady(p[0], said, True) - want) < 1e-6 and sound.steady(p[0], said, False) == 1.0, (said, want)
+
+
+def test_neighbours_from_one_clip_are_as_loud():
+    rapid, other = clip(tone("rapid.wav", 400, 2.0)), clip(tone("other.wav", 600, 2.0))
+    music = tone("music.wav", 220, 1.0, 60)
+    # Someone speaks in the third shot; the second and fourth are from the same clip, the first and the last aren't
+    shots = [render.Shot(other, 0, 4), render.Shot(rapid, 0, 4), render.Shot(rapid, 6, 10), render.Shot(rapid, 20, 24),
+             render.Shot(other, 6, 10), render.Shot(rapid, 12, 16)]
+    joins, said = [Join(None, 0.0)] * 5, {rapid.key: [(7.0, 9.0)], other.key: []}
+
+    def loud(shots, mode="all"):
+        m = sound.mix(shots, joins, 24.0, mode, music, fade_in=0, fade_out=0, music_fade_in=0, music_fade_out=0,
+                      speech_of=lambda c: said[c.key])
+        return [strength(m.samples, f, 4 * k + 1, 4 * k + 3) * 2 ** 0.5 / R / 2 for k, f in enumerate((600, 400, 400, 400, 600, 400))]
+    full, under = sound.SPEECH_LEVEL, sound.AMBIENT_LEVEL * sound.UNDER_MUSIC
+    assert np.allclose(loud(shots), [under, full, full, full, under, under], rtol=0.02), loud(shots)
+    assert np.allclose(loud(shots, "speech"), [0, 0, full, 0, 0, 0], atol=1e-4), loud(shots, "speech")
+    # What the user set for one of them stays what it is
+    some = [*shots[:1], replace(shots[1], volume=0.5), shots[2], replace(shots[3], sound="all"), *shots[4:]]
+    assert np.allclose(loud(some), [under, full / 2, full, sound.AMBIENT_LEVEL, under, under], rtol=0.02), loud(some)
+    # A faint call in a loud shot: the shot as a whole is no louder than speech
+    t = np.arange(10 * R) / R
+    x = np.sin(2 * np.pi * 400 * t) * np.where((t > 4) & (t < 5), 0.02, 0.4)
+    f = TMP / "faint.wav"
+    subprocess.run([FF, "-v", "error", "-y", "-f", "f32le", "-ar", str(R), "-ac", "1", "-i", "-", "-ac", "2", str(f)], check=True,
+                   input=x.astype("<f4").tobytes())
+    m = sound.mix([render.Shot(clip(f), 0, 10)], [], 10.0, "all", None, fade_in=0, fade_out=0, speech_of=lambda c: [(4.1, 4.9)])
+    assert abs(level(m.samples, 0.1, 9.9) / full - 1) < 0.02, level(m.samples, 0.1, 9.9)
+
+
+def water(seconds: float, seed: int = 1) -> np.ndarray:
+    """A rapid: noise with more of the low in it, at 16 kHz."""
+    n = int(seconds * sound.VAD_RATE)
+    f = np.fft.rfft(np.random.default_rng(seed).standard_normal(n)) / np.maximum(np.fft.rfftfreq(n, 1 / sound.VAD_RATE), 100) ** 0.5
+    x = np.fft.irfft(f, n)
+    return (0.1 * x / x.std()).astype(np.float32)
+
+
+def sung(at: float, pitches, seconds: float, loud: float, n: int, tones: int = 5) -> np.ndarray:
+    """A stack of tones on top of each other that goes through `pitches`, as a voice does."""
+    x = np.zeros(n, np.float32)
+    i, m = int(at * sound.VAD_RATE), int(seconds * sound.VAD_RATE)
+    f = np.interp(np.linspace(0, 1, m), np.linspace(0, 1, len(pitches)), pitches)
+    turn = 2 * np.pi * np.cumsum(f) / sound.VAD_RATE
+    x[i:i + m] = loud * sum(np.sin(k * turn) / k ** 0.5 for k in range(1, tones + 1)) * np.hanning(m) ** 0.3
+    return x
+
+
+def test_voices_are_found_in_the_noise_of_water():
+    noise = water(70)
+    n = len(noise)
+    # Calls: a child's and a man's, one over the minute where the work is divided, one at the very end
+    calls = [(5.0, (420, 560, 380), 0.6), (20.0, (150, 190, 160), 0.8), (59.7, (350, 300, 400), 0.7), (69.3, (500, 430), 0.7)]
+    x = noise + sum(sung(a, f, d, 0.06, n) for a, f, d in calls)
+    assert 20 * np.log10((x - noise)[int(5.2 * 16000):int(5.4 * 16000)].std() / 0.1) < -3           # (below the water)
+    got = sound.calls(x)
+    assert len(got) == len(calls), got
+    for (a, b), (t, _, d) in zip(got, calls):
+        assert t - 0.4 < a < t + 0.1 and min(70.0, t + d) - 0.1 < b < t + d + 0.4, (a, b, t, d)
+    # Not in the water alone, nor in silence, nor in next to nothing; nor a bird (one tone), nor an engine (a stack that stays)
+    assert sound.calls(noise) == [] == sound.calls(np.zeros(80000, np.float32)) == sound.calls(x[:500]) == sound.calls(x[:0])
+    bird = sum(sung(a, (2600, 3300, 2400), 0.4, 0.08, n, tones=1) for a in range(3, 60, 4))
+    engine = sung(0.0, (180, 180), 70.0, 0.04, n)
+    late = sung(25.0, (240, 240), 30.0, 0.04, n)
+    assert sound.calls(noise + bird) == [] == sound.calls(noise + engine), (sound.calls(noise + bird), sound.calls(noise + engine))
+    assert sound.calls(noise + late) == []
+    # Nor gurgling: short tones at every pitch, all over the place
+    rng = np.random.default_rng(5)
+    gurgle = sum(sung(a, 2 ** rng.uniform(7.5, 11.5, 2), rng.uniform(0.05, 0.12), 0.06, n, tones=1) for a in rng.uniform(0, 69, 1500))
+    assert sum(b - a for a, b in sound.calls(0.3 * noise + gurgle)) < 2, sound.calls(0.3 * noise + gurgle)
+    # Someone calling over an engine is still found
+    assert any(a < 5.3 < b for a, b in sound.calls(x + engine)), sound.calls(x + engine)
+
+
+def test_what_is_found_is_kept():
+    f = TMP / "rapid.wav"
+    x = water(12, 3)
+    x += sung(4.0, (400, 520, 360), 0.7, 0.05, len(x))
+    subprocess.run([FF, "-v", "error", "-y", "-f", "f32le", "-ar", str(sound.VAD_RATE), "-ac", "1", "-i", "-", str(f)], check=True,
+                   input=x.astype("<f4").tobytes())
+    c, heard = clip(f, duration=12.0), []
+
+    class Finder:                                   # it hears one sentence, and nothing of the call
+        def chances(self, samples, cancel=None):
+            heard.append(len(samples))
+            p = np.zeros(len(samples) // sound.CHUNK, np.float32)
+            p[250:300] = 0.9                        # 8 s to 9.6 s
+            return p
+    assert sound.known(c) is None and sound.known_clear(c) is None
+    clear = sound.clear_speech(c, Finder())
+    assert clear == [(8.0, 9.6)] == sound.known_clear(c) and sound.known(c) is None
+    both = sound.speech(c, Finder())
+    assert len(heard) == 1 and len(both) == 2 and both[1] == (8.0, 9.6) and 3.6 < both[0][0] < 4.1 and 4.6 < both[0][1] < 5.1, both
+    keep = sound.calls
+    sound.calls = None                              # (not looked for again)
+    try:
+        assert sound.speech(c) == both == sound.known(c) and sound.clear_speech(c) == clear
+    finally:
+        sound.calls = keep
+    silent = clip(Path("drone.mp4"), audio=False)
+    assert sound.known(silent) == [] == sound.known_clear(silent) == sound.speech(silent) == sound.clear_speech(silent)
 
 
 def test_sound_crossfades_over_a_dissolve():
@@ -217,13 +338,18 @@ def test_one_shot_louder_quieter_or_silent():
         assert abs(low - (1 - (1 - sound.DUCK) * min(1.0, v))) < 0.01, (v, low)
         assert abs(m.music_level[int(5 * R)] - sound.DUCK) < 0.01
         assert np.array_equal(m.samples[:9 * R], plain.samples[:9 * R])         # nothing else is any different
-    # Sounds between the words: under the music, as the whole video has them, but not in a shot the user wants to hear
-    beside = {}
+    # A shot in which someone speaks is as loud between the words. One in which nobody does is under the music, as the whole
+    # video has it, but not when the user wants to hear it
+    beside, quiet = {}, {}
     for name, how in (("video", {}), ("chosen", {"sound": "all"}), ("louder", {"volume": 2.0}), ("most", {"volume": 4.0})):
-        m = made([shots[0], replace(shots[1], **how), shots[2]], "speech" if "sound" in how else "all")
-        beside[name] = strength(m.samples, 500, 10.2, 12.2) / (as_loud[1] * how.get("volume", 1.0))
-    assert abs(beside["video"] - sound.UNDER_MUSIC) < 0.01 and abs(beside["chosen"] - 1) < 0.01, beside
-    assert abs(beside["louder"] - sound.UNDER_MUSIC ** 0.5) < 0.01 and abs(beside["most"] - 1) < 0.01, beside
+        for got, spans in ((beside, [(5.0, 9.0)]), (quiet, [])):
+            said[voice[1].key] = spans
+            m = made([shots[0], replace(shots[1], **how), shots[2]], "speech" if "sound" in how else "all")
+            got[name] = strength(m.samples, 500, 10.2, 12.2) / how.get("volume", 1.0)
+    said[voice[1].key] = [(5.0, 9.0)]
+    assert all(abs(v / as_loud[1] - 1) < 0.01 for v in beside.values()), (beside, as_loud)
+    assert abs(quiet["video"] / quiet["chosen"] - sound.UNDER_MUSIC) < 0.01, quiet
+    assert abs(quiet["louder"] / quiet["chosen"] - sound.UNDER_MUSIC ** 0.5) < 0.01 and abs(quiet["most"] / quiet["chosen"] - 1) < 0.01
     # Only that one of all of them: then the rest is just the music, as it is without any sound of the clips
     m = made([shots[0], replace(shots[1], sound="speech"), shots[2]], "off")
     song = sound.decode(music)

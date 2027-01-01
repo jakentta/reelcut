@@ -153,7 +153,7 @@ def rows(w):
 
 def test_the_window():
     clips = base.with_sound(base.make_clips())
-    real = words.Writer, sound.SpeechFinder, words.ready, words.download, sound.speech
+    real = words.Writer, sound.SpeechFinder, words.ready, words.download, sound.speech, sound.clear_speech
     downloads = []
 
     def fetch(progress, cancel):
@@ -164,7 +164,7 @@ def test_the_window():
     def speech(clip, finder=None, cancel=None):
         return SAID if clip.audio else []
     words.Writer, sound.SpeechFinder = Stand, lambda: None
-    words.ready, words.download, sound.speech = (lambda: False), fetch, speech
+    words.ready, words.download, sound.speech, sound.clear_speech = (lambda: False), fetch, speech, speech
     w = base.rapp.MainWindow()
     try:
         w.show()
@@ -278,7 +278,7 @@ def test_the_window():
         w.words.update(kept)
     finally:
         w.close()
-        words.Writer, sound.SpeechFinder, words.ready, words.download, sound.speech = real
+        words.Writer, sound.SpeechFinder, words.ready, words.download, sound.speech, sound.clear_speech = real
 
 
 def test_the_real_speech_ai():

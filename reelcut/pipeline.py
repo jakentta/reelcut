@@ -300,17 +300,17 @@ def _listen(clips: list[media.Clip], progress, check_cancel, cancel, say) -> dic
         check_cancel()
         if progress:
             progress("listen", n, len(clips), None)
-        if finder is None and sound.known(c) is None:
+        if finder is None and sound.known_clear(c) is None:
             try:
                 finder = sound.SpeechFinder()
             except Exception as ex:             # (it couldn't be downloaded: no internet, say)
                 log.warning("speech finder: %s", ex)
                 finder = False
-        if finder is False and sound.known(c) is None:
+        if finder is False and sound.known_clear(c) is None:
             deaf.append(c.path.name)
             continue
         try:
-            said[c.key] = sound.speech(c, finder or None, cancel)
+            said[c.key] = sound.clear_speech(c, finder or None, cancel)
         except media.Cancelled:
             raise
         except Exception as ex:                 # (a damaged clip)

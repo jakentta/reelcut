@@ -7,7 +7,8 @@ with the AI that looks at the pictures, and is still about ten times as fast as 
 Two others were tried on real clips: Canary has to be told the language (told the wrong one, it translates),
 and Whisper took some 25 times as long and wrote things nobody said where there was only noise.
 
-Only the parts where the speech finder heard a voice (sound.py) are written down. The model is downloaded
+Only the parts where the speech finder heard a voice (sound.py) are written down, not the calls it misses beside a
+rapid: of the words written down there, two of three were others when the water was taken out first. The model is downloaded
 once (660 MB), when the user asks for the text. What was written down is kept for each clip, and so are the
 user's corrections.
 """
@@ -341,7 +342,7 @@ def write_down(clip: Clip, writer: Writer, cancel=None) -> list[Line]:
     hit = known(clip)
     if hit is not None:
         return hit
-    said = sound.speech(clip, cancel=cancel)
+    said = sound.clear_speech(clip, cancel=cancel)
     words: list[Word] = []
     if said:
         x = sound.decode(sound.quick_source(clip), rate=RATE, channels=1)[:, 0]

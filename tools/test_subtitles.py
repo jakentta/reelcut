@@ -153,10 +153,10 @@ def test_in_a_real_video():
 # ---------------------------------------------------------------------------------- the window
 def test_the_window():
     clips = base.with_sound(base.make_clips())
-    real = words.Writer, sound.SpeechFinder, words.ready, sound.speech, QMessageBox.exec
+    real = words.Writer, sound.SpeechFinder, words.ready, sound.speech, sound.clear_speech, QMessageBox.exec
     boxes = []
     words.Writer, sound.SpeechFinder, words.ready = tw.Stand, lambda: None, lambda: True
-    sound.speech = lambda clip, finder=None, cancel=None: tw.SAID if clip.audio else []
+    sound.speech = sound.clear_speech = lambda clip, finder=None, cancel=None: tw.SAID if clip.audio else []
     QMessageBox.exec = lambda box: boxes.append(box.text()) or 0
     w = base.rapp.MainWindow()
     try:
@@ -232,7 +232,7 @@ def test_the_window():
         assert w._subtitles() == ("file", "picture")
     finally:
         w.close()
-        words.Writer, sound.SpeechFinder, words.ready, sound.speech, QMessageBox.exec = real
+        words.Writer, sound.SpeechFinder, words.ready, sound.speech, sound.clear_speech, QMessageBox.exec = real
 
 
 if __name__ == "__main__":

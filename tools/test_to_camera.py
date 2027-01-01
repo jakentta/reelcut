@@ -223,25 +223,25 @@ def test_footage_from_a_drone_is_judged_as_before():
 
 def test_a_clip_that_cannot_be_listened_to():
     a, b, c = (clip(f"GX01000{i}.MP4") for i in range(3))
-    keep, told = (sound.SpeechFinder, sound.speech, sound.known), []
+    keep, told = (sound.SpeechFinder, sound.clear_speech, sound.known_clear), []
 
     def speech(x, finder=None, cancel=None):
         if x is b:
             raise RuntimeError("damaged")
         return [(1.0, 5.0)]
     try:
-        sound.SpeechFinder, sound.speech, sound.known = lambda: "finder", speech, lambda x: None
+        sound.SpeechFinder, sound.clear_speech, sound.known_clear = lambda: "finder", speech, lambda x: None
         said = pipeline._listen([a, b, c], None, lambda: None, None, told.append)
         assert said == {a.key: [(1.0, 5.0)], c.key: [(1.0, 5.0)]} and "GX010001" in told[0] and len(told) == 1
 
         def no_internet():
             raise OSError("no internet")
-        sound.SpeechFinder, sound.known = no_internet, lambda x: [(1.0, 5.0)] if x is a else None
+        sound.SpeechFinder, sound.known_clear = no_internet, lambda x: [(1.0, 5.0)] if x is a else None
         told.clear()
         assert set(pipeline._listen([a, b, c], None, lambda: None, None, told.append)) == {a.key}     # (known already)
         assert "GX010001" in told[0] and "GX010002" in told[0] and "GX010000" not in told[0]
     finally:
-        sound.SpeechFinder, sound.speech, sound.known = keep
+        sound.SpeechFinder, sound.clear_speech, sound.known_clear = keep
 
 
 # ---------------------------------------------------------------------------------- cutting

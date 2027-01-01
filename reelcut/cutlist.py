@@ -325,10 +325,14 @@ def timeline(shots: "list[render.Shot]", opts: "render.RenderOptions", name: str
     _el(about, "depth", 16)
     _el(about, "samplerate", 48000)
     pairs: list[_Pair] = []
-    said = {}
+    spoken = {}
     for i, p in enumerate(pieces):
         got = speech_of(p.clip) if p.heard else None
-        words = sound.spoken(p, got) if got is not None else None
+        spoken[i] = sound.spoken(p, got) if got is not None else None
+    levels = sound.steadies(pieces, {i: words for i, words in spoken.items() if words is not None}, bool(opts.music))
+    said = {}
+    for i, p in enumerate(pieces):
+        words = spoken[i]
         if _silent(p, words):
             continue
         said[i] = words
@@ -338,9 +342,10 @@ def timeline(shots: "list[render.Shot]", opts: "render.RenderOptions", name: str
             pairs.append(pair := _Pair(audio, 2 * len(pairs) + 1))
         v = p.volume
         line = [(0.0, 0.0 if p.fade_in else v), (p.fade_in, v), (p.length - p.fade_out, v), (p.length, 0.0 if p.fade_out else v)]
-        if words is not None:
-            quiet = 0.0 if p.mode == "speech" else p.beside_music() if opts.music else 1.0
-            line = _multiplied(line, _bumps(words, [1.0] * len(words), quiet, sound.EARLY, sound.LATE, p.length))
+        if words is not None and p.mode == "speech":
+            line = _multiplied(line, _bumps(words, [1.0] * len(words), 0.0, sound.EARLY, sound.LATE, p.length))
+        elif words is not None:
+            line = [(t, v * levels[i][0]) for t, v in line]
         parts = [item(t, i, "audio", k) for k, t in enumerate(pair.tracks)]
         for e in parts:
             _speed(e, p.speed, "audio")

@@ -143,7 +143,7 @@ like the rest of the footage.
 
 Drones record no sound, so with drone clips you hear only the music. Clips from a phone or an
 action camera have their own sound: Reelcut keeps what people say (or all of it, under the music)
-and lowers the music smoothly while someone speaks.
+and lowers the music smoothly while someone speaks, or calls out beside a rapid or in strong wind.
 
 The sound of a single shot can be set too: louder (up to four times), quieter or silent, and all of it or only
 what is said. Click the loudspeaker on the shot's picture and choose, or use the slider under the clip. So one shot
@@ -725,13 +725,25 @@ You can listen to each song, skip to any part of it on its timeline, change the 
 fetch: StreamBeats (about 1,500 songs, no credit needed) and YouTube's own Audio Library.
 
 The clips' own sound ("Sound from the clips"): "Only where someone speaks" keeps speech and leaves
-out the wind and engine noise in between; "All of it, under the music" keeps everything, quietly,
-and brings speech up. Either way the music eases down by 9 dB over a second while someone speaks
-(still clearly there) and back up over two seconds after; it stays down through short pauses
-rather than bobbing up and down. A cough, a grunt or a single word leaves it as it is, and a few
-words lower it only part of the way. Speech is found by Silero VAD, in the background as soon as a
-clip's small preview copy is made (a fifth of a second a clip, remembered). The shots' sound crossfades over the same dissolves as the picture, and
+out the wind and engine noise in between; "All of it, under the music" keeps everything, quietly
+in shots in which nobody speaks and louder in the others. There all of a shot's own sound is as loud from
+beginning to end, so that the water doesn't swell with every word: only the music moves. Shots from one and the same clip
+that follow each other are as loud as the one in which the most is said, so that it doesn't drop away at the cut either. Either way the music
+eases down by 9 dB over a second while someone speaks
+(still clearly there) and back up over two seconds after; it stays down through short pauses (up to three
+seconds, or eight within one shot) rather than bobbing up and down. A cough, a grunt or a single word leaves it as it is, and a few
+words lower it only part of the way. The shots' sound crossfades over the same dissolves as the picture, and
 speech is brought to an even level, whatever the camera recorded.
+
+Speech is found by Silero VAD, in the background as soon as a clip's small preview copy is made (a fifth of a second
+a clip, remembered). Beside a rapid it hears nothing at all, though people can be heard calling there. Their voices are
+found by the tones they are made of (`sound.calls`, half a second for a minute of sound): a stack of tones at even steps that
+rises out of the noise and runs on for a third of a second, without a jump. A bird has one tone, bubbles jump about, and
+an engine stays as it is. It was measured on 25 shots of a river against Mel-Band RoFormer, a large AI (464 MB) that takes voices
+out of a recording: of the 64 calls that can be heard through the water it finds 52, and in four and a half minutes of sound
+it takes 3.6 seconds of something else for a voice. The AI needs minutes for that on the processor, and what it finds
+besides lies so far below the water that nobody would hear it, as the video has the clip's own sound, not a cleaned one.
+Such calls lower the music; they aren't written down as text, where most of the words would be wrong.
 
 **The sound of a single shot.** What you set for a shot counts from that even level: 100 % is as loud as the others,
 from there down to silent or up to 400 % (12 dB). What would then be too loud for a file is eased down around

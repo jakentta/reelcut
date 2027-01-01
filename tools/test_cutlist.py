@@ -194,10 +194,9 @@ def test_the_clips_own_sound():
             on = kinds[x.findtext("mediatype")]
             there = on[number(x, "trackindex") - 1 if x.find("trackindex") is not None else 0].findall("clipitem")
             assert there[number(x, "clipindex") - 1].get("id") == x.findtext("linkclipref"), ET.tostring(x)
-    # Quiet under the music, full where someone speaks, and the music down there
-    line = dict(keys(by["shot-5-sound-1"]))
-    first = number(by["shot-5-sound-1"], "in")
-    assert abs(line[first] - sound.UNDER_MUSIC) < 1e-6 and abs(line[first + round(1.0 * FPS)] - 1) < 1e-6, line
+    # As loud all through where someone speaks (quiet under the music where nobody does), and the music down there
+    line = keys(by["shot-5-sound-1"])
+    assert {round(v, 6) for _, v in line} <= {0.0, 1.0} and (line or value(by["shot-5-sound-1"], "level") is None), line
     p = sound.pieces(shots, joins)[4]
     music = keys(by["music-1-1"])
     down = [v for f, v in music if abs(f - (p.at + 1.0) * FPS) <= 1]

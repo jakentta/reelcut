@@ -49,7 +49,7 @@ def looks(times: list[float], on: list[bool], duration: float) -> list[tuple[flo
 
 def find(said: list[tuple[float, float]], speaking: list[tuple[float, float, bool]],
          faces: list[tuple[float, float, bool]], duration: float) -> list[Talk]:
-    """The parts of a clip where someone talks to the camera. `said`: where a voice is heard (sound.speech),
+    """The parts of a clip where someone talks to the camera. `said`: where a voice is heard (sound.clear_speech),
     `speaking` and `faces`: where someone is seen speaking to the camera, and where a face near it is turned to
     it at all (looks())."""
     said = sorted(said)
