@@ -29,11 +29,14 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
-This is an early version. New in 0.28:
+This is an early version. New in 0.29:
 
-- People who call or talk in a noisy place, such as beside rushing water, are heard, and the music makes room for them.
-- The music goes up and down so slowly and seldom that you don't notice it.
-- A shot's own sound stays at one level from beginning to end, and so do shots from the same clip that follow each other.
+- "Blacks" draws only the darkest parts of a shot, or of the whole video, down to real black.
+- A histogram shows how bright the picture really is, as it will be in the video.
+- Dark water or forest under a bright sky is no longer made too bright by "Even out the brightness of the shots".
+
+New in 0.28: people who talk in a noisy place, such as beside rushing water, are heard, the music goes up and down so slowly
+that you don't notice it, and a shot's own sound stays at one level.
 
 New in 0.27: with "Match the song", too, changing a shot leaves the others as they are, and "Fit the video to the song again"
 fits it once, when you want that.

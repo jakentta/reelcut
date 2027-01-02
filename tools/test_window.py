@@ -367,7 +367,8 @@ def main() -> int:
     changes = {id(x): x.correction(True)[0] for x in e.active()}
     darkest = max(e.active(), key=lambda x: changes[id(x)])
     brightest = min(e.active(), key=lambda x: changes[id(x)])
-    check(changes[id(darkest)] > 0.3 and changes[id(brightest)] < -0.2 and "brightened" in w.light_note.text(),
+    # (Shots with a bright sky or road in them are brightened less: they aren't short of light.)
+    check(changes[id(darkest)] > 0.2 and changes[id(brightest)] < -0.2 and "brightened" in w.light_note.text(),
           f"dark shots brightened (up to {changes[id(darkest)]:+.2f}), bright ones darkened "
           f"({changes[id(brightest)]:+.2f}): {w.light_note.text()}")
     w._select(darkest)
