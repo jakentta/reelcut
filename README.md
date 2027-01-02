@@ -161,7 +161,12 @@ best shot in exactly where the chorus or the drop begins.
 
 Wind can make a drone shot shake. Reelcut finds the shots that shake and steadies just those
 (you can turn it off); each one is labelled "Steadied" in the window, and shots that don't shake
-are left exactly as filmed.
+are left exactly as filmed. To steady a shot yourself, click it and tick "Steady this shot" beside its
+yellow bars: it also takes out slower swaying, and "Zoom in" says how far the picture may be zoomed in for
+that (5 % unless you change it, up to 20 %). It is zoomed in no further than it needs. Untick it to leave a
+shot as filmed. The shot plays steadied in the window as well.
+
+Every slider goes back to where it changes nothing (or to Reelcut's choice) with a double click on it or on its name.
 
 Shots where the picture moves fast (a quick turn, a fast fly-by) play in slow motion, at half
 speed: only clips filmed at 50 frames a second or more, so that it stays smooth. Slow, steady
@@ -555,16 +560,21 @@ third of a second; what is left over is shake. The left and right halves of the 
 followed apart: real shake moves both alike, while flying forward (the near ground passing faster
 than the far) and the tracking's own small errors don't, so only what both agree on counts. A shot
 that shakes by 3 pixels or more (in a 4K frame) is steadied: a slightly smaller window moves with
-the shake, frame by frame, and is enlarged back to the full frame, by 1 to 5 % depending on how
-much it shakes. Fast camera moves are left alone (the shake doesn't show while the picture sweeps
+the shake, frame by frame (by parts of a pixel: in whole pixels the picture trembled), and is enlarged
+back to the full frame, by 1 to 5 % depending on how much it shakes. Fast camera moves are left alone (the shake doesn't show while the picture sweeps
 past), and steadying eases in and out around them. It's on by default ("Steady the shots that
 shake", under Video); the note under it names the shots it steadies, and so does a label on
 each. With it off, the same shots are labelled "Shakes". No AI is needed for this: it is the
 standard way of stabilising video. It takes out the small, quick shake well (in a test, 10 pixels
-of made-up shake came down to about 1); a gust that throws the camera about can still show. The small
+of made-up shake came down to less than half a pixel); a gust that throws the camera about can still show. The small
 copies it follows have 30 pictures a second. For a clip filmed at another rate that doesn't go into 30 evenly
 (24, 25 or 50), the path is put back on the moments the pictures were really taken, or a smooth
 pan would look like shake; and the window's place is worked out for the very pictures the video shows.
+"Steady this shot" does more. It follows the middle of the picture, so that flying or walking forward (the
+picture grows) is no shake, and looks for the calmest way the picture can go without the window ever leaving the
+frame, measured from the shot's own slow movement (its path smoothed over two seconds): a pan stays a pan. On three
+real drone shots, allowed 5 %, that left between a quarter and two thirds of the shaking and swaying in the distance;
+near branches and grass still move past as they did. A picture with too little in it to follow (fog, plain water) is left as filmed, and it says so.
 
 **Cutting on the beat.** When a song is chosen, Reelcut listens to it once (about a second,
 remembered afterwards; NumPy only, no AI): it finds where notes and drums hit, the tempo at which

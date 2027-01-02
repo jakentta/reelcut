@@ -31,7 +31,7 @@ from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QLa
                                QStackedLayout, QTabBar, QWidget)
 from test_undo import make_song  # noqa: E402
 
-from reelcut import askbox, finder, library, sound, space, spacebox  # noqa: E402
+from reelcut import askbox, finder, library, sound, space, spacebox, steady  # noqa: E402
 
 # A wide screen at 150 %, full HD, a laptop with full HD at 150 %, and less than any screen has (each less the taskbar).
 SIZES = (WIDE, 912), (1920, 1010), (1280, 641), (1024, 480)
@@ -232,6 +232,81 @@ def the_histogram(w, s):
     print("ok   the histogram of a shot, with its blacks down and the video brighter")
 
 
+def steadied_by_hand(w, s):
+    """The tick and the slider beside a shot's yellow bars: they stand in view, do what they say, and only for this shot."""
+    v, tick, slider = w.player.video, w.steady_tick, w.steady_zoom
+    w._select(s, play=True)
+    for size in SIZES[:2]:
+        w.resize(*size)
+        events()
+        for x in (tick, slider, w.steady_label):
+            at = x.mapTo(w, x.rect().center())
+            assert x.isVisible() and w.childAt(at) in (x, w.steady_part), (size, name(x), at)
+        assert abs(tick.mapTo(w, QPoint()).y() - w.clipbar.mapTo(w, QPoint()).y()) < 20, size       # (beside the bars)
+    w.resize(*SIZES[0])
+    others = [(x.start, x.end, x.steadied, x.user) for x in w.edit.shots if x is not s]
+    assert not tick.isChecked() and w.steady_label.text() == "" and v.item.transform().isIdentity()
+    tick.click()
+    assert s.steadied == 0.05 and tick.isChecked() and slider.value() == 5 and w.steady_label.text() == "up to 5 %"
+    assert w._video_steady(s).pending and "Following" in w.trim_label.text() and v.item.transform().isIdentity()
+    base.wait(lambda: s.clip.key in w.middles and not w.is_busy("follow"), "following the picture")
+    st = w._video_steady(s)
+    assert 1.0 < st.zoom <= 1.05 and not st.pending and w._video_steady(s) is st, st
+    assert w.strip.badges[id(s)] == ("Steadied", True) and "as you set it" in w.trim_label.text(), w.trim_label.text()
+    assert f"{w.edit.active().index(s) + 1} you set it yourself" in w.steady_note.text(), w.steady_note.text()
+    base.wait(lambda: abs(v.item.transform().m11() - st.zoom) < 1e-6, "the picture held still")
+    assert w._video_shots()[w.edit.active().index(s)].steady is st
+    slider.setValue(14)
+    events()
+    assert s.steadied == 0.14 and tick.isChecked() and w.steady_label.text() == "up to 14 %" and w._video_steady(s).asked == 0.14
+    QTest.mouseDClick(slider, Qt.MouseButton.LeftButton)
+    assert s.steadied == 0.05 and slider.value() == 5, s.steadied
+    tick.click()
+    assert s.steadied is None and not tick.isChecked() and w._video_steady(s) is None and v.item.transform().isIdentity()
+    assert id(s) not in w.strip.badges and [(x.start, x.end, x.steadied, x.user) for x in w.edit.shots if x is not s] == others
+    slider.setValue(7)                          # (pulled while it isn't ticked: that ticks it)
+    assert s.steadied == 0.07 and tick.isChecked()
+    tick.click()
+    # A shot that Reelcut steadies by itself: ticked, and what the tick takes off and puts on again is that.
+    known, shaky = w.steady_of, steady.Steady(6.0, 5.0, 1.02, st.times, st.dx * 0, st.dy * 0)
+    w.steady_of = lambda x: shaky if x is s else known(x)
+    w.refresh()
+    assert tick.isChecked() and w.steady_label.text() == "2 %" and slider.value() == 2 and w._video_steady(s) is shaky
+    tick.click()
+    assert s.steadied == 0.0 and not tick.isChecked() and w._video_steady(s) is None and w.strip.badges[id(s)] == ("Shakes", False)
+    assert "set by you" in w.trim_label.text()
+    tick.click()
+    assert s.steadied is None and tick.isChecked() and w._video_steady(s) is shaky
+    w.steady_box.click()                        # with "Steady the shots that shake" off it shakes, and can still be ticked
+    assert not tick.isChecked() and w.strip.badges[id(s)] == ("Shakes", False) and "Steady this shot" in w.trim_label.text()
+    tick.click()
+    assert s.steadied == 0.05 and w._video_steady(s).asked == 0.05 and w.strip.badges[id(s)] == ("Steadied", True)
+    base.wait(lambda: not w.settle_timer.isActive(), "the slider at rest")     # (it shows everything anew a little later)
+    look(w, "a shot steadied by hand")
+    w.option_tabs.setCurrentIndex(w.option_tabs.indexOf(next(a for a in map(w.option_tabs.widget, range(w.option_tabs.count()))
+                                                             if a.isAncestorOf(w.steady_note))))
+    events()
+    fitted = []
+    w.fit_timer.timeout.connect(lambda: fitted.append(1))
+    w.refresh()                                 # (nothing is different: then nothing is laid out anew either)
+    events(30)
+    assert not fitted and w.steady_note.isVisible() and "you set it yourself" in w.steady_note.text(), w.steady_note.text()
+    w.option_tabs.setCurrentIndex(0)
+    w.middles[s.clip.key] = None                # (nothing in the picture to follow)
+    w.refresh()
+    assert w._video_steady(s) is None and "too little in the picture" in w.trim_label.text()
+    del w.steady_of, w.middles[s.clip.key]
+    tick.setChecked(False)
+    s.steadied = None
+    w.steady_box.click()
+    base.wait(lambda: base.quiet(w) and not w.is_busy("follow"), "calm")
+    assert w.steady_box.isChecked() and not tick.isChecked()
+    w._select(None)
+    assert not w.steady_part.isVisible()
+    w._select(s)
+    print("ok   one shot steadied by hand: the tick, how far it is zoomed in, and back")
+
+
 def edit_page(w):
     assert w.selected is None
     around = {w.trim_label, w.clipbar, w.untrim}
@@ -244,6 +319,7 @@ def edit_page(w):
     w._set_speed(s, 0.35, play=False)           # (it says that it won't be smooth: the longest words there are)
     w._choose_sound(s, None, volume=2.4)
     the_histogram(w, s)
+    steadied_by_hand(w, s)
     look(w, "a shot chosen")
     w._select(next(x for x in w.edit.active() if not x.clip.audio))
     look(w, "a silent clip")

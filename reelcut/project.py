@@ -30,6 +30,7 @@ from . import sound as soundmod
 from . import speed as speedmod
 from .looks import Grade
 from .media import Clip
+from .steady import MOST_BY_HAND
 from .styles import Style
 from .titles import Titles
 
@@ -114,7 +115,7 @@ def about(path: Path) -> dict | None:
         return None
     if not used or not saved.clips:
         return None
-    by_hand = sum(any(s.get(k) is not None for k in ("user", "exposure", "window_at", "speed_set", "sound", "volume"))
+    by_hand = sum(any(s.get(k) is not None for k in ("user", "exposure", "window_at", "speed_set", "sound", "volume", "steadied"))
                   or bool(s.get("locked") or s.get("warmth") or s.get("blacks")) for s in saved.shots)   # (as edit.touched says)
     own = [what for what, there in (("the order of the shots", saved.order == "custom"),
                                     ("the title", saved.titles != Titles()), ("the colours", saved.grade != Grade())) if there]
@@ -204,6 +205,7 @@ def _shot(s: edits.EditShot, clip_index: dict[str, int], shot_index: dict[int, i
         **({"unsped": round(s.unsped, 3)} if s.unsped is not None else {}),
         **({"sound": s.sound} if s.sound is not None else {}),
         **({"volume": s.volume} if s.volume is not None else {}),
+        **({"steadied": round(s.steadied, 3)} if s.steadied is not None else {}),
     }
 
 
@@ -425,6 +427,8 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
         s.window_at = min(1.0, max(0.0, float(at))) if at is not None else None
         s.warmth = min(1.0, max(-1.0, float(d.get("warmth") or 0.0)))
         s.blacks = min(1.0, max(-1.0, float(d.get("blacks") or 0.0)))
+        v = d.get("steadied")
+        s.steadied = min(MOST_BY_HAND, max(0.0, float(v))) if v is not None else None
         v = d.get("speed_set")
         s.speed_set = _speed(v) if v is not None else None
         s.speed = _speed(d.get("speed") or 1.0)    # (a shot fixed by hand keeps it; fit sets the others')

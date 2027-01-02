@@ -21,12 +21,21 @@ pictures are shown twice, or every second one is left out but now and then not. 
 in jerks in the copy (up to version 0.22 those counted as shake, and such a clip was "steadied" into jerks it
 didn't have). So for these clips each place is noted at the moment its picture was really filmed.
 
+Steadied by hand (see by_hand): the user ticks a shot and says how far it may be zoomed in. Then not only the quick
+trembling is taken out but the slow swaying too, as far as that room goes: of all the paths the camera could have taken
+without the window leaving the picture, the calmest. How the picture moves is then followed at its middle (see follow):
+at its corner, as above, a picture that grows while the camera flies forward seems to shake.
+
 This is the standard way of stabilising video: no AI is needed for it.
 """
 from __future__ import annotations
 
+import functools
 import hashlib
 import subprocess
+import threading
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -36,7 +45,9 @@ from . import paths, proxies
 from .media import NO_WINDOW, Cancelled, Clip
 
 VERSION = 2
+MIDDLE_VERSION = 1              # of how the picture's middle moves (follow)
 TRACK_W, TRACK_H = 640, 360     # the preview copy is followed at this size
+NOISE = 1.3                     # pictures (Gaussian): what changes faster is the following's own error, not shake
 SMOOTH = 0.3                    # seconds: movement slower than this is the camera's own path
 FAST = 25.0                     # 4K pixels per frame (at 30 fps): faster than this, nothing is steadied
 SHAKES = 3.0                    # 4K pixels of shake (RMS) from which a shot is steadied
@@ -44,6 +55,9 @@ LEAST_CALM = 1.0                # seconds of the shot slow enough to judge, at l
 EASE = 0.4                      # seconds (Gaussian): how gently steadying starts and stops
 MOST_ZOOM = 1.05                # never enlarged by more than 5 %
 LEAST_ZOOM = 1.01
+BY_HAND, MOST_BY_HAND = 0.05, 0.20      # steadied by hand: zoomed in by 5 % unless chosen otherwise, 20 % at most
+PACE = 2.0                      # seconds (Gaussian): a movement slower than this is how the shot was meant to go
+AS_STILL = 0.5                  # seconds: over this long a move counts as still as it can be, not only as even
 FEW_POINTS = 20                 # fewer corners agreeing than this: that frame's movement is unknown
 COPY_RATE = 30000 / 1001        # pictures a second in the preview copies
 UNIT = (3840.0, 2160.0)         # shake is given in pixels of a 4K frame, whatever the footage
@@ -110,6 +124,16 @@ class Steady:
     times: np.ndarray = field(default_factory=lambda: np.zeros(0))   # from the shot's start
     dx: np.ndarray = field(default_factory=lambda: np.zeros(0))      # the window's move (fraction of width)
     dy: np.ndarray = field(default_factory=lambda: np.zeros(0))
+    asked: float = 0.0            # steadied by hand: how far it may be zoomed in (0.05 = 5 %); 0 = Reelcut's choice
+
+    def at(self, t: float) -> tuple[float, float]:
+        """Where the window is at a moment of the shot (seconds from its start): how far from the middle."""
+        return float(np.interp(t, self.times, self.dx)), float(np.interp(t, self.times, self.dy))
+
+    @property
+    def pending(self) -> bool:
+        """Steadied by hand, but its clip has still to be followed (see settled)."""
+        return self.asked > 0 and self.steadied and not len(self.times)
 
     @property
     def shakes(self) -> bool:
@@ -135,6 +159,17 @@ def _smooth(a: np.ndarray, sigma: float) -> np.ndarray:
     return np.convolve(padded, k, mode="valid")
 
 
+def _surely(at: np.ndarray) -> np.ndarray:
+    """A followed path without the following's own error: half a pixel or so from each picture to the next, which would be
+    put into the picture as a tremble. What is left over from the smoothing is smoothed again, twice, and added: once
+    alone took a quarter of a shake at 4 a second for an error, this takes a twentieth."""
+    out, left = np.zeros(len(at)), at.astype(np.float64)
+    for _ in range(3):
+        slow = _smooth(left, NOISE)
+        out, left = out + slow, left - slow
+    return out
+
+
 def for_shot(m: Motion, start: float, end: float) -> Steady:
     """How much a shot (start..end in its clip) shakes, and the steadying it gets."""
     jx, jy, w = m.parts()
@@ -157,12 +192,95 @@ def for_shot(m: Motion, start: float, end: float) -> Steady:
         shake = float(np.sqrt(np.mean((jx[calm] * m.unit[0]) ** 2 + (jy[calm] * m.unit[1]) ** 2)))
     if shake < SHAKES:
         return Steady(shake, calm_s)
-    cx, cy = jx[inside] * w[inside], jy[inside] * w[inside]
+    cx, cy = ((_surely(at) - at + j)[inside] * w[inside] for at, j in ((m.x, jx), (m.y, jy)))
     # Room for nearly all of the shake (a rare bigger jolt is only partly taken out).
     slack = max(float(np.percentile(np.abs(cx), 99.5)), float(np.percentile(np.abs(cy), 99.5)))
     zoom = min(MOST_ZOOM, max(LEAST_ZOOM, 1 / (1 - 2 * slack)))
     room = (1 - 1 / zoom) / 2
     return Steady(shake, calm_s, zoom, m.times[inside] - start, np.clip(cx, -room, room), np.clip(cy, -room, room))
+
+
+# --- by hand ------------------------------------------------------------------------------------------
+def waiting(most: float) -> Steady:
+    """A shot steadied by hand whose clip isn't followed yet."""
+    return Steady(0.0, 0.0, 1 + most, asked=most)
+
+
+def alike(a: Steady | None, b: Steady | None) -> bool:
+    """Whether a shot (the same stretch of the same clip) is steadied in the same way."""
+    return a is b or (a is not None and b is not None and a.asked > 0 and a.asked == b.asked and a.steadied == b.steadied)
+
+
+@functools.lru_cache(maxsize=6)
+def _pull(n: int, step: int) -> np.ndarray:
+    """What draws a path of `n` places, `step` pictures apart, towards its calmest form (see calmest)."""
+    one = np.diff(np.eye(n), axis=0)
+    two = np.diff(one, axis=0)
+    still, hold = step / (AS_STILL * COPY_RATE), 0.003 * step ** 4
+    return np.linalg.inv(still ** 2 * one.T @ one + two.T @ two + hold * np.eye(n)) * hold
+
+
+def calmest(x: np.ndarray, room: float) -> np.ndarray:
+    """The calmest path that is never further than `room` from the path `x`: it moves as little as it can, and as evenly.
+    (Least squares of its speed and of the change of that, by the alternating direction method: one step pulls the
+    path straight, the next puts it back into the room it has.) Smoothing with one width for all of a shot has to be as weak
+    as its worst moment needs; this holds still wherever there is room for it."""
+    n = len(x)
+    if n < 4 or room <= 0:
+        return x.astype(np.float64)
+    step = -(-n // 600)                         # (a long shot: a place for every second or third picture is enough)
+    parts = [x[i:i + step] for i in range(0, n, step)]
+    low = np.array([p.max() for p in parts]) - room
+    high = np.array([p.min() for p in parts]) + room
+    low, high = np.minimum(low, (low + high) / 2), np.maximum(high, (low + high) / 2)
+    pull = _pull(len(parts), step)
+    path = z = np.array([p.mean() for p in parts])
+    left = np.zeros(len(parts))
+    for _ in range(400):
+        path = pull @ (z - left)
+        z = np.clip(path + left, low, high)
+        left += path - z
+    if step > 1:
+        path = np.interp(np.arange(n), [i * step + (len(p) - 1) / 2 for i, p in enumerate(parts)], path)
+    return np.clip(path, x - room, x + room)
+
+
+def _pace(path: np.ndarray) -> np.ndarray:
+    """The slow movement in a path. At its ends it goes on as it went (mirrored), rather than coming to a stop."""
+    more = min(int(3 * PACE * COPY_RATE), len(path) - 1)
+    before, after = 2 * path[0] - path[more:0:-1], 2 * path[-1] - path[-2:-more - 2:-1]
+    return _smooth(np.concatenate([before, path, after]), PACE * COPY_RATE)[more:more + len(path)]
+
+
+def by_hand(m: Motion, start: float, end: float, most: float) -> Steady:
+    """The steadying of a shot (start..end in its clip) that may be zoomed in by `most` (0.05 = 5 %). `m`: from follow.
+    What is made calm is the way the picture strays from the shot's own slow movement: made calm itself, a smooth pan
+    became a slower one, and used all the room for that."""
+    inside = (m.times >= start - 1e-6) & (m.times <= end + 1e-6)
+    if inside.sum() < 4 or m.sure[inside].mean() < 0.5:         # (nothing in the picture to go by)
+        return Steady(0.0, 0.0, asked=most)
+    room = (1 - 1 / (1 + most)) / 2
+    strays = []
+    for at in (m.x, m.y):
+        path = _surely(at)[inside]
+        strays.append(path - _pace(path))
+    dx, dy = (at - calmest(at, room) for at in strays)
+    used = max(float(np.abs(dx).max()), float(np.abs(dy).max()))
+    zoom = min(1 + most, max(LEAST_ZOOM, 1 / (1 - 2 * used)))   # (no further than it needs)
+    return Steady(0.0, 0.0, zoom, m.times[inside] - start, dx, dy, most)
+
+
+def settled(shots: list, cancel=None) -> list:
+    """The same shots (render.Shot), where the ones steadied by hand have their steadying worked out: the clips that
+    nobody followed yet are followed now."""
+    from dataclasses import replace
+    out = []
+    for s in shots:
+        if s.steady is not None and s.steady.pending:
+            m = follow(s.clip, cancel=cancel)
+            s = replace(s, steady=by_hand(m, s.start, s.end, s.steady.asked) if m is not None else None)
+        out.append(s)
+    return out
 
 
 # --- following the picture ------------------------------------------------------------------------
@@ -361,36 +479,155 @@ def measure(clip: Clip, progress=None, cancel=None) -> Motion | None:
     return m
 
 
+def _middle_file(clip: Clip) -> Path:
+    return paths.cache_dir() / clip.key / f"middle-v{MIDDLE_VERSION}.npz"
+
+
+def followed(clip: Clip) -> Motion | None:
+    """How the middle of the picture moves, if the clip was followed before."""
+    try:
+        d = np.load(_middle_file(clip))
+        return Motion(d["times"], d["x"], d["y"], d["sure"].astype(bool), unit=unit(clip))
+    except (OSError, ValueError, KeyError):
+        return None
+
+
+def _middle_moved(a: np.ndarray, b: np.ndarray) -> tuple[float, float] | None:
+    """How far the middle of the picture moved from one picture to the next (fractions of the frame)."""
+    import cv2
+    pts = cv2.goodFeaturesToTrack(a, 300, 0.01, 12, blockSize=7)
+    if pts is None or len(pts) < FEW_POINTS:
+        return None
+    nxt, st, _ = cv2.calcOpticalFlowPyrLK(a, b, pts, None, winSize=(21, 21), maxLevel=3)
+    found = st.ravel() == 1
+    if found.sum() < FEW_POINTS:
+        return None
+    fit, agree = cv2.estimateAffinePartial2D(pts[found], nxt[found], method=cv2.RANSAC, ransacReprojThreshold=1.5)
+    if fit is None or agree is None or int(agree.sum()) < FEW_POINTS:
+        return None
+    down, across = a.shape
+    middle = np.array([across / 2, down / 2])
+    x, y = fit[:, :2] @ middle + fit[:, 2] - middle
+    return float(x) / across, float(y) / down
+
+
+_following = threading.Lock()
+
+
+def follow(clip: Clip, progress=None, cancel=None) -> Motion | None:
+    """How the middle of the picture moves through the clip, from the cache when it was followed before. Each picture and
+    the next are a task of their own, so four are worked on at a time."""
+    with _following:                            # (the window and a video being made can want the same clip)
+        got = followed(clip)
+        if got is not None:
+            return got
+        src = proxies.make(clip, cancel=cancel)
+        across, down = (TRACK_W, TRACK_H) if unit(clip) == UNIT else (TRACK_H, TRACK_W)
+        cmd = [str(paths.ffmpeg_tool("ffmpeg")), "-hide_banner", "-nostdin", "-loglevel", "error", "-i", str(src),
+               "-map", "0:v:0", "-vf", f"fps={proxies.FPS},scale={across}:{down}:flags=area,format=gray",
+               "-f", "rawvideo", "-"]
+        total = max(1, int(getattr(clip, "duration", 0) * COPY_RATE))
+        moves: list = [(0.0, 0.0)]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=NO_WINDOW)
+        try:
+            with ThreadPoolExecutor(4) as pool:
+                due: deque = deque()
+                before = None
+                while True:
+                    if cancel and cancel():
+                        raise Cancelled
+                    raw = proc.stdout.read(across * down)
+                    if len(raw) < across * down:
+                        break
+                    now = np.frombuffer(raw, np.uint8).reshape(down, across)
+                    if before is not None:
+                        due.append(pool.submit(_middle_moved, before, now))
+                    before = now
+                    if len(due) > 32:
+                        moves.append(due.popleft().result())
+                        if progress and len(moves) % 60 == 0:
+                            progress(min(1.0, len(moves) / total))
+                moves += [d.result() for d in due]
+        finally:
+            proc.kill()
+            proc.wait()
+        if len(moves) < 2:
+            return None
+        sure = np.array([m is not None for m in moves])
+        steps = np.array([m or (0.0, 0.0) for m in moves])
+        if not sure.all():                      # unknown steps: as the neighbours moved
+            i = np.arange(len(steps))
+            for k in (0, 1):
+                steps[~sure, k] = np.interp(i[~sure], i[sure], steps[sure, k])
+        x, y = np.cumsum(steps, axis=0).T
+        m = Motion(np.arange(len(steps)) / COPY_RATE, x, y, sure, unit=unit(clip))
+        if uneven_rate(clip):
+            begins = round(getattr(clip, "first", 0.0) * COPY_RATE) / COPY_RATE      # (the copy's first picture)
+            none = np.full((len(steps), 2), np.nan)
+            m = _at_their_time(Motion(m.times, x, y, sure, none, none, m.unit), filmed(clip, m.times + begins))
+        f = _middle_file(clip)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".part.npz")
+        np.savez_compressed(tmp, times=m.times, x=m.x, y=m.y, sure=m.sure)
+        tmp.replace(f)
+        return m
+
+
 # --- in the video ------------------------------------------------------------------------------
+def _between_pixels(f: float) -> str:
+    """The weights of seven pixels that give the picture `f` pixels further on (Lanczos; in 1024ths, as whole numbers)."""
+    k = np.arange(-3, 4) - f
+    w = np.where(np.abs(k) < 3, np.sinc(k) * np.sinc(k / 3), 0.0)
+    w = np.rint(1024 * w / w.sum()).astype(int)
+    w[3 + int(round(f))] += 1024 - w.sum()
+    return " ".join(map(str, w))
+
+
 def crop_filter(st: Steady, label: str, size: tuple[int, int], fps: float, length: float, folder: Path,
-                finer: int = 1, first: float = 0.0, when=None) -> tuple[str, tuple[int, int]]:
+                first: float = 0.0, when=None, colours: int = 2) -> tuple[str, tuple[int, int]]:
     """The filters that steady a shot (a window moved frame by frame, given to ffmpeg as a list
     of commands in a file in `folder`, where ffmpeg runs), and the size of the picture after.
 
-    The window moves in whole pixels. In a 4K frame that is fine enough; the small preview copies
-    are first enlarged `finer` times, so the window there can move in fractions of their pixels.
+    ffmpeg's `crop` moves the window in whole pixels only. That alone made a steadied picture tremble (by half a pixel of a 4K
+    frame, which was more from one picture to the next than some shots shook as filmed), so two filters after it
+    move the picture the rest of the way: a weighted mean of the pixels beside each other, then of those one above the
+    other. `colours`: 2 where the colours have half as many pixels each way (4:2:0), and so rests of their own; 1 where
+    they have as many as the brightness (4:4:4, an HDR video).
     `first`, `when`: see `pictures`.
     It goes after the colour conversion, on planar frames (render.py)."""
-    W, H = size[0] * finer, size[1] * finer
+    W, H = size
     cw = max(2, int(round(W / st.zoom / 2)) * 2)
     ch = max(2, int(round(H / st.zoom / 2)) * 2)
-    x0, y0 = (W - cw) / 2, (H - ch) / 2
     n = max(1, int(np.ceil(length * fps - 1e-6)))
     t = first + np.arange(n) / fps
     on_path = when(t) if when is not None else t
-    xs = np.clip(np.rint(x0 + np.interp(on_path, st.times, st.dx) * W), 0, W - cw).astype(int)
-    ys = np.clip(np.rint(y0 + np.interp(on_path, st.times, st.dy) * H), 0, H - ch).astype(int)
-    lines, last = [], None
+    # Where the window is in each frame, the whole pixels of it, and what is left: for the brightness, and for the colours.
+    where = [np.clip((full - kept) / 2 + np.interp(on_path, st.times, move) * full, 0, full - kept)
+             for full, kept, move in ((W, cw, st.dx), (H, ch, st.dy))]
+    whole = [np.rint(at).astype(int) for at in where]
+    rest = [(at - px, at / colours - px // colours) for at, px in zip(where, whole)]
+    steps = []
     for i in range(n):
-        if (xs[i], ys[i]) != last:
+        step = {f"crop@{label} x": str(whole[0][i]), f"crop@{label} y": str(whole[1][i])}
+        for name, (light, colour) in zip("xy", rest):
+            a, b = _between_pixels(light[i]), _between_pixels(colour[i])
+            step |= {f"convolution@{label}{name} {p}m": f"'{m}'" for p, m in enumerate((a, b, b))}
+        steps.append(step)
+    lines, now = [], {}
+    for i, step in enumerate(steps):
+        new = [f"{what} {to}" for what, to in step.items() if now.get(what) != to]
+        if new:
             at = max(0.0, t[i] - 0.5 / fps)        # half a frame early, so it is there for frame i
-            lines.append(f"{at:.4f} crop@{label} x {xs[i]}, crop@{label} y {ys[i]};")
-            last = (xs[i], ys[i])
+            lines.append(f"{at:.4f} {', '.join(new)};")
+            now = step
     text = "\n".join(lines) + "\n"
     name = f"steady-{hashlib.sha1(text.encode() + f'{cw}x{ch}'.encode()).hexdigest()[:12]}.txt"
     folder.mkdir(parents=True, exist_ok=True)
     if not (folder / name).exists():
         (folder / name).write_text(text, encoding="utf-8")
-    pre = [f"scale={W}:{H}:flags=bicubic"] if finer > 1 else []
-    return (",".join(pre + [f"sendcmd=f={name}", f"crop@{label}=w={cw}:h={ch}:x={xs[0]}:y={ys[0]}:exact=1"]),
-            (cw, ch))
+    begin = steps[0]
+    chain = [f"sendcmd=f={name}", f"crop@{label}=w={cw}:h={ch}:x={whole[0][0]}:y={whole[1][0]}:exact=1"]
+    for axis, mode in (("x", "row"), ("y", "column")):
+        chain.append(f"convolution@{label}{axis}=" + ":".join(
+            f"{p}m={begin[f'convolution@{label}{axis} {p}m']}:{p}rdiv=1/1024:{p}mode={mode}" for p in range(3)))
+    return ",".join(chain), (cw, ch)

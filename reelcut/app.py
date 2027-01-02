@@ -24,7 +24,7 @@ import numpy as np
 from PIL import Image
 from PySide6.QtCore import QByteArray, QEvent, QPoint, QRectF, QSettings, Qt, QThread, QTime, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QIcon, QImage, QKeySequence, QPalette, QPixmap, QShortcut
-from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
+from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QBoxLayout, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
                                QMessageBox, QPlainTextEdit, QProgressBar, QPushButton, QRadioButton, QScrollArea,
                                QSizePolicy, QSlider, QSpinBox, QSplitter, QStackedWidget, QTabWidget, QVBoxLayout, QWidget)
@@ -39,7 +39,7 @@ from .askbox import AskBox
 from .saidtab import SaidTab
 from .start import setup_logging                 # noqa: F401 - (the window test starts here)
 from .version import VERSION
-from .widgets import (ACCENT, ClipBar, ClipList, Hints, LengthBox, NumberBox, PictureSplit, Player, Rows, ShotStrip, Timeline,
+from .widgets import (ACCENT, ClipBar, ClipList, Hints, LengthBox, NumberBox, PictureSplit, Player, Rows, ShotStrip, Slider, Timeline,
                       UndoKeys, guard_wheel, mmss, picture_text, short_name)
 
 log = logging.getLogger("reelcut")
@@ -160,7 +160,8 @@ class Made(NamedTuple):
         names = [f.name for f in fields(render.Shot) if f.name not in but]
 
         def alike(a, b):
-            return all(getattr(a, n) is getattr(b, n) if n in ("clip", "steady", "hold") else
+            return all(steady.alike(a.steady, b.steady) if n == "steady" else
+                       getattr(a, n) is getattr(b, n) if n in ("clip", "hold") else
                        getattr(a, n) == getattr(b, n) for n in names)
         return len(self.shots) == len(shots) and all(map(alike, self.shots, shots))
 
@@ -215,6 +216,7 @@ class MainWindow(QMainWindow):
         self._quiet_speeds = False                   # the edit is of a version that heard nothing at a speed set by hand
         self.motion_progress: tuple[int, int] | None = None
         self._steadies: dict[tuple, steady.Steady] = {}
+        self.middles: dict[str, steady.Motion | None] = {}      # ... and how its middle does, for steadying by hand (_follow)
         self.cameras: dict[str, camera.Camera | None] = {}   # the camera's record of each frame (DJI), by clip key
         self._views_changed = False                  # camera records came in since the last choice of shots
         self._holds: dict[tuple, light.Hold | None] = {}
@@ -1706,6 +1708,7 @@ class MainWindow(QMainWindow):
             self.player.show_shot(proxies.proxy_path(clip), a, b,
                                   f"Said in {short_name(clip)} at {mmss(row.line.start, True)} (not in the video)")
             self.player.video.set_window(None)
+            self.player.video.set_steadied(None)
 
     def _correct_line(self, row: words.Row):
         clip = next((c for c in self._listed if c.key == row.key), None)
@@ -2090,22 +2093,49 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(self.shot_part)
         lay.setContentsMargins(0, 0, 0, 0)
 
-        trim = QHBoxLayout()
+        trim = self.trim_grid = QGridLayout()
+        trim.setColumnStretch(1, 1)
         self.trim_label = QLabel("")
         self.trim_label.setMinimumWidth(300)
         self.trim_label.setWordWrap(True)
-        trim.addWidget(self.trim_label)
+        trim.addWidget(self.trim_label, 0, 0)
         self.clipbar = ClipBar()
         self.clipbar.pulled.connect(self._pulled)
         self.clipbar.changed.connect(self._trimmed)
         self.clipbar.drawn.connect(self._part_drawn)
         self.clipbar.added.connect(self._add_part)
         self.clipbar.other.connect(self._other_part)
-        trim.addWidget(self.clipbar, 1)
+        trim.addWidget(self.clipbar, 0, 1)
+        self.steady_part = QWidget()                     # (its place: see _rows_have)
+        self.steady_lay = QBoxLayout(QBoxLayout.Direction.TopToBottom, self.steady_part)
+        self.steady_lay.setContentsMargins(8, 0, 8, 0)
+        self.steady_lay.setSpacing(4)
+        self.steady_tick = QCheckBox("Steady this shot")
+        self.steady_tick.setToolTip("Holds this shot still: the picture is zoomed in a little and moved against the shake. "
+                                    "(For all the shots that shake there is a tick on the tab Video.)")
+        self.steady_tick.clicked.connect(self._steady_ticked)
+        self.steady_lay.addWidget(self.steady_tick)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        name = QLabel("Zoom in:")
+        row.addWidget(name)
+        self.steady_zoom = Slider(round(steady.BY_HAND * 100))
+        self.steady_zoom.setRange(1, round(steady.MOST_BY_HAND * 100))
+        self.steady_zoom.setPageStep(1)
+        self.steady_zoom.setFixedWidth(120)
+        self.steady_zoom.named(name)
+        self.steady_zoom.setToolTip("How far the picture may be zoomed in to hold it still. The further, the slower the swaying "
+                                    "that is taken out too, and the less of the picture's edges and sharpness is left.")
+        self.steady_zoom.valueChanged.connect(self._steady_moved)
+        row.addWidget(self.steady_zoom)
+        self.steady_label = QLabel("")
+        self.steady_label.setMinimumWidth(self.steady_label.fontMetrics().horizontalAdvance("up to 20 %") + 4)
+        row.addWidget(self.steady_label, 1)
+        self.steady_lay.addLayout(row)
         self.untrim = QPushButton("Let Reelcut decide")
         self.untrim.setToolTip("Undo your change to this shot's start and end")
         self.untrim.clicked.connect(self._untrim)
-        trim.addWidget(self.untrim)
+        trim.addWidget(self.untrim, 0, 3)
         lay.addLayout(trim)
 
         def narrows(slider: QSlider) -> QSlider:            # (in a narrow window the sliders get shorter ...
@@ -2127,7 +2157,9 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         self.speed_shot_title = QLabel("Speed of this shot:   slower")
         row.addWidget(self.speed_shot_title)
-        self.speed_slider = QSlider(Qt.Orientation.Horizontal)
+        self.speed_slider = Slider(speed.BY_HAND.index(1.0), goes_home=False)
+        self.speed_slider.put_back.connect(self._speed_reset)
+        self.speed_slider.named(self.speed_shot_title)
         self.speed_slider.setRange(0, len(speed.BY_HAND) - 1)       # quarter speed ... 4x as fast
         self.speed_slider.setPageStep(5)
         self.speed_slider.setPalette(pal)
@@ -2160,7 +2192,8 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         self.own_sound_title = QLabel("Sound of this shot:   quieter")
         row.addWidget(self.own_sound_title)
-        self.own_sound = QSlider(Qt.Orientation.Horizontal)
+        self.own_sound = Slider(sound.BY_HAND.index(1.0))
+        self.own_sound.named(self.own_sound_title)
         self.own_sound.setRange(0, len(sound.BY_HAND) - 1)          # silent ... four times as loud
         self.own_sound.setTickPosition(QSlider.TickPosition.TicksBelow)
         self.own_sound.setTickInterval(sound.BY_HAND.index(1.0))    # a mark in the middle: as loud as the others
@@ -2191,7 +2224,9 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         self.bright_title = QLabel("Brightness of this shot:   darker")
         row.addWidget(self.bright_title)
-        self.bright = QSlider(Qt.Orientation.Horizontal)
+        self.bright = Slider(goes_home=False)
+        self.bright.put_back.connect(self._bright_reset)
+        self.bright.named(self.bright_title)
         self.bright.setRange(-20, 20)                    # tenths of a stop
         self.bright.setTickPosition(QSlider.TickPosition.TicksBelow)
         self.bright.setTickInterval(10)                  # a mark at each whole stop, and the middle
@@ -2212,7 +2247,8 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         self.blacks_title = QLabel("Blacks of this shot:   deeper")
         row.addWidget(self.blacks_title)
-        self.blacks = QSlider(Qt.Orientation.Horizontal)
+        self.blacks = Slider()
+        self.blacks.named(self.blacks_title)
         self.blacks.setRange(-100, 100)
         self.blacks.setPageStep(10)
         self.blacks.setTickPosition(QSlider.TickPosition.TicksBelow)
@@ -2235,7 +2271,8 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         self.warm_title = QLabel("Colour of this shot:   cooler")
         row.addWidget(self.warm_title)
-        self.warm = QSlider(Qt.Orientation.Horizontal)
+        self.warm = Slider()
+        self.warm.named(self.warm_title)
         self.warm.setRange(-20, 20)
         self.warm.setTickPosition(QSlider.TickPosition.TicksBelow)
         self.warm.setTickInterval(20)                    # a mark in the middle: as filmed
@@ -2260,7 +2297,9 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         self.place_title = QLabel("Window of the tall video:   left")
         row.addWidget(self.place_title)
-        self.place = QSlider(Qt.Orientation.Horizontal)
+        self.place = Slider(None)
+        self.place.put_back.connect(self._place_reset)
+        self.place.named(self.place_title)
         self.place.setRange(0, 100)
         self.place.setPalette(pal)                       # no filled bar here either
         self.place.setToolTip("Where this shot's window sits in the picture. You can also drag it on the picture above.")
@@ -2367,8 +2406,10 @@ class MainWindow(QMainWindow):
         hint.setStyleSheet("color:#9aa0a8;")
         grid.addWidget(hint, r, 0, 1, 3)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Length:"))
-        self.dissolve = QSlider(Qt.Orientation.Horizontal)
+        name = QLabel("Length:")
+        row.addWidget(name)
+        self.dissolve = Slider(round(styles.PRESETS["balanced"].duration * 10))
+        self.dissolve.named(name)
         self.dissolve.setRange(int(styles.MIN_TRANSITION * 10), int(styles.MAX_TRANSITION * 10))
         self.dissolve.valueChanged.connect(lambda _: self._duration_changed())
         self.dissolve_label = QLabel()
@@ -2627,7 +2668,8 @@ class MainWindow(QMainWindow):
         self.hold_note.setStyleSheet("color:#9aa0a8;")
         lay.addWidget(self.hold_note)
         self.steady_box = QCheckBox("Steady the shots that shake")
-        self.steady_box.setToolTip("Wind can make a drone shot shake. Those shots are held still by moving the "
+        self.steady_box.setToolTip("(For a single shot: \"Steady this shot\" beside its yellow bars.) "
+                                   "Wind can make a drone shot shake. Those shots are held still by moving the "
                                    "picture against the shake, enlarged a little (at most 5 %) so the edges "
                                    "stay filled. Shots that don't shake are left exactly as filmed.")
         self.steady_box.setChecked(self.settings.value("steady", True, type=bool))
@@ -2796,6 +2838,8 @@ class MainWindow(QMainWindow):
             value = QLabel("")
             value.setMinimumWidth(62)
             value.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+            if label is not name:               # (a double click on a tick would only tick it twice)
+                slider.named(label)
             for wid in (label, slider):
                 wid.setToolTip(tip)
             for c, wid in enumerate((label, slider, value)):
@@ -2829,7 +2873,7 @@ class MainWindow(QMainWindow):
         for r, key in enumerate([*looks.NAMES, looks.OWN]):
             box = QCheckBox(looks.NAMES.get(key, ""))
             box.toggled.connect(lambda on, k=key: self._look_ticked(k, on))
-            slider = QSlider(Qt.Orientation.Horizontal)
+            slider = Slider(100)
             slider.setRange(0, 100)
             slider.setPageStep(20)
             slider.setValue(100)
@@ -2869,7 +2913,7 @@ class MainWindow(QMainWindow):
                                          "from behind it"),
                 ("glow", "Glow", "Bright things shine softly into what is around them"),
                 ("grain", "Grain", "The grain of film: strongest in the middle tones, none in black and white"))):
-            slider = QSlider(Qt.Orientation.Horizontal)
+            slider = Slider(round(film.USUAL[key] * 100))
             slider.setRange(0, 100)
             slider.setPageStep(20)
             slider.valueChanged.connect(self._grade_moved)
@@ -2906,7 +2950,7 @@ class MainWindow(QMainWindow):
                  "all the way down is black and white."),
                 ("warmth", "Warmth", 100, 100, "Left: cooler, bluer. Right: warmer, more golden."),
                 ("tint", "Tint", 100, 100, "Left: greener. Right: more magenta."))):
-            slider = QSlider(Qt.Orientation.Horizontal)
+            slider = Slider()
             slider.setRange(-hi, hi)
             slider.setPageStep(max(1, hi // 5))
             slider.setPalette(pal)
@@ -3243,8 +3287,10 @@ class MainWindow(QMainWindow):
         badges = {}
         for s in shown:
             st = self.steady_of(s)
-            if st is not None and st.steadied:
-                badges[id(s)] = ("Steadied", True) if e.steady else ("Shakes", False)
+            if self._video_steady(s) is not None:
+                badges[id(s)] = "Steadied", True
+            elif st is not None and st.steadied:
+                badges[id(s)] = "Shakes", False
         sounds = {}
         for s in shown:
             if s.clip.audio:
@@ -3260,6 +3306,8 @@ class MainWindow(QMainWindow):
                                e.music_end, e.beats if e.beat else None)
         self._stay_in_video()
         self._show_line()
+        self._steer()
+        self._follow()
         if self.player.mode == "shot" and self._captioned and self._playing in e.shots:
             self.player.caption.setText(self._caption(self._playing))      # (it may have been left out, or taken in)
 
@@ -3955,11 +4003,17 @@ class MainWindow(QMainWindow):
 
     def _show_rows(self):
         """The rows with what can be changed in the chosen shot, for what it is now."""
-        for show in (self._show_speed, self._show_own_sound, self._show_bright, self._show_blacks, self._show_warm, self._show_place):
+        for show in (self._show_steadied, self._show_speed, self._show_own_sound, self._show_bright, self._show_blacks,
+                     self._show_warm, self._show_place):
             show()
         self.shot_rows.arrange()
 
     def _rows_have(self, wide: int):
+        # The tick for steadying stands beside the clip's bar, where it costs the picture nothing, or under it.
+        beside = wide >= 1100
+        self.trim_grid.addWidget(self.steady_part, *((0, 2, Qt.AlignmentFlag.AlignVCenter) if beside else (1, 0, 1, 4)))
+        self.steady_lay.setDirection(QBoxLayout.Direction.TopToBottom if beside else QBoxLayout.Direction.LeftToRight)
+        self.steady_lay.setContentsMargins(*((8, 0, 8, 0) if beside else (0, 0, 0, 0)))
         self.shot_rows.wide = wide
         self.shot_rows.arrange()
 
@@ -3982,6 +4036,7 @@ class MainWindow(QMainWindow):
                                f"Another part of {short_name(s.clip)}, {mmss(a, True)} – {mmss(b, True)}: "
                                "let go to add it to the video", rate=s.speed)
         self._show_window(s)
+        self.player.video.set_steadied(None)    # (it is no shot yet)
 
     def _add_part(self, a, b):
         """The user chose another part of the selected shot's clip: a shot of its own."""
@@ -4720,9 +4775,84 @@ class MainWindow(QMainWindow):
         return self._steadies[k]
 
     def _video_steady(self, s: edits.EditShot) -> steady.Steady | None:
-        """The steadying a shot gets in the video: only when the option is on and it shakes."""
-        st = self.steady_of(s) if self.edit is not None and self.edit.steady else None
+        """The steadying a shot gets in the video: as set by hand, else only when the option is on and it shakes."""
+        if s.steadied is None:
+            st = self.steady_of(s) if self.edit is not None and self.edit.steady else None
+        elif not s.steadied or self.middles.get(s.clip.key, True) is None:      # (None: it can't be followed)
+            st = None
+        else:
+            m = self.middles.get(s.clip.key)
+            k = (s.clip.key, round(s.start, 3), round(s.end, 3), s.steadied, m is not None)
+            if k not in self._steadies:
+                self._steadies[k] = (steady.waiting(s.steadied) if m is None else
+                                     steady.by_hand(m, s.start, s.end, s.steadied))
+            st = self._steadies[k]
         return st if st is not None and st.steadied else None
+
+    def _follow(self):
+        """Follows the picture in the clips of the shots that are steadied by hand, one after the other: a second or two
+        for a short clip. (A Preview or a video that is made meanwhile waits for it: steady.settled.)"""
+        e = self.edit
+        if e is None or self.is_busy("follow"):
+            return
+        for s in e.shots:
+            if s.steadied and s.clip.key not in self.middles and proxies.ready(s.clip):
+                clip = s.clip
+                break
+        else:
+            return
+
+        def done(m):
+            self.middles[clip.key] = m
+            self.refresh()                      # (and the next one)
+        self.run_job("follow", lambda job: steady.follow(clip, cancel=job.cancelled), done=done,
+                     failed=lambda msg: (log.warning("steady: %s: %s", clip.name, msg), done(None)) if msg else None)
+
+    def _steer(self):
+        """The shot in the player moves as it is steadied in the video."""
+        p = self.player
+        s = self._playing if (p.covered if p.mode == "compare" else p.mode) == "shot" else None
+        st = self._video_steady(s) if s is not None and self.edit is not None else None
+        if st is None or st.pending:
+            p.video.set_steadied(None)
+            return
+        start, when = s.start, steady.pictures(s.clip, s.start, copy=True)[1]
+        p.video.set_steadied(lambda t: (st.zoom, *st.at(float(when(np.array([t - start]))[0]))))
+
+    def _steady_ticked(self, on: bool):
+        s = self.selected
+        if s is None:
+            return
+        st = self.steady_of(s)
+        by_itself = st is not None and st.steadied and self.edit.steady
+        s.steadied = None if on == by_itself else steady.BY_HAND if on else 0.0
+        self.refresh()
+
+    def _steady_moved(self, v: int):
+        s = self.selected
+        if s is None:
+            return
+        s.steadied = v / 100
+        self._show_steadied()
+        self._trim_text(s, s.start, s.end)
+        self._steer()
+        self._follow()
+        self.settle_timer.start()
+
+    def _show_steadied(self):
+        s, e = self.selected, self.edit
+        on = s is not None and e is not None and s in e.shots
+        self.steady_part.setVisible(on)
+        if not on:
+            return
+        st = self._video_steady(s)
+        most = round(100 * (s.steadied or (st.zoom - 1 if st is not None else steady.BY_HAND)))
+        for w, put in ((self.steady_tick, lambda: self.steady_tick.setChecked(st is not None)),
+                       (self.steady_zoom, lambda: self.steady_zoom.setValue(max(1, most)))):
+            w.blockSignals(True)
+            put()
+            w.blockSignals(False)
+        self.steady_label.setText("" if st is None else f"up to {most} %" if s.steadied else f"{most} %")
 
     def _steady_changed(self, on):
         self.settings.setValue("steady", on)
@@ -4731,6 +4861,17 @@ class MainWindow(QMainWindow):
         self.refresh()
 
     def _steady_line(self, s: edits.EditShot) -> str:
+        if s.steadied:
+            st = self._video_steady(s)
+            if st is None:
+                return "<br><span style='color:#e0a35f'>There is too little in the picture to steady it by.</span>"
+            if st.pending:
+                return "<br><span style='color:#9aa0a8'>Following the picture, to steady it…</span>"
+            less = round((st.zoom - 1) * 100) < round(s.steadied * 100)
+            return (f"<br><span style='color:#7fc8a9'>Steadied as you set it, zoomed in {round((st.zoom - 1) * 100)} %"
+                    f"{': it needs no more' if less else ''}.</span>")
+        if s.steadied is not None:
+            return "<br><span style='color:#9aa0a8'>Not steadied: set by you.</span>"
         st = self.steady_of(s)
         if st is None:
             if self.motion_progress:
@@ -4741,16 +4882,18 @@ class MainWindow(QMainWindow):
         if self.edit.steady:
             return (f"<br><span style='color:#7fc8a9'>It shakes, so it is steadied "
                     f"(enlarged {round((st.zoom - 1) * 100)} %).</span>")
-        return "<br><span style='color:#e0a35f'>It shakes. Tick “Steady the shots that shake” to steady it.</span>"
+        return "<br><span style='color:#e0a35f'>It shakes. Tick “Steady this shot” to steady it.</span>"
 
     def _steady_note(self):
         e = self.edit
         if e is None:
             return
-        shaky, unknown = [], 0
+        shaky, unknown, by_hand = [], 0, []
         for i, s in enumerate(e.active()):
             st = self.steady_of(s)
-            if st is None:
+            if s.steadied is not None:
+                by_hand.append(i + 1)
+            elif st is None:
                 unknown += 1
             elif st.steadied:
                 shaky.append((i + 1, st))
@@ -4761,18 +4904,20 @@ class MainWindow(QMainWindow):
                 text += f" So far, shot{'s' if len(shaky) > 1 else ''} {_numbers([n for n, _ in shaky])} shake."
             self.steady_note.setText(text)
             return
-        if not shaky:
-            self.steady_note.setText("None of the shots shake." if not unknown else
-                                     "The clips couldn't be checked for shake.")
-            return
         which = (f"Shot{'s' if len(shaky) > 1 else ''} {_numbers([n for n, _ in shaky])} "
-                 f"shake{'s' if len(shaky) == 1 else ''}")
-        if e.steady:
+                 f"shake{'s' if len(shaky) == 1 else ''}") if shaky else ""
+        if not shaky:
+            text = ("The clips couldn't be checked for shake." if unknown else
+                    "None of the other shots shake." if by_hand else "None of the shots shake.")
+        elif e.steady:
             most = max(st.zoom for _, st in shaky)
-            self.steady_note.setText(f"{which}, so {'they are' if len(shaky) > 1 else 'it is'} steadied: "
-                                     f"held still and enlarged by up to {round((most - 1) * 100)} %.")
+            text = (f"{which}, so {'they are' if len(shaky) > 1 else 'it is'} steadied: "
+                    f"held still and enlarged by up to {round((most - 1) * 100)} %.")
         else:
-            self.steady_note.setText(f"{which}. Tick the box to steady {'them' if len(shaky) > 1 else 'it'}.")
+            text = f"{which}. Tick the box to steady {'them' if len(shaky) > 1 else 'it'}."
+        if by_hand:
+            text += f" For shot{'s' if len(by_hand) > 1 else ''} {_numbers(by_hand)} you set it yourself."
+        self.steady_note.setText(text)          # (at one go: each other text has the whole tab laid out anew)
 
     def _crop(self, clip: media.Clip) -> tuple[float, str] | None:
         """For the video's shape: the share of this clip's picture its window keeps, and which way
@@ -4795,6 +4940,7 @@ class MainWindow(QMainWindow):
 
     def _show_window(self, s: edits.EditShot | None):
         crop = self._crop(s.clip) if s is not None else None
+        self._steer()
         if crop is None:
             self.player.video.set_window(None)
         else:

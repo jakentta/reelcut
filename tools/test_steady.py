@@ -3,12 +3,14 @@
     python tools/test_steady.py
 
 The last tests make small clips (a still picture moved about), shaky ones and smooth ones, filmed at different
-rates, let Reelcut steady them and measure how much shake is left: about 40 seconds.
+rates, let Reelcut steady them and measure how much shake is left: about a minute.
 """
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction
 from pathlib import Path
 from types import SimpleNamespace
@@ -88,17 +90,93 @@ def test_the_window_commands():
     flt, size = steady.crop_filter(st, "st3", (1920, 1080), FPS, 3.0, TMP)
     cw, ch = size
     assert (cw, ch) == (1846, 1038), size              # 4 % smaller, even sizes
-    m = __import__("re").search(r"sendcmd=f=(steady-\w+\.txt),crop@st3=w=1846:h=1038:x=(\d+):y=(\d+):exact=1", flt)
+    m = re.match(r"sendcmd=f=(steady-\w+\.txt),crop@st3=w=1846:h=1038:x=(\d+):y=(\d+):exact=1,"
+                 r"convolution@st3x=.*mode=row,convolution@st3y=.*mode=column$", flt)
     assert m, flt
     lines = (TMP / m.group(1)).read_text().splitlines()
-    assert lines[0].startswith("0.0000 crop@st3 x 37, crop@st3 y 21;"), lines[0]
-    xs = [int(l.split(" x ")[1].split(",")[0]) for l in lines]
+    assert lines[0].startswith("0.0000 crop@st3 x 37, crop@st3 y 21, convolution@st3x 0m '0 0 0 1024 0 0 0', "), lines[0]
+    xs = [int(x) for x in re.findall(r"crop@st3 x (\d+)", "\n".join(lines))]        # (told when it changes)
     assert max(xs) == 37 + 19 and min(xs) == 37 - 19, (min(xs), max(xs))   # 1 % of 1920 each way
     times = [float(l.split()[0]) for l in lines]
     assert times == sorted(times) and len(set(xs[i] for i in range(len(xs)))) > 10
-    # The small preview copies are enlarged first, so the window can move in half pixels.
-    flt2, size2 = steady.crop_filter(st, "st0", (960, 540), FPS, 3.0, TMP, finer=2)
-    assert flt2.startswith("scale=1920:1080:flags=bicubic,") and size2 == (1846, 1038)
+
+
+def test_the_window_moves_between_the_pixels():
+    # A picture of waves, whose value is known at any place: each picture of the steadied shot is what there is where
+    # the window is, to a fraction of a pixel, and so are its colours (with half as many pixels, or with as many: HDR).
+    W, H, n = 320, 180, 24
+    t = np.arange(n) / FPS
+    st = steady.Steady(5.0, 3.0, 1.10, t, 0.030 * np.sin(5 * t + 0.3), 0.028 * np.cos(7 * t))
+
+    def waves(x, y, plane):
+        return 0.5 + 0.35 * np.sin(2 * np.pi * (x / (29 + 6 * plane) + y / (41 - 5 * plane)) + plane)
+    for fmt, per, most, kind in (("yuv420p", 2, 255, np.uint8), ("yuv444p10le", 1, 1023, "<u2")):
+        def planes(w, h, left=0.0, top=0.0):
+            for p, d in ((0, 1), (1, per), (2, per)):
+                y, x = np.mgrid[0:h // d, 0:w // d] * d
+                yield waves(x + left, y + top, p) * most
+        folder = TMP / "between"
+        flt, (cw, ch) = steady.crop_filter(st, "st1", (W, H), FPS, n / FPS, folder, colours=per)
+        one = b"".join(np.rint(p).astype(kind).tobytes() for p in planes(W, H))
+        made = subprocess.run([str(paths.ffmpeg_tool("ffmpeg")), "-v", "error", "-f", "rawvideo", "-pix_fmt", fmt, "-s", f"{W}x{H}",
+                               "-r", "30000/1001", "-i", "-", "-vf", flt, "-f", "rawvideo", "-pix_fmt", fmt, "-"],
+                              input=one * n, capture_output=True, cwd=folder, check=True).stdout
+        got = np.frombuffer(made, kind).reshape(n, -1)
+        rests = []
+        for i in range(n):
+            left, top = (W - cw) / 2 + st.dx[i] * W, (H - ch) / 2 + st.dy[i] * H
+            rests += [left % 1, top % 1]
+            at = 0
+            for p, want in enumerate(planes(cw, ch, left, top)):
+                have = got[i, at:at + want.size].reshape(want.shape)
+                at += want.size
+                off = np.abs(have - want)[4:-4, 4:-4].max() / most
+                assert off < 0.012, (fmt, i, p, off)         # (a whole pixel away it would be up to 0.07)
+        assert max(rests) > 0.9 and np.ptp(rests) > 0.9      # (it was between the pixels, all kinds of ways)
+
+
+def test_steadied_by_hand():
+    def sway(t):                                             # slow and far, which Reelcut by itself leaves as it is
+        return 45 * np.sin(2 * np.pi * 0.45 * t) + 5 * np.sin(2 * np.pi * 2.3 * t)
+    m = motion(lambda t: 60 * t + sway(t), lambda t: 0.5 * sway(t + 0.4))
+
+    def left_over(m, st, i):
+        move, path, whole = ((st.dx, m.x, 3840), (st.dy, m.y, 2160))[i]
+        at = (path[np.searchsorted(m.times, st.times + 2 - 1e-6)] - move) * whole        # (the picture less the window's moves)
+        return np.sqrt(np.mean(np.diff(at, 2) ** 2))
+    jerks = [[np.sqrt(np.mean(np.diff(m.x[60:360] * 3840, 2) ** 2)), np.sqrt(np.mean(np.diff(m.y[60:360] * 2160, 2) ** 2))]]
+    for most in (0.01, 0.03, 0.10):
+        st = steady.by_hand(m, 2, 12, most)
+        assert st.steadied and not st.pending and st.asked == most and 1.01 <= st.zoom <= 1 + most + 1e-9, (most, st.zoom)
+        room = (1 - 1 / st.zoom) / 2
+        assert np.abs(st.dx).max() <= room + 1e-9 and np.abs(st.dy).max() <= room + 1e-9, most     # never past the edge
+        jerks.append([left_over(m, st, 0), left_over(m, st, 1)])
+    filmed, little, *more = jerks
+    for i in (0, 1):
+        assert little[i] < 0.3 * filmed[i] and all(x[i] < 0.02 * filmed[i] for x in more), jerks        # with room: still
+    # Zoomed in no further than it takes: with more room than it can use, and for a shot that doesn't shake at all.
+    assert 1.02 < st.zoom < 1.05 and steady.by_hand(m, 2, 12, 0.20).zoom < 1.05, st.zoom
+    calm = steady.by_hand(motion(lambda t: 30 * t), 2, 12, 0.10)
+    assert calm.steadied and calm.zoom == steady.LEAST_ZOOM, calm
+    for most in (0.05, 0.20):                                # (nor is a fast, even pan made a slower one)
+        pan = motion(lambda t: 300 * t + sway(t) / 5)
+        st = steady.by_hand(pan, 2, 12, most)
+        assert st.zoom < 1.015 and left_over(pan, st, 0) < 0.01, (most, st.zoom, left_over(pan, st, 0))
+    # Nothing in the picture to go by: left as filmed.
+    m.sure[:] = np.arange(len(m.sure)) % 3 == 0
+    assert not steady.by_hand(m, 2, 12, 0.10).steadied
+
+
+def test_when_a_shot_is_steadied_in_the_same_way():
+    # A Preview is made anew only when it would look different: that its clip has been followed since changes nothing.
+    m = motion(lambda t: 5 * np.sin(9 * t))
+    by_itself = steady.for_shot(m, 2, 12)
+    five, ten = steady.by_hand(m, 2, 12, 0.05), steady.by_hand(m, 2, 12, 0.10)
+    assert steady.alike(None, None) and steady.alike(by_itself, by_itself) and steady.alike(five, steady.by_hand(m, 2, 12, 0.05))
+    waits = steady.waiting(0.05)
+    assert waits.pending and waits.steadied and steady.alike(waits, five) and steady.alike(five, waits)
+    for a, b in ((five, ten), (five, None), (None, five), (five, by_itself), (by_itself, steady.for_shot(m, 2, 12))):
+        assert not steady.alike(a, b), (a, b)
 
 
 def test_render_places_the_window_after_the_colour():
@@ -249,8 +327,9 @@ def test_what_is_not_known_stays_unknown():
 _WIDE = None
 
 
-def _filmed_clip(name: str, fps: str, where, seconds: float = 7.0) -> Path:
-    """A clip of a still picture, which is at `where(t)` (points of a 1280 wide frame) at each moment."""
+def _filmed_clip(name: str, fps: str, where, seconds: float = 7.0, larger=lambda t: 1.0) -> Path:
+    """A clip of a still picture, which is at `where(t)` (points of a 1280 wide frame) at each moment, and `larger(t)` times as
+    large around the middle of the frame."""
     global _WIDE
     import cv2
     if _WIDE is None:
@@ -262,7 +341,8 @@ def _filmed_clip(name: str, fps: str, where, seconds: float = 7.0) -> Path:
                           str(f)], stdin=subprocess.PIPE)
     for j in range(int(seconds * Fraction(fps))):
         x, y = where(float(j / Fraction(fps)))
-        p.stdin.write(cv2.warpAffine(_WIDE, np.float32([[1, 0, -x], [0, 1, -y]]), (1280, 720),
+        k = larger(float(j / Fraction(fps)))
+        p.stdin.write(cv2.warpAffine(_WIDE, np.float32([[k, 0, 640 - k * (x + 640)], [0, k, 360 - k * (y + 360)]]), (1280, 720),
                                      flags=cv2.INTER_CUBIC).tobytes())
     p.stdin.close()
     assert p.wait() == 0
@@ -295,6 +375,46 @@ def test_shaky_clips_of_other_rates_come_out_steady():
             after = _shake_in(out).shake
             print(f"    {fps} pictures a second, {'the Preview' if preview else 'the video'}: shake {st.shake:.1f} -> {after:.1f}")
             assert after < 0.25 * st.shake, (fps, preview, st.shake, after)
+
+
+def _moves(video: Path) -> tuple[float, float]:
+    """How much the middle of a video jerks from one picture to the next, and how far it sways (4K pixels)."""
+    m = steady.follow(media.probe(video))
+    assert m.sure.all()
+    p = np.stack([m.x * 3840, m.y * 2160], 1)[10:-10]
+    i = np.arange(len(p))
+    sway = p - np.stack([np.polyval(np.polyfit(i, p[:, k], 2), i) for k in (0, 1)], 1)
+    return float(np.sqrt((np.diff(p, 2, axis=0) ** 2).sum(1).mean())), float(np.sqrt((sway ** 2).sum(1).mean()))
+
+
+def test_steadied_by_hand_in_the_video():
+    # Carried by hand while walking on: it shakes and sways, and the picture grows all the while.
+    def where(t):
+        return (70 + 12 * np.sin(2 * np.pi * 0.5 * t) + 5 * np.sin(2 * np.pi * 2.3 * t),
+                70 + 8 * np.sin(2 * np.pi * 0.4 * t + 1) + 4 * np.sin(2 * np.pi * 1.9 * t))
+    for fps in ("30000/1001", "50"):
+        clip = media.probe(_filmed_clip("carried", fps, where, larger=lambda t: 1 + 0.02 * t))
+        assert steady.followed(clip) is None
+
+        def made(kind):
+            preview, pictures = kind
+            out = TMP / f"by-hand-{fps[:2]}-{preview}-{pictures}.mp4"
+            size = (960, 540) if preview else (1280, 720)
+            # (Its clip isn't followed yet, or the window doesn't know it: the video waits for that.)
+            render.render([render.Shot(clip, 0.5, 6.5, steady=steady.waiting(0.10))], out,
+                          render.RenderOptions(width=size[0], height=size[1], fade_in=0, fade_out=0, hdr=False, codec="h264",
+                                               preview=preview, fps=Fraction(pictures * 1000, 1001)))
+            return out
+        kinds = (False, 30), (True, 30), (False, 60)
+        with ThreadPoolExecutor(3) as pool:                  # (three videos at once: the clip is followed once for all of them)
+            files = list(pool.map(made, kinds))
+        was = _moves(clip.path)
+        for (preview, pictures), out in zip(kinds, files):
+            jerk, sway = _moves(out)
+            print(f"    {fps[:2]} pictures a second, {'the Preview' if preview else f'the video of {pictures}'}: jerk {was[0]:.1f} -> "
+                  f"{jerk:.1f}, sway {was[1]:.0f} -> {sway:.0f} (4K pixels)")
+            assert jerk < (0.45 if preview else 0.3) * was[0] and sway < 0.2 * was[1], (fps, preview, pictures, was, jerk, sway)
+        assert steady.followed(clip) is not None and steady._middle_file(clip).exists()
 
 
 if __name__ == "__main__":

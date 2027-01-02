@@ -23,7 +23,8 @@ from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetrics, QImage, QKeySequ
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox,
-                               QApplication, QComboBox, QDoubleSpinBox, QFrame, QGraphicsPixmapItem, QGraphicsRectItem, QGraphicsScene,
+                               QApplication, QComboBox, QDoubleSpinBox, QFrame, QGraphicsItem, QGraphicsPixmapItem, QGraphicsRectItem,
+                               QGraphicsScene,
                                QGraphicsView, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QListView, QListWidget, QListWidgetItem, QPushButton,
                                QScrollArea, QScrollBar, QSizePolicy, QSlider, QSplitter, QStackedWidget, QStyle, QStyledItemDelegate,
                                QStyleOptionSlider, QTimeEdit, QToolButton, QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -53,6 +54,58 @@ def short_name(clip) -> str:
 
 
 _pixmaps: dict[Path, QPixmap] = {}
+
+
+class Slider(QSlider):
+    """A slider for a setting. A double click on it, or on its name, puts it back (as in Lightroom). With the mouse it
+    catches at its `home`, the place where it changes nothing: one with more steps than points on the screen could
+    often not be put there at all."""
+    put_back = Signal()             # double-clicked (for one that goes back to something else than its home)
+    CATCHES = 2                     # points to either side of it
+
+    def __init__(self, home: int | None = 0, goes_home: bool = True, parent=None):
+        super().__init__(Qt.Orientation.Horizontal, parent)
+        self.home, self.goes_home = home, goes_home
+
+    def named(self, name: QWidget) -> None:
+        """`name`: what is written beside it. A double click there counts too."""
+        name.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.MouseButtonDblClick and event.button() == Qt.MouseButton.LeftButton and self.isEnabled():
+            self._back()
+            return True
+        return super().eventFilter(obj, event)
+
+    def setToolTip(self, text: str):
+        super().setToolTip(f"{text}\nDouble-click to put it back.")
+
+    def _back(self):
+        if self.goes_home and self.home is not None:
+            self.setValue(self.home)
+        self.put_back.emit()
+
+    def mouseDoubleClickEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton:
+            self._back()
+
+    def _x(self, value: int) -> int:
+        """How far along the groove a value is, in points."""
+        o = QStyleOptionSlider()
+        self.initStyleOption(o)
+        groove, handle = (self.style().subControlRect(QStyle.ComplexControl.CC_Slider, o, part, self).width()
+                          for part in (QStyle.SubControl.SC_SliderGroove, QStyle.SubControl.SC_SliderHandle))
+        return QStyle.sliderPositionFromValue(self.minimum(), self.maximum(), value, groove - handle)
+
+    def mouseMoveEvent(self, e):
+        was = self.value()
+        heard = self.blockSignals(True)
+        super().mouseMoveEvent(e)
+        if self.isSliderDown() and self.home is not None and abs(self._x(self.value()) - self._x(self.home)) <= self.CATCHES:
+            self.setSliderPosition(self.home)
+        self.blockSignals(heard)
+        if self.value() != was:
+            self.valueChanged.emit(self.value())
 
 
 class ClickSlider(QSlider):
@@ -1232,7 +1285,12 @@ class VideoView(QGraphicsView):
         super().__init__(parent)
         self.setScene(QGraphicsScene(self))
         self.item = QGraphicsVideoItem()
-        self.scene().addItem(self.item)
+        self.frame_ = QGraphicsRectItem()       # (a shot that is steadied is drawn larger than the picture: see steer)
+        self.frame_.setPen(QPen(Qt.PenStyle.NoPen))
+        self.scene().addItem(self.frame_)
+        self.item.setParentItem(self.frame_)
+        self._steadied: Callable[[float], tuple[float, float, float]] | None = None
+        self._time = 0.0                        # of the picture that shows (seconds into its file)
         self.dims = []
         for _ in range(2):
             r = QGraphicsRectItem()
@@ -1276,8 +1334,29 @@ class VideoView(QGraphicsView):
         self.scene().setSceneRect(r)
         self.item.setPos(0, 0)
         self.item.setSize(r.size())
+        self.frame_.setRect(self.picture())
+        self.steer()
         self._fit_kept()
         self._show_window()
+
+    def set_steadied(self, how: Callable[[float], tuple[float, float, float]] | None):
+        """Shows what plays as it will be steadied in the video. `how` tells for a moment of the file how much it is zoomed in
+        and where the window is that is kept of the picture, across and down (fractions of it, from the middle)."""
+        self._steadied = how
+        self.frame_.setFlag(QGraphicsItem.GraphicsItemFlag.ItemClipsChildrenToShape, how is not None)
+        self.steer()
+
+    def steer(self, time: float | None = None):
+        """Puts the picture (the one of this moment) where its steadying has it."""
+        self._time = self._time if time is None else time
+        if self._steadied is None:
+            if not self.item.transform().isIdentity():
+                self.item.setTransform(QTransform())
+            return
+        zoom, x, y = self._steadied(self._time)
+        p, room = self.item.boundingRect(), (1 - 1 / zoom) / 2
+        self.item.setTransform(QTransform().translate(p.left(), p.top()).scale(zoom, zoom).translate(
+            -p.left() - (room + x) * p.width(), -p.top() - (room + y) * p.height()))
 
     def _fit_kept(self):
         size = QSizeF(self.kept.pixmap().size())
@@ -1292,6 +1371,10 @@ class VideoView(QGraphicsView):
         second."""
         frame = self.item.videoSink().videoFrame()
         image = frame.toImage() if frame.isValid() else QImage()
+        if not image.isNull() and self._steadied is not None:
+            zoom, x, y = self._steadied(self._time)
+            w, h, room = image.width(), image.height(), (1 - 1 / zoom) / 2
+            image = image.copy(round((room + x) * w), round((room + y) * h), round(w / zoom), round(h / zoom))
         if not image.isNull():                  # (else an older one may still be kept: it stays)
             self.kept.setPixmap(QPixmap.fromImage(image))
             self.kept.show()
@@ -1944,6 +2027,7 @@ class Player(QWidget):
         self.marks = marks
         self.caption.setText("Preview of the whole video (small copy; the real video is made from the originals)")
         self._load(path, max(0.0, at - 0.15) if over else at, play and not over)
+        self.video.set_steadied(None)           # (it is in the file already)
         self._finished = over
 
     def show_shot(self, path: Path, start: float, end: float, caption: str, rate: float = 1.0, at: float | None = None,
@@ -2041,6 +2125,8 @@ class Player(QWidget):
             self.media.pause()                  # a file just opened shows nothing until it plays or waits
 
     def _frame_came(self, frame):
+        if frame.isValid():
+            self.video.steer(frame.startTime() / 1e6)
         if self.video.kept.isVisible() and frame.isValid() and self._pending is None and self.source is not None and \
                 abs(frame.startTime() / 1e6 - self.place) < 1:
             self._kept_due.stop()
@@ -2147,6 +2233,7 @@ class Player(QWidget):
         self.said.clear()
         self._set_comparing(False)
         self.video.set_window(None)
+        self.video.set_steadied(None)
         self.stack.setCurrentWidget(self.hint)
         self.caption.setText("")
         self.slider.setValue(0)

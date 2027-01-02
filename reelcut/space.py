@@ -82,7 +82,8 @@ def _size(p: Path) -> int:
 def _current_versions() -> dict[str, int]:
     from . import camera, light, proxies, standout, steady
     return {"preview": proxies.VERSION, "preview-tall": proxies.VERSION, "light": light.VERSION,
-            "motion": steady.VERSION, "motion-even": steady.VERSION, "camera": camera.VERSION, "standout": standout.VERSION}
+            "motion": steady.VERSION, "motion-even": steady.VERSION, "middle": steady.MIDDLE_VERSION,
+            "camera": camera.VERSION, "standout": standout.VERSION}
 
 
 @dataclass

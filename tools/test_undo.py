@@ -133,7 +133,7 @@ def test_every_value_of_a_shot_is_kept():
     names = set(edit.EditShot.__dataclass_fields__)
     assert undo._FIXED <= names and undo._KNOWN <= set(edit.Edit.__dataclass_fields__)
     assert {"start", "end", "user", "auto", "locked", "exposure", "warmth", "blacks", "speed", "speed_set", "window_at",
-            "unpulled", "note", "sound", "volume"} <= set(undo._VALUES)
+            "unpulled", "note", "sound", "volume", "steadied"} <= set(undo._VALUES)
 
 
 # ---------------------------------------------------------------------------------- the window
@@ -172,7 +172,7 @@ def in_the_window():
     w.start_analysis()
 
     def calm():
-        return base.quiet(w) and not w.is_busy("music") and not w._repick_timer.isActive() and not w._picking \
+        return base.quiet(w) and not w.is_busy("music") and not w.is_busy("follow") and not w._repick_timer.isActive() and not w._picking \
             and not w.settle_timer.isActive() and not w.note_timer.isActive() and not w.speed_timer.isActive() \
             and w.target_box.settled
     base.wait(lambda: w.edit is not None and w.pages.currentIndex() == 2 and calm(), "the first edit", 240)
@@ -235,6 +235,9 @@ def in_the_window():
     step("Reelcut's brightness", w.bright_auto.click, "the brightness of shot 2")
     step("deeper blacks", lambda: w.blacks.setValue(-35), "the blacks of shot 2")
     step("cooler", lambda: w.warm.setValue(-9), "the colour of shot 2")
+    step("steadied", w.steady_tick.click, "the steadying of shot 2")
+    step("more zoom", lambda: w.steady_zoom.setValue(12), "the steadying of shot 2")
+    step("not steadied", w.steady_tick.click, "the steadying of shot 2")
     step("speed", lambda: w.speed_slider.setValue(2), "the speed of shot 2")
     step("Reelcut's speed", w.speed_auto.click, "the speed of shot 2")
     k = next(i for i, x in enumerate(w.edit.active()) if x.clip.audio)

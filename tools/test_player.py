@@ -172,6 +172,83 @@ def mouse(widget, kind, x: float, y: float = 30, held: bool = True):
                                                left if held else none, Qt.KeyboardModifier.NoModifier))
 
 
+def test_a_slider_goes_back_and_can_be_put_at_nothing():
+    rapp.dark(qapp)
+    Kind = QEvent.Type
+    for wide in range(120, 262, 3):                          # (with more steps than points the mouse jumped over 0)
+        for start in (-50, 37):
+            s = widgets.Slider()
+            s.setRange(-100, 100)
+            s.setTickPosition(widgets.QSlider.TickPosition.TicksBelow)
+            s.resize(wide, 24)
+            s.setValue(start)
+            told = []
+            s.valueChanged.connect(told.append)
+            x = s._x(start) + (s.width() - s._x(100)) / 2    # (the middle of its handle)
+            mouse(s, Kind.MouseButtonPress, x, 10)
+            assert s.isSliderDown(), (wide, start)
+            for to in range(0, wide):
+                mouse(s, Kind.MouseMove, to, 10)
+            assert 0 in told and told[-1] == s.value() == 100 and told[0] == -100, (wide, start, told[:3], told[-3:])
+            assert len(set(told)) > min(200, wide - 40) * 0.8, (wide, len(set(told)))      # (and everywhere else as before)
+            mouse(s, Kind.MouseButtonRelease, x, 10, held=False)
+    # A double click on it, or on its name, puts it back; one that is off stays as it is.
+    name = widgets.QLabel("Blacks of this shot:")
+    s.named(name)
+    asked = []
+    s.put_back.connect(lambda: asked.append(1))
+    for where in (s, name):
+        s.setValue(-35)
+        QTest.mouseDClick(where, Qt.MouseButton.LeftButton)
+        assert s.value() == 0, where
+    s.setValue(-35)
+    QTest.mouseDClick(name, Qt.MouseButton.RightButton)
+    s.setEnabled(False)
+    QTest.mouseDClick(name, Qt.MouseButton.LeftButton)
+    assert s.value() == -35 and len(asked) == 2
+    other = widgets.Slider(None)                             # (one that goes back to what only the window knows)
+    other.put_back.connect(lambda: asked.append(2))
+    other.setValue(40)
+    QTest.mouseDClick(other, Qt.MouseButton.LeftButton)
+    assert other.value() == 40 and asked == [1, 1, 2]
+
+
+def test_a_steadied_shot_moves_as_in_the_video():
+    p = new_player()
+    p.resize(900, 700)
+    v, asked = p.video, []
+
+    def how(t):
+        asked.append(t)
+        return 1.25, 0.1 if t > 2.5 else -0.03, 0.05
+    p.show_shot(CLIP, 2.0, 3.0, "a shot")
+    assert wait(lambda: len(p.pictures) > 3, 6) and v.item.transform().isIdentity()
+    v.set_steadied(how)
+    asked.clear()
+    places = set()
+
+    def seen():
+        box = v.picture()                                    # where the picture is, and what of it lies there
+        part = v.item.transform().inverted()[0].mapRect(box.translated(-box.topLeft() + v.item.boundingRect().topLeft()))
+        left, top = (part.left() - v.item.boundingRect().left()) / box.width(), (part.top() - v.item.boundingRect().top()) / box.height()
+        assert abs(part.width() / box.width() - 0.8) < 1e-6 and abs(top - 0.15) < 1e-6, part
+        places.add(round(left, 6))
+        return p._finished
+    assert wait(seen, 6)
+    assert places == {0.07, 0.2}, places                     # (the middle 80 %, a little to the left, then to the right)
+    assert len(asked) > 10 and asked == sorted(asked) and 2.0 <= asked[0] and asked[-1] < 3.1, asked
+    # Another file, or no steadying any more: as it is again. While that file opens the picture stays as it was.
+    v.keep_picture()
+    w, h = v.kept.pixmap().width(), v.kept.pixmap().height()
+    assert (w, h) == (256, 144), (w, h)
+    v.let_picture_go()
+    v.set_steadied(None)
+    assert v.item.transform().isIdentity()
+    v.set_steadied(how)
+    p.release()
+    assert v._steadied is None and v.item.transform().isIdentity()
+
+
 def test_the_bar_under_the_picture():
     """A click on it goes straight there; dragged, it shows each picture, and plays on when let go if it was playing."""
     Kind = QEvent.Type

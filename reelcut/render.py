@@ -335,7 +335,7 @@ def _shot_filter(i: int, s: Shot, opts: RenderOptions, fps: Fraction, frames: in
         rate = _rate(s, opts)
         first, when = steady.pictures(c, s.start, copy=opts.preview)
         step, size = steady.crop_filter(s.steady, f"st{i}", size, rate, s.source_length, luts_dir(),
-                                        finer=2 if opts.preview else 1, first=first, when=when)
+                                        first=first, when=when, colours=1 if opts.hdr else 2)
         chain.append(step)
     # Fill the frame: a window of the video's shape, where the user put it (the middle unless
     # moved), cut first and then scaled, so only the pixels kept are scaled.
@@ -574,6 +574,7 @@ def sound_anew(pictures: Path, shots: list[Shot], out: Path, opts: RenderOptions
 
 
 def _render(shots, out, opts, progress, cancel) -> Path:
+    shots = steady.settled(shots, cancel)
     cmd, length = build_command(shots, out, opts)
     # The filter description goes in a file: with many shots it can pass Windows' limit on the
     # length of a command.
