@@ -29,10 +29,11 @@ this softly has no fine detail to lose, and in 4K it would take many times longe
 In an HDR (HLG) video the same is done on the HLG picture, where white sits lower (`HLG`).
 
 `steps` writes it as ffmpeg filters for the video and the Preview; `picture` does the same to a still,
-for the window's before/after picture.
+and `quick` to every picture of a shot while it plays in the window.
 """
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass
 
 import numpy as np
@@ -180,6 +181,53 @@ def apply(rgb: np.ndarray, grade, lv: Levels = NORMAL, seed: int = 1) -> np.ndar
     if grade.grain > 1e-3:
         out = out + grain_layer(rgb @ np.array(lv.luma, dtype=np.float32), grade, seed)[..., None]
     return np.clip(out, 0, 1)
+
+
+@functools.lru_cache(maxsize=4)
+def _noise(w: int, h: int) -> np.ndarray:
+    """Noise for a picture this large, and a little more: another part of it is taken for every picture."""
+    return np.random.default_rng(1).normal(0, 1, (h + 64, w + 64)).astype(np.float32)
+
+
+def quick(rgb: np.ndarray, grade, seed: int = 1) -> np.ndarray:
+    """`apply` for a small picture (0-255), fast enough for every picture of a shot while it plays. What is soft is worked
+    out on a smaller copy, and what depends on the brightness alone is looked up. (Taken the exact way, all three took
+    140 ms a picture.)"""
+    import cv2
+    if not used(grade):
+        return rgb
+    h, w = rgb.shape[:2]
+    k, lv, x = min(h, w) / GRID, NORMAL, np.arange(256, dtype=np.float32) / 255
+    y = cv2.transform(rgb, np.array([lv.luma], dtype=np.float32))
+    bright = np.clip((x - lv.start) / (lv.full - lv.start), 0, 1) ** 2
+
+    def soft(a, less: int, sigma: float):
+        a = cv2.resize(a, (max(2, w // less), max(2, h // less)), interpolation=cv2.INTER_AREA)
+        return cv2.resize(cv2.GaussianBlur(a, (0, 0), sigma * k / less, borderType=cv2.BORDER_REPLICATE), (w, h),
+                          interpolation=cv2.INTER_LINEAR)
+
+    layer = None
+    if grade.glow > 1e-3:
+        few = rgb[::2, ::2]
+        lit = cv2.LUT(y[::2, ::2], bright * 255 * GLOW_MOST * grade.glow * lv.scale / 255)
+        layer = cv2.multiply(soft(cv2.multiply(few, cv2.merge([lit] * 3), dtype=cv2.CV_32F), 8, WIDE),
+                             cv2.merge([cv2.LUT(y, 1 - x)] * 3))
+    flat = None                                                 # what is the same for red, green and blue
+    if grade.grain > 1e-3:
+        at = np.random.default_rng(seed).integers(0, 64, 2)
+        flat = cv2.multiply(_noise(w, h)[at[0]:at[0] + h, at[1]:at[1] + w],
+                            cv2.LUT(y, 255 * _grain_size(w, h, grade) * np.clip(4 * x * (1 - x), 0, 1) ** 0.75))
+    if grade.halation > 1e-3:
+        b = cv2.LUT(y, bright)
+        spread = cv2.exp(cv2.multiply(cv2.max(cv2.subtract(soft(b, 4, NARROW), b), 0), -SMALL_LIGHTS))
+        most = 255 * HALATION_MOST * grade.halation * lv.scale / (1 - np.exp(-SMALL_LIGHTS / 2)) / 2
+        red = cv2.multiply(cv2.subtract(1.0, spread), cv2.LUT(y, (1 - x) ** 2 * np.float32(most)))
+        part = cv2.merge([red if t == 1 else cv2.multiply(red, t) for t in TINT])
+        layer = part if layer is None else cv2.add(layer, part)
+    if flat is not None:
+        flat = cv2.merge([flat] * 3)
+        layer = flat if layer is None else cv2.add(layer, flat)
+    return cv2.add(rgb, layer, dtype=cv2.CV_8U)
 
 
 def picture(im: Image.Image, grade) -> Image.Image:

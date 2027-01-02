@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import throwaway  # noqa: E402, F401 - (first: a Reelcut folder of its own)
 import test_colour as tc  # noqa: E402  (its HLG test clip and the way it reads frames)
-from reelcut import colour, looks, media, paths, proxies, render  # noqa: E402
+from reelcut import colour, light, looks, media, paths, proxies, render  # noqa: E402
 from reelcut.looks import Grade  # noqa: E402
 
 TMP = tc.TMP
@@ -325,6 +325,25 @@ def test_a_normal_clip_gets_it_too_and_brightness_comes_first():
     # And the window's before/after picture shows the same.
     seen = np.asarray(looks.picture(Image.fromarray(np.full((8, 8, 3), np.round(plain * 255), np.uint8)), "normal", g))[4, 4]
     assert np.abs(seen - got * 255).max() < 4, (seen, got * 255)
+
+
+def test_a_shot_plays_as_it_is_set():
+    """What is put on every picture while a shot plays (looks.recolour, looks.playing), against the exact way."""
+    rgb = np.random.default_rng(3).integers(0, 256, (90, 160, 3), np.uint8)
+    for kind in ("hlg", "normal"):
+        for g, stops, black, warmth, blacks in ((Grade(), 0.6, 0.0, 0.0, 0.0), (Grade(), -0.4, 0.01, 0.3, -0.5),
+                                                (Grade.of("cinematic", contrast=0.3, exposure=0.3), 0.2, 0.0, -0.4, 0.3)):
+            v = light.preview_curve(rgb / 255, kind, stops + g.exposure, black, g.exposure > 0.01)
+            want = np.clip(looks.apply(v, looks.replace(g, exposure=0.0), warmth, blacks), 0, 1) * 255
+            off = np.abs(looks.playing(kind, g, stops, black, warmth, None, blacks)(rgb, 0.0) - want)
+            assert off.mean() < 1 and np.percentile(off, 99) < 6, (kind, g, off.mean(), np.percentile(off, 99))
+    # Nothing set: nothing is done. The exposure held steady: every picture by its own moment in the shot.
+    assert looks.playing("hlg", Grade()) is None
+    assert looks.recolour(rgb, "hlg", Grade()) is rgb
+    hold = light.Hold(np.array([0.0, 2.0]), np.array([-0.5, 0.5]), 1.0)
+    put, grey = looks.playing("normal", Grade(), hold=hold, start=10.0), np.full((4, 4, 3), 100, np.uint8)
+    a, b, c, late = (int(put(grey, t)[0, 0, 0]) for t in (10.0, 11.0, 12.0, 15.0))
+    assert a < b == 100 < c == late, (a, b, c, late)
 
 
 # --- flat footage ------------------------------------------------------------------------------------------

@@ -259,15 +259,38 @@ class MainWindow(QMainWindow):
                 pass
         self.gpu = re.sub(r", (\d+) MiB$", lambda m: f" ({round(int(m.group(1)) / 1024)} GB)", pipeline.gpu_name())
 
+        # What there is to say now and then. It has no bar of its own under the pages: that would take its height from the
+        # picture and the shots all the time.
+        self.about = QLabel(f"Graphics card: {self.gpu}  ·  everything runs on this PC  ·  Reelcut {VERSION}")
+        self.about.setStyleSheet("color:#9aa0a8;")
+        self.news, self.news_rows = QWidget(), {}    # about an update, on the page that is open (see _place_news)
+        row = QHBoxLayout(self.news)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.update_label = QLabel("")
+        self.update_label.setStyleSheet(f"color:{ACCENT.name()};")
+        self.update_label.setWordWrap(True)
+        row.addWidget(self.update_label, 1)
+        self.update_now_btn = QPushButton("Update now")
+        self.update_now_btn.setToolTip("Closes Reelcut, installs the new version (it takes a minute or two) and "
+                                       "opens Reelcut again.")
+        self.update_now_btn.clicked.connect(self._update_now)
+        row.addWidget(self.update_now_btn)
+        # It has the room that is there, and never makes a page wider.
+        self.news.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        for x in (self.news, self.update_label, self.update_now_btn):
+            x.hide()
+
         self.pages = QStackedWidget()
         self.setCentralWidget(self.pages)
         self.pages.addWidget(self._start_page())
         self.pages.addWidget(self._work_page())
         self.pages.addWidget(self._review_page())
         self.pages.currentChanged.connect(lambda i: i == 2 and self.fit_timer.start())
-        self.status = QLabel()
-        self.statusBar().addPermanentWidget(self.status)
-        self.status.setText(f"Graphics card: {self.gpu}  ·  everything runs on this PC  ·  Reelcut {VERSION}")
+        self.pages.currentChanged.connect(self._place_news)
+        self._place_news(0)
+        self._lasting = ""                          # what is said beside the edit for as long as it is so ...
+        self.told_timer = QTimer(self, singleShot=True)                     # ... and what is said for a moment goes
+        self.told_timer.timeout.connect(lambda: self._tell(self._lasting))
         guard_wheel(QApplication.instance())     # the wheel scrolls the options, never changes them
         self.preview_timer = QTimer(self, singleShot=True, interval=700)
         self.preview_timer.timeout.connect(lambda: self.make_preview(autoplay=False))
@@ -275,8 +298,9 @@ class MainWindow(QMainWindow):
         self.found_timer.timeout.connect(self._preview_of_found)
         self.show_timer = QTimer(self, singleShot=True, interval=100)       # a Preview waits for the mouse to be let go
         self.show_timer.timeout.connect(self._show_newest)
-        self.compare_timer = QTimer(self, singleShot=True, interval=30)     # follows a slider, without falling behind
-        self.compare_timer.timeout.connect(lambda: self._compare())
+        self.change_timer = QTimer(self, singleShot=True, interval=30)      # follows a slider, without falling behind
+        self.change_timer.timeout.connect(self._show_change)
+        self._over_preview = False                  # a shot is shown before and after in the place of the Preview
         self.levels_timer = QTimer(self, interval=200)                      # the histogram follows what is shown
         self.levels_timer.timeout.connect(self._measure)
         self._measured = None                                               # ... and what it was last made of
@@ -299,16 +323,6 @@ class MainWindow(QMainWindow):
         self.resize(1500, 950)
 
         # Automatic updates: only in a copy installed by the setup program (see update.py).
-        self.update_label = QLabel("")
-        self.update_label.setStyleSheet(f"color:{ACCENT.name()};")
-        self.update_label.hide()
-        self.statusBar().addWidget(self.update_label)
-        self.update_now_btn = QPushButton("Update now")
-        self.update_now_btn.setToolTip("Closes Reelcut, installs the new version (it takes a minute or two) and "
-                                       "opens Reelcut again.")
-        self.update_now_btn.clicked.connect(self._update_now)
-        self.update_now_btn.hide()
-        self.statusBar().addWidget(self.update_now_btn)
         self.update_news.connect(self._update_news)
         self.update_ready.connect(self._show_ready)
         self.update_checked.connect(self._update_checked)
@@ -523,6 +537,16 @@ class MainWindow(QMainWindow):
                                   "and clearing what can be made again")
         self.space_btn.clicked.connect(self._show_space)
         row.addWidget(self.space_btn)
+        lay.addLayout(row)
+        row = QHBoxLayout()
+        row.addWidget(self.about)
+        row.addSpacing(24)
+        self.news_rows[0] = QHBoxLayout()           # (near the button that looks for an update)
+        self.update_now_btn.ensurePolished()
+        self.update_label.ensurePolished()
+        self.news.setMinimumHeight(max(self.update_now_btn.sizeHint().height(), 2 * self.update_label.fontMetrics().height() + 4))
+        self.news_rows[0].addStrut(self.news.minimumHeight())       # (its button, or two lines: nothing moves when it comes)
+        row.addLayout(self.news_rows[0], 1)
         lay.addLayout(row)
         # (In the middle by room at its sides. Centred by the layout, a text in it that takes two lines would get the
         # height it needs in the whole width of the window, one line, and the buttons above it would lie on the list.)
@@ -1483,6 +1507,7 @@ class MainWindow(QMainWindow):
                 log.warning("proxies: %s", msg)
             self.motion_progress = None
             self._listening = False
+            self._keep_telling("")
             self.refresh()
         self.run_job("proxies", work, self._proxy_progress, done, failed)
 
@@ -1521,10 +1546,7 @@ class MainWindow(QMainWindow):
         text = ("Small preview copies of the clips: all made" if i >= n else
                 f"Making small preview copies of the clips at the same time: {i + 1} of {n}")
         self.work_proxies.setText(text)
-        if self.pages.currentIndex() == 2 and i < n:
-            self.status.setText(f"Making preview copies of the clips: {i + 1} of {n}  ·  {self.gpu}")
-        elif self.pages.currentIndex() == 2:
-            self._show_status()
+        self._keep_telling(f"Making preview copies of the clips: {i + 1} of {n}" if i < n else "")
 
     # ------------------------------------------------------------------ what is said, as text
     def _stop_words(self):
@@ -1688,8 +1710,6 @@ class MainWindow(QMainWindow):
 
     def _play_line(self, row: words.Row):
         """A line was clicked: it is played, in the Preview when that is open, or from its clip."""
-        if self.player.mode == "compare":
-            self.player.end_compare()
         shot = row.shot if row.shot is not None and self.edit is not None and row.shot in self.edit.active() else None
         if shot is not None and self.said_tab.in_video.isChecked() and self.player.mode == "preview" and self._shown:
             self.player.seek(edits.same_place(max(0.0, row.at - 0.2), self._spans, self._shown.spans))
@@ -1708,7 +1728,7 @@ class MainWindow(QMainWindow):
             self.player.show_shot(proxies.proxy_path(clip), a, b,
                                   f"Said in {short_name(clip)} at {mmss(row.line.start, True)} (not in the video)")
             self.player.video.set_window(None)
-            self.player.video.set_steadied(None)
+            self._as_in_video()
 
     def _correct_line(self, row: words.Row):
         clip = next((c for c in self._listed if c.key == row.key), None)
@@ -1864,7 +1884,7 @@ class MainWindow(QMainWindow):
             self.player.release()
         self.pages.setCurrentIndex(2)
         self._show_folder()
-        self._show_status()
+        self._show_about()
         if not self.is_busy("light"):           # (otherwise once it is done)
             self._exact_speeds()
         self._heard_at_speeds()                 # (or once the clips have been listened to)
@@ -2003,11 +2023,10 @@ class MainWindow(QMainWindow):
         with self._by_itself():                 # (Undo comes back to it with that note)
             self.refresh()
 
-    def _show_status(self):
-        a = self.analysis
-        model = a.model.model.split(":")[1].replace("-instruct", "").upper() if a else ""
-        self.status.setText(f"AI: Qwen3-VL {model} on the {self.gpu}  ·  everything runs on this PC  ·  "
-                            f"Reelcut {VERSION}")
+    def _show_about(self):
+        """Which AI looked at the clips, on the first page."""
+        model = self.analysis.model.model.split(":")[1].replace("-instruct", "").upper()
+        self.about.setText(f"AI: Qwen3-VL {model} on the {self.gpu}  ·  everything runs on this PC  ·  Reelcut {VERSION}")
 
     # ------------------------------------------------------------------ page 3: review
     def _review_page(self) -> QWidget:
@@ -2051,6 +2070,7 @@ class MainWindow(QMainWindow):
         self.player.measure.connect(self._measure_pressed)
         self.player.resized.connect(lambda: self.levels_timer.isActive() and self._measure())
         self.player.compare.connect(self._compare_pressed)
+        self.player.as_set.failed.connect(self._look_failed)
         self.player.step.connect(self._step)
         under = QWidget()
         self.picture_split = PictureSplit(self.player, under, self.settings.value("under_height", 0, type=int))
@@ -2769,6 +2789,14 @@ class MainWindow(QMainWindow):
         bottom = QWidget()
         lay = QVBoxLayout(bottom)
         lay.setContentsMargins(10, 8, 4, 0)
+        self.told = QLabel("")                      # (over the buttons, where there is room: they stay where they are)
+        self.told.setWordWrap(True)
+        self.told.setTextFormat(Qt.TextFormat.PlainText)
+        self.told.setStyleSheet("color:#c8c8c8;")
+        self.told.hide()
+        lay.addWidget(self.told)
+        self.news_rows[2] = QHBoxLayout()
+        lay.addLayout(self.news_rows[2])
         self.preview_btn = QPushButton("Preview")
         self.preview_btn.setToolTip("Makes the whole video quickly from small copies and plays it here")
         self.preview_btn.clicked.connect(lambda: self.make_preview(autoplay=True))
@@ -3306,7 +3334,7 @@ class MainWindow(QMainWindow):
                                e.music_end, e.beats if e.beat else None)
         self._stay_in_video()
         self._show_line()
-        self._steer()
+        self._as_in_video()
         self._follow()
         if self.player.mode == "shot" and self._captioned and self._playing in e.shots:
             self.player.caption.setText(self._caption(self._playing))      # (it may have been left out, or taken in)
@@ -3391,8 +3419,8 @@ class MainWindow(QMainWindow):
         self._show_words()
         if self.player.mode == "preview" or self.preview_wanted:
             self.preview_timer.start()          # keep the Preview up to date
-        if self.player.mode == "compare":
-            self.compare_timer.start()
+        if self.player.stands_in:
+            self.change_timer.start()
         self._note()
 
     # ------------------------------------------------------------------ undo
@@ -3519,8 +3547,24 @@ class MainWindow(QMainWindow):
         self._put_back(self.history.go(step), shot)
         self._say(f"{'Undone' if step < 0 else 'Redone'}: {what}")
 
-    def _say(self, text: str):
-        self.statusBar().showMessage(text, 6000)
+    def _say(self, text: str, seconds: float = 6):
+        """Something to read beside the edit, for a moment."""
+        self._tell(text)
+        self.told_timer.start(int(seconds * 1000))
+
+    def _keep_telling(self, text: str):
+        """... and for as long as it is so, until "" comes. What is over at once isn't worth a word."""
+        self._lasting = text
+        if self.told_timer.isActive():
+            return                             # (it comes once that is through)
+        if text and self.told.isHidden():
+            self.told_timer.start(700)
+        else:
+            self._tell(text)
+
+    def _tell(self, text: str):
+        self.told.setText(text)
+        self.told.setVisible(bool(text))
 
     def _put_back(self, st: undo.State, shot: edits.EditShot | None = None):
         """Everything as it stood then. `shot`: the one that changes, to show it."""
@@ -3846,10 +3890,8 @@ class MainWindow(QMainWindow):
         if x is None:                           # (it was the only one)
             return
         self._select(x.shot, scroll=scroll)
-        if self.player.mode == "shot":
+        if self.player.mode == "shot" or self.player.stands_in:
             self._show_shot(x.shot, still="start")
-        elif self.player.mode == "compare":
-            self._compare_soon()
 
     def _leave_out(self):
         """The Delete key: the chosen shot is left out of the video. (It stays in the row, to be ticked again.)"""
@@ -3886,9 +3928,7 @@ class MainWindow(QMainWindow):
         """The arrow keys: the shot before or after is chosen, and its first picture shown."""
         self._select(shot)
         x = next((x for x in self._spans if x.shot is shot), None)
-        if self.player.mode == "compare":
-            self._compare(shot)
-        elif self.player.mode != "preview":
+        if self.player.mode != "preview":
             self._show_shot(shot, still="start")
         elif x is not None:
             self.player.seek(edits.same_place(x.start, self._spans, self._shown.spans))
@@ -3899,12 +3939,11 @@ class MainWindow(QMainWindow):
         its clip. (After a change, the Preview shows the video as it was until the new one is made.) When the picture
         isn't in the video, the line stays where it was, at the same shot."""
         p, now = self.player, self._spans
-        mode = p.covered if p.mode == "compare" else p.mode
         at, was = self._line
-        x = next((x for x in now if x.shot is self._playing), None) if mode == "shot" else None
-        if self._wanted is not None and p.mode != "compare":
+        x = next((x for x in now if x.shot is self._playing), None) if p.mode == "shot" else None
+        if self._wanted is not None:
             at = min(self._wanted[0], now[-1].end if now else 0.0)      # (under the mouse, which is ahead of the picture)
-        elif mode == "preview" and self._shown is not None:
+        elif p.mode == "preview" and self._shown is not None:
             at = edits.same_place(p.place, self._shown.spans, now)
         elif x is not None:
             at = min(max(x.start + (p.place - x.clip_from) / x.speed, x.start), x.end)
@@ -3912,17 +3951,17 @@ class MainWindow(QMainWindow):
             at = edits.same_place(at, was, now)
         self._line = (at, now)
         self.timeline.set_playhead(at)
-        self.clipbar.set_place(self._in_clip(mode))
+        self.clipbar.set_place(self._in_clip())
         x = edits.span_at(at, now) if at is not None else None
         if x is None:
             self.strip.set_place(None)
         else:
             self.strip.set_place(x.shot, (at - x.start) / max(x.end - x.start, 0.01), follow=p.preview_playing)
 
-    def _in_clip(self, mode: str | None) -> float | None:
+    def _in_clip(self) -> float | None:
         """Where in the chosen shot's clip the picture is that is shown, by itself or in the Preview; None when it is of
         another shot."""
-        s, at = self.selected, self.player.place
+        s, at, mode = self.selected, self.player.place, self.player.mode
         if s is None:
             return None
         if mode == "shot":
@@ -3958,16 +3997,14 @@ class MainWindow(QMainWindow):
         (t, shot), p = self._wanted, self.player
         x = next((x for x in self._spans if x.shot is shot), None)
         whole = p.mode == "preview" and self._shown is not None
-        if x is not None and not (now or whole or p.mode == "compare" or p.takes(proxies.proxy_path(shot.clip))):
+        if x is not None and not (now or whole or p.takes(proxies.proxy_path(shot.clip))):
             self._look_due.start(10)
             return
         self._wanted = None
         if x is None:                           # (it was left out meanwhile)
             return
         if shot is not self.selected:
-            self._select(shot, play=p.mode == "compare")
-        if p.mode == "compare":
-            return
+            self._select(shot)
         if whole:
             p.look(edits.same_place(t, self._spans, self._shown.spans))
         else:
@@ -4030,13 +4067,14 @@ class MainWindow(QMainWindow):
         s = self.selected
         if s is None or not proxies.ready(s.clip):
             return
-        if self.player.mode == "compare":
-            self.player.end_compare()
         self.player.show_still(proxies.proxy_path(s.clip), a, b, a if bar == "start" else max(a, b - LAST_PICTURE),
                                f"Another part of {short_name(s.clip)}, {mmss(a, True)} – {mmss(b, True)}: "
                                "let go to add it to the video", rate=s.speed)
         self._show_window(s)
-        self.player.video.set_steadied(None)    # (it is no shot yet)
+        new = edits.another_part(s, a, b)       # (it is no shot yet: nothing is set for it, and it isn't steadied)
+        new.auto_light = s.auto_light
+        self.player.video.set_steadied(None)
+        self.player.set_look(*self._look_of(new), "a part")
 
     def _add_part(self, a, b):
         """The user chose another part of the selected shot's clip: a shot of its own."""
@@ -4101,13 +4139,13 @@ class MainWindow(QMainWindow):
             return
         s.exposure = v / 10
         self.refresh()
-        self._compare_soon()
+        self.change_timer.start()
 
     def _bright_reset(self):
         if self.selected is not None:
             self.selected.exposure = None
             self.refresh()
-            self._compare_soon()
+            self.change_timer.start()
 
     def _show_blacks(self):
         s, e = self.selected, self.edit
@@ -4129,7 +4167,7 @@ class MainWindow(QMainWindow):
         s.blacks = v / 100
         self._show_blacks()
         self.settle_timer.start()
-        self._compare_soon()
+        self.change_timer.start()
 
     def _show_warm(self):
         s, e = self.selected, self.edit
@@ -4151,7 +4189,7 @@ class MainWindow(QMainWindow):
         s.warmth = v / 20
         self._show_warm()
         self.settle_timer.start()
-        self._compare_soon()
+        self.change_timer.start()
 
     # ------------------------------------------------------------------ the sound of a single shot
     def _any_sound(self) -> bool:
@@ -4307,10 +4345,7 @@ class MainWindow(QMainWindow):
         self._by_hand(s, lambda: edits.set_speed_by_hand(e, s, v))
         if not play:
             return
-        if p.mode == "compare":
-            self._compare(s)
-        else:
-            self._show_shot(s, go_on=on)        # (played from its start, unless it is playing already)
+        self._show_shot(s, go_on=on)            # (played from its start, unless it is playing already)
 
     def _speed_reset(self):
         self._set_speed(self.selected, None)
@@ -4545,16 +4580,24 @@ class MainWindow(QMainWindow):
             self.edit.grade = grade
             if show:
                 self.settle_timer.start()
-                self._compare_soon()
+                self.change_timer.start()
 
-    def _compare_soon(self):
-        """Shows the change on the before/after picture, unless the Preview is playing (it is then
-        made again by itself)."""
-        if self.edit is not None and not self.player.preview_playing:
-            self.compare_timer.start()
+    def _show_change(self):
+        """Shows at once what was changed in how the picture looks. A shot in the player gets it as it is. The Preview has to
+        be made again for it: unless it is playing, the shot is shown before and after meanwhile."""
+        p, e = self.player, self.edit
+        if e is None or not e.shots:
+            return
+        if p.stands_in and self._waits is not None:
+            self._stand_in(*self._waits)
+        elif p.mode == "shot":
+            self._as_in_video()
+        elif not p.preview_playing:
+            p.set_comparing(True)
+            self._compare(self._compared_shot())
 
     def _compared_shot(self) -> edits.EditShot | None:
-        """The shot for the before/after picture: the one selected, or the one the Preview is at."""
+        """The shot to show before and after: the one selected, or the one the Preview is at."""
         e = self.edit
         if e is None or not e.shots:
             return None
@@ -4594,6 +4637,18 @@ class MainWindow(QMainWindow):
             stops += float(hold.at(np.array([t]))[0])
         return looks.picture(im, s.clip.colour, self.grade, stops, black, s.warmth, hold is not None, s.blacks)
 
+    def _look_of(self, s: edits.EditShot) -> tuple:
+        """What each of a shot's pictures gets while it plays, to be as it will be in the video; and what tells that from
+        what other shots get."""
+        stops, black = s.correction(self.edit.even_light)
+        hold = self._video_hold(s)
+        return (looks.playing(s.clip.colour, self.grade, stops, black, s.warmth, hold, s.blacks, s.start),
+                (s.clip.key, self.grade, stops, black, s.warmth, s.blacks, None if hold is None else (id(hold), s.start)))
+
+    def _look_failed(self, why: str):
+        log.warning("a shot as it is set: %s", why)
+        self._say(f"The shot is shown as it was filmed: what is set for it can't be shown ({why})", 8)
+
     def _measure_pressed(self, on: bool):
         self.settings.setValue("histogram", on)
         if on:
@@ -4605,68 +4660,60 @@ class MainWindow(QMainWindow):
             self.player.histogram.hide()
 
     def _measure(self):
-        """The histogram of the picture that is shown, as it will be in the video. (The Preview and the before/after picture
-        are so already; a shot by itself plays as it was filmed, so what was set for it is put on a small copy.)"""
+        """The histogram of the picture that is shown, which is as it will be in the video."""
         p = self.player
         shown = p.shown() if p.isVisible() and self.edit is not None else None
         if shown is None:
             self._measured = None
             p.histogram.show_levels(None, QRectF())
             return
-        what, at, picture, place = shown
-        s = None if p.mode in ("preview", "compare") else self._waits[0] if p.stands_in and self._waits else self._playing
-        if s is not None and p.mode != "compare":
-            what = what, id(s), s.correction(self.edit.even_light), s.warmth, s.blacks, self.window_at(s), self.grade
+        what, _, picture, place = shown
+        s = None if p.mode == "preview" or p.comparing else self._waits[0] if p.stands_in and self._waits else self._playing
+        if s is not None:                       # (of a tall video's shot, the window that is kept)
+            what = what, self.window_at(s)
         if self._measured == (what, place):
             return                              # (nothing has changed since the last look)
-        try:
-            im = _small(picture())
-            if im is None:
-                return
-            if s is not None:
-                im = self._as_set(self._kept_of(im, s), s, (s.end - s.start) / 2 if at is None else
-                                  min(max(at - s.start, 0.0), s.end - s.start))
-        except (OSError, looks.BadCube) as ex:
-            log.warning("histogram: %s", ex)
+        im = _small(picture())
+        if im is None:
             return
         self._measured = what, place
-        p.histogram.show_levels(looks.levels(im), place)
+        p.histogram.show_levels(looks.levels(im if s is None else self._kept_of(im, s)), place)
 
     def _compare(self, shot: edits.EditShot | None = None):
-        s = shot or self._compared_shot()
-        if s is None:
-            self.player.end_compare()
-            return
-        e = self.edit
-        try:
-            im = self._kept_of(self._still_of(s), s)
-            after = self._as_set(im, s, (s.end - s.start) / 2)
-        except (OSError, looks.BadCube) as ex:
-            log.warning("before/after: %s", ex)
-            self.player.end_compare()
-            self.statusBar().showMessage(f"The before/after picture can't be shown: {ex}", 8000)
-            return
-        n = next((i for i, x in enumerate(e.active(), 1) if x is s), None)
-        self.player.show_compare(_pixmap(im), _pixmap(after),
-                                 f"{f'Shot {n}' if n else 'A shot'} from {short_name(s.clip)}: drag the line to compare  "
-                                 f"·  click another shot to see it the same way")
+        """Shows a shot before and after: the one in the player just goes on so. Instead of the Preview, which has everything
+        in it already, its `shot` is shown (None: the one it is at), standing still, until the button is let go."""
+        p, e = self.player, self.edit
+        if p.mode != "shot" and not p.stands_in:
+            x = edits.span_at(self._line[0] or 0.0, self._spans) if p.mode == "preview" else None
+            s = shot or (x.shot if x is not None else self._compared_shot())
+            if s is None:
+                p.set_comparing(False)
+                return
+            self._over_preview = p.mode == "preview"
+            if s is not self.selected:
+                self._select(s)
+            if x is not None and x.shot is s:   # (at the moment the Preview is at)
+                self._show_shot(s, still="there", at=x.clip_from + (self._line[0] - x.start) * x.speed)
+            else:
+                self._show_shot(s, still="middle", at=(s.start + s.end) / 2)
+        if p.mode == "shot" and self._captioned and self._playing in e.shots:
+            p.caption.setText(self._caption(self._playing))
 
     def _compare_pressed(self, on: bool):
-        if on:
-            self._compare()
-            if self.player.mode != "compare":
-                self.player.end_compare()
+        p = self.player
+        if on and (self.edit is None or not self.edit.shots):
+            p.set_comparing(False)
             return
-        self.compare_timer.stop()
-        play = self.player.resume
-        self.player.end_compare()
-        if self.player.mode == "preview" and self.preview_ready is not None and self._shown is not self.preview_ready:
-            self._show_made(self.preview_ready, play)       # it was made again meanwhile
-        elif play and self.player.source is not None:
-            self.player.toggle()
+        p.set_comparing(on)
+        made = self.preview_ready or self._shown
+        if not on and self._over_preview and made is not None:
+            self._show_made(made, play=p.media.isPlaying(), here=True)
+            return
+        self._compare() if on else p.mode == "shot" and self._captioned and self._playing is not None and \
+            p.caption.setText(self._caption(self._playing))
 
     def _step(self, d: int):
-        """The buttons for the shot before (-1) or after (1), beside a shot played alone or the before/after picture."""
+        """The buttons for the shot before (-1) or after (1), beside a shot played alone."""
         act = self.edit.active() if self.edit is not None else []
         s = self._compared_shot()
         if act:
@@ -4808,11 +4855,20 @@ class MainWindow(QMainWindow):
         self.run_job("follow", lambda job: steady.follow(clip, cancel=job.cancelled), done=done,
                      failed=lambda msg: (log.warning("steady: %s: %s", clip.name, msg), done(None)) if msg else None)
 
-    def _steer(self):
-        """The shot in the player moves as it is steadied in the video."""
-        p = self.player
-        s = self._playing if (p.covered if p.mode == "compare" else p.mode) == "shot" else None
-        st = self._video_steady(s) if s is not None and self.edit is not None else None
+    def _as_in_video(self):
+        """The shot in the player looks and moves as it will in the video."""
+        p, s = self.player, self._playing
+        if p.mode != "shot" or self.edit is None:
+            p.video.set_steadied(None)
+            return
+        if s is None:                           # (something said in a clip, not in the video: only the looks of all of it)
+            clip = self._playing_clip
+            p.video.set_steadied(None)
+            if clip is not None:                # (else another part of a clip is being drawn: see _part_drawn)
+                p.set_look(looks.playing(clip.colour, self.grade), (clip.key, self.grade), "no shot")
+            return
+        p.set_look(*self._look_of(s), id(s))
+        st = self._video_steady(s)
         if st is None or st.pending:
             p.video.set_steadied(None)
             return
@@ -4835,7 +4891,7 @@ class MainWindow(QMainWindow):
         s.steadied = v / 100
         self._show_steadied()
         self._trim_text(s, s.start, s.end)
-        self._steer()
+        self._as_in_video()
         self._follow()
         self.settle_timer.start()
 
@@ -4940,7 +4996,7 @@ class MainWindow(QMainWindow):
 
     def _show_window(self, s: edits.EditShot | None):
         crop = self._crop(s.clip) if s is not None else None
-        self._steer()
+        self._as_in_video()
         if crop is None:
             self.player.video.set_window(None)
         else:
@@ -5019,8 +5075,6 @@ class MainWindow(QMainWindow):
             return
         self._trim_text(s, a, b)
         last = bar == "end"
-        if self.player.mode == "compare":       # (from the before/after picture back to the clip)
-            self.player.end_compare()
         if not proxies.ready(s.clip):
             self._stand_in(s, b if last else a)
             return
@@ -5045,13 +5099,15 @@ class MainWindow(QMainWindow):
             self._by_hand(s, lambda: edits.let_go(s), afresh=True)
 
     def _play_shot(self, shot):
-        if self.player.mode == "compare":      # comparing goes on with the shot clicked
-            self._compare(shot)
-            return
+        self._over_preview = False              # (a shot was asked for, before and after or not)
         self._show_shot(shot)
 
     def _caption(self, shot) -> str:
         """What a shot in the player is."""
+        if self.player.comparing:
+            n = next((i for i, x in enumerate(self.edit.active(), 1) if x is shot), None)
+            return (f"{f'Shot {n}' if n else 'A shot'} from {short_name(shot.clip)}: on the left of the line as filmed, on the "
+                    f"right as in the video  ·  drag the line to compare")
         state = "in the video" if shot.enabled else "not in the video"
         drag = (f"  ·  the {self._video_shape()} video keeps the bright window: drag it to move it"
                 if self._crop(shot.clip) is not None else "")
@@ -5062,7 +5118,7 @@ class MainWindow(QMainWindow):
     def _show_shot(self, shot, still: str = "", at: float | None = None, go_on: bool = False):
         """Plays the shot from its clip's preview copy (from `at` seconds into the clip on, or with `go_on` from where it
         is playing already), or shows one picture of it: its first or last (`still`: "start" or "end"), from which the
-        play button plays all of it, or the one "there", at `at`, from which it plays on."""
+        play button plays all of it (or the one at `at`, in its "middle"), or the one "there", from which it plays on."""
         if not proxies.ready(shot.clip):
             self._stand_in(shot, shot.start if at is None else at)
             return
@@ -5072,7 +5128,7 @@ class MainWindow(QMainWindow):
         self._playing_clip, self._playing, self._captioned = shot.clip, shot, True
         if still:
             last = max(a, b - LAST_PICTURE)
-            at = {"start": a, "end": last}[still] if still != "there" else min(max(a, at), last)
+            at = {"start": a, "end": last}.get(still, min(max(a, at or 0.0), last))
             self.player.show_still(file, a, b, at, self._caption(shot), rate=shot.speed, on=still == "there",
                                    volume=self._loudness(shot))
             self._clip_says(at)
@@ -5086,14 +5142,20 @@ class MainWindow(QMainWindow):
         """The small copy of the shot's clip isn't made yet, so it can't be played: the still nearest to that moment is
         shown instead, and the shot itself as soon as there is a copy."""
         try:
-            picture = _pixmap(self._still_of(shot, at))
+            still = self._still_of(shot, at)
+            try:
+                as_set = self._as_set(still, shot, min(max(at - shot.start, 0.0), shot.end - shot.start))
+            except (OSError, looks.BadCube) as ex:
+                as_set = still
+                self._look_failed(f"{ex}")
+            picture, sides = _pixmap(as_set), tuple(_pixmap(self._kept_of(x, shot)) for x in (still, as_set))
         except OSError as ex:
             log.warning("still: %s", ex)
-            picture = QPixmap()
+            picture, sides = QPixmap(), None
         self._playing_clip = self._playing = None
         self._waits = (shot, at)
         self.player.show_picture(picture, f"A still from {short_name(shot.clip)}. The small copy it is played from is "
-                                          "still being made…")
+                                          "still being made…", sides)
         x = next((x for x in self._spans if x.shot is shot), None)
         if x is not None:
             self._line = (min(max(x.start + (at - x.clip_from) / x.speed, x.start), x.end), self._spans)
@@ -5382,26 +5444,29 @@ class MainWindow(QMainWindow):
         self.preview_wanted = self._preview_due = False
         self._found_over()
         self.preview_ready = self._shown = self._making = None
+        self._over_preview = False
         self._spans, self._line = [], (None, [])
         self.preview_btn.setText("Preview")
 
-    def _show_made(self, made: Made, play: bool | None = None):
+    def _show_made(self, made: Made, play: bool | None = None, here: bool = False):
         """Shows a Preview from the place where one is: where the one before it was, at the beginning of the shot that was
-        being looked at, or where the line on the timeline stands. `play`: whether to play it (None: go on as before)."""
+        being looked at, or where the line on the timeline stands (`here`: there in any case). `play`: whether to play it
+        (None: go on as before)."""
         p = self.player
-        mode = p.covered if p.mode == "compare" else p.mode
         over, x = False, None
-        if mode == "preview" and self._shown is not None:
+        if p.mode == "preview" and self._shown is not None:
             at, over = edits.same_place(p.place, self._shown.spans, made.spans), p.over
             play = p.preview_playing if play is None else play
         elif self._line[0] is not None:         # (a place looked for on the timeline is where one wants to be)
-            x = next((x for x in made.spans if x.shot is self._playing), None) if mode == "shot" and not p.looked else None
+            x = next((x for x in made.spans if x.shot is self._playing), None) \
+                if p.mode == "shot" and not p.looked and not here else None
             at = x.start if x is not None else edits.same_place(self._line[0], self._line[1], made.spans)
         else:
             at = 0.0
         if over and play:
             at, over = 0.0, False               # (it had come to its end: from the beginning)
-        if self._shown is made and mode == "preview" and p.mode != "compare":
+        self._over_preview = False
+        if self._shown is made and p.mode == "preview":
             if play and not p.preview_playing:
                 p.toggle()
             return
@@ -5414,7 +5479,7 @@ class MainWindow(QMainWindow):
         """What is being looked at: which shot (a still can stand in for it), and whether it plays or is compared."""
         p = self.player
         shot = self._waits[0] if p.stands_in and self._waits is not None else self._playing
-        return id(shot), p.mode == "compare" or p.media.isPlaying()
+        return id(shot), p.comparing or p.media.isPlaying()
 
     def _found_over(self):
         """The Preview isn't to play by itself any more (or it does by now)."""
@@ -5621,7 +5686,7 @@ class MainWindow(QMainWindow):
             box.exec()
             if copy is not None and box.clickedButton() is copy:
                 QApplication.clipboard().setText(credit)
-                self.statusBar().showMessage("The music credit is copied: paste it in the video's description.", 10000)
+                self._say("The music credit is copied: paste it in the video's description.", 10)
             elif box.clickedButton() is play:
                 os.startfile(path)
             elif box.clickedButton() is show:
@@ -5633,7 +5698,7 @@ class MainWindow(QMainWindow):
                 self.problem(f"The video could not be made. Your edit is still open, and nothing in it is lost.\n\n{msg}",
                              job.log)
             else:
-                self.statusBar().showMessage("Stopped. Nothing was saved.", 8000)
+                self._say("Stopped. Nothing was saved.", 8)
         job = self.run_job("render", work, progress, done, failed)
 
     def _music_note(self, path, credit: str, about: str) -> str:
@@ -5723,7 +5788,7 @@ class MainWindow(QMainWindow):
                 self.problem(f"The timeline could not be saved. Your edit is still open, and nothing in it is lost.\n\n{msg}",
                              job.log)
             else:
-                self.statusBar().showMessage("Stopped. Nothing was saved.", 8000)
+                self._say("Stopped. Nothing was saved.", 8)
         job = self.run_job("render", work, progress, done, failed)
 
     # ------------------------------------------------------------------ misc
@@ -5753,7 +5818,7 @@ class MainWindow(QMainWindow):
         big, full = self.player.bigger_btn.isChecked(), self.player.full_btn.isChecked()
         self.shots_part.setVisible(not big and not full)
         self.shot_part.setVisible(not big and not full)
-        for w in (self.top_part, self.picture_split.area, self.options_part, self.statusBar()):
+        for w in (self.top_part, self.picture_split.area, self.options_part):
             w.setVisible(not full)
         self.picture_split.whole = big
         self.picture_split.fit()
@@ -5818,6 +5883,19 @@ class MainWindow(QMainWindow):
         self.update_label.setText(text)
         self.update_label.setVisible(bool(text))
         self.update_now_btn.hide()
+        self.news.setVisible(bool(text))
+
+    def _place_news(self, page: int):
+        """The news about an update is on the page that is open: under the buttons of the first one, or beside the edit."""
+        row = self.news_rows.get(page)
+        if row is None:
+            return                             # (while the clips are looked at it waits)
+        for other in self.news_rows.values():
+            other.removeWidget(self.news)
+        row.addWidget(self.news)
+        side = Qt.AlignmentFlag.AlignRight if page == 0 else Qt.AlignmentFlag.AlignLeft
+        self.update_label.setAlignment(side | Qt.AlignmentFlag.AlignVCenter)
+        self.news.setVisible(bool(self.update_label.text()))
 
     def _show_ready(self, ver: str):
         """A new version is downloaded and checked: says so, with "Update now"."""

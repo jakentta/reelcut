@@ -129,6 +129,28 @@ def test_the_video_gets_the_same_grain():
         assert abs(np.corrcoef(a, b)[0, 1]) < 0.05, hdr
 
 
+def test_it_is_the_same_while_a_shot_plays():
+    """`quick`, for every picture of a shot that plays, against the exact way."""
+    img = scene(960, 540)
+    img[180:280, 600:900] = np.linspace(0.6, 1, 300)[None, :, None]          # (and something that gets bright slowly)
+    img = np.round(img * 255).astype(np.uint8)
+    for w, h in ((960, 540), (540, 960)):
+        was = img if w > h else np.ascontiguousarray(np.rot90(img))
+        for g in (Grade(halation=0.4), Grade(glow=0.3), Grade(halation=1, glow=1)):
+            want, got = film.apply(was / np.float32(255), g) * 255, film.quick(was, g).astype(float)
+            added, off = np.abs(want - was), np.abs(got - want)         # (half a step off is what whole numbers cost)
+            most = 7 if g.halation == 1 else 2
+            assert added.max() > 15 and off.mean() < 0.45 and np.percentile(off, 99.5) < most, (g, off.mean(), np.percentile(off, 99.5))
+    flat = np.full((540, 960, 3), 217, np.uint8)                        # a bright sky doesn't turn orange
+    assert np.array_equal(film.quick(flat, Grade(halation=1)), flat)
+    grey, g = np.full((540, 960, 3), 128, np.uint8), Grade(grain=0.6)
+    a, b = film.quick(grey, g, 1).astype(float), film.quick(grey, g, 2).astype(float)
+    exact = film.apply(grey / np.float32(255), g) * 255
+    assert abs(a.std() / exact.std() - 1) < 0.05 and abs(a.mean() - 128) < 0.2, (a.std(), exact.std())
+    assert np.ptp(a, axis=2).max() == 0 and abs(np.corrcoef(a[..., 0].ravel(), b[..., 0].ravel())[0, 1]) < 0.05      # (another every time)
+    assert film.quick(grey, Grade()) is grey
+
+
 def test_every_choice_and_size_can_be_made():
     img = scene(320, 180)
     for i in range(1, 8):

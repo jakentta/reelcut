@@ -25,7 +25,7 @@ copied first, and comes back if the new one can't start. If the PC is switched o
 it is tried again later; should Reelcut not open at all after that, install it once more from this
 page (your edits and settings are kept). Untick "Update automatically" on the first page to
 update by hand instead. **Check for updates**, next to it, looks for a new version straight away
-and downloads it; **Update now** at the bottom of the window then closes Reelcut, installs it and
+and downloads it; **Update now**, which then shows below it, closes Reelcut, installs it and
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
@@ -167,7 +167,12 @@ Wind can make a drone shot shake. Reelcut finds the shots that shake and steadie
 are left exactly as filmed. To steady a shot yourself, click it and tick "Steady this shot" beside its
 yellow bars: it also takes out slower swaying, and "Zoom in" says how far the picture may be zoomed in for
 that (5 % unless you change it, up to 20 %). It is zoomed in no further than it needs. Untick it to leave a
-shot as filmed. The shot plays steadied in the window as well.
+shot as filmed.
+
+A shot you click plays the way it is set: with its brightness, blacks and warmth, the looks and the film texture,
+steadied, and at its own speed. Move a slider while it plays, and you see it change. Press **Before / after** to see
+it as it was filmed on the left of a line and as it will be in the video on the right, also while it plays. You can drag
+the line.
 
 Every slider goes back to where it changes nothing (or to Reelcut's choice) with a double click on it or on its name.
 
@@ -207,8 +212,7 @@ example), each as strong or as faint as you like:
 
 **Film texture** adds what film and old lenses did to a picture: a red-orange edge around bright
 lights, a soft glow, and film grain, with a slider for each. There are sliders for brightness,
-contrast, blacks, saturation, warmth and tint too. A picture of the shot shows it all at once, before and
-after, with a line you can drag between the two. A shot that looks bluer or yellower than the others
+contrast, blacks, saturation, warmth and tint too. The shot in the window shows it all at once. A shot that looks bluer or yellower than the others
 has its own cooler/warmer slider, and one whose dark water or forest looks grey has its own slider for
 the blacks: it draws only the darkest parts down. These are fixed changes of colour that you choose, not AI.
 
@@ -859,7 +863,8 @@ Tests (no clips or AI needed; they work in a throw-away folder, never in your ow
 `tools\test_light.py`, `tools\test_project.py`, `tools\test_paths.py`, `tools\test_sound.py`,
 `tools\test_library.py`, `tools\test_steady.py`, `tools\test_beats.py`, `tools\test_space.py`,
 `tools\test_hold.py`, `tools\test_shape.py`, `tools\test_colour.py`, `tools\test_looks.py`,
-`tools\test_film.py` (glow and grain: the video gets the same as the before/after picture),
+`tools\test_film.py` (glow and grain: the video gets the same as the window shows),
+`tools\test_as_set.py` (a shot plays in the window with what is set for it, also before and after),
 `tools\test_speed.py`, `tools\test_turned.py` (clips filmed on their side, with small made-up clips),
 `tools\test_player.py` (the player, the yellow bars and the length box, in a window nobody sees),
 `tools\test_open_edit.py` (the open edit is never lost, with a stand-in for the AI),

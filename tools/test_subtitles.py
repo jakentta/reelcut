@@ -175,7 +175,7 @@ def test_the_window():
         assert w._subtitles() == ("file", "picture")
         steps = w.history.at
         w._undo()
-        assert not tab.in_picture.isChecked() and "subtitles in the picture" in w.statusBar().currentMessage()
+        assert not tab.in_picture.isChecked() and "subtitles in the picture" in w.told.text()
         w._redo()
         assert tab.in_picture.isChecked() and w.history.at == steps
 

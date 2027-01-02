@@ -407,14 +407,21 @@ def main() -> int:
     check(w.grade == Grade() and not ticked() and not w.film_box.isChecked() and not on_tab(w.film_rows)
           and not any(on_tab(slider) for _, slider, *_ in w.look_rows.values()), "no look to start with")
     w.look_rows["cinematic"][0].click()
-    wait(lambda: w.player.mode == "compare" and w.player.sides.after is not None, "the before/after picture", 10)
+    if w.player.mode == "shot":                             # (a shot that is shown just changes)
+        w.player.compare_btn.setChecked(True)
+
+    def caught_up():
+        p = w.player
+        return not (w.change_timer.isActive() or w.settle_timer.isActive() or p.as_set._busy or p._awaits
+                    or p.as_set._next is not None or p._still_due.isActive() or p._look_due.isActive())
+    wait(lambda: w.player.comparing and w.player.sides.after is not None and caught_up(), "the before/after picture", 10)
     check(e.grade == Grade.of("cinematic") and w.player.compare_btn.isChecked() and "Shot 4" in w.player.caption.text()
           and differ() > 3, f"ticking Cinematic shows it at once, before and after: {w.player.caption.text()} "
           f"(looks {ticked()}, button {w.player.compare_btn.isChecked()}, colours differ by {differ():.1f})")
 
     def seen():
         """The before/after picture, once it has caught up."""
-        wait(lambda: not w.compare_timer.isActive() and not w.settle_timer.isActive(), "the before/after picture", 10)
+        wait(caught_up, "the before/after picture", 10)
         return w.player.sides.after.toImage()
     one = seen()
     w.look_rows["warm"][0].click()
@@ -442,7 +449,7 @@ def main() -> int:
     w.film_box.click()
     w.grade_sliders["warmth"][0].setValue(60)
     was = differ()
-    wait(lambda: not w.compare_timer.isActive() and not w.settle_timer.isActive(), "the slider", 10)
+    wait(caught_up, "the slider", 10)
     check(abs(w.grade.warmth - 0.6) < 1e-6 and e.grade == w.grade and differ() != was
           and w.grade_sliders["warmth"][1].text() == "+60", "a slider changes it as it moves")
     shot("3-look")
@@ -456,7 +463,7 @@ def main() -> int:
     wait(lambda: not h.isHidden(), "the histogram", 10)
     was = h.levels
     w.blacks.setValue(-80)
-    wait(lambda: h.levels is not was and not w.compare_timer.isActive(), "what the blacks do", 10)
+    wait(lambda: h.levels is not was and h.levels.dark < was.dark and caught_up(), "what the blacks do", 10)
     check(target.blacks == -0.8 and w._video_shots()[3].blacks == -0.8 and h.levels.dark < was.dark
           and abs(h.levels.bright - was.bright) < 0.03, f"the blacks of one shot, down: {was.dark:.0%} -> {h.words()}")
     shot("3-histogram")
@@ -469,8 +476,10 @@ def main() -> int:
     QTest.mouseRelease(sd, Qt.MouseButton.LeftButton)
     check(abs(sd.split - 0.2) < 0.02, "the line between the two can be dragged")
     w.player.next_shot()
-    wait(lambda: not w.compare_timer.isActive(), "", 10)
-    check(w.selected is e.active()[4] and "Shot 5" in w.player.caption.text(), "next goes to the next shot's picture")
+    wait(lambda: w.player.media.isPlaying() and w.player.place > e.active()[4].start + 0.3, "the next shot", 30)
+    check(w.selected is e.active()[4] and "Shot 5" in w.player.caption.text() and w.player.comparing
+          and w.player.stack.currentWidget() is sd, "next plays the next shot, before and after")
+    w.player.media.pause()
     w.grade_reset.click()
     check(w.grade == Grade.of("cinematic") and not w.grade_reset.isEnabled(), "the sliders reset, the look stays")
     cube = args.out / "Golden hour.cube"
@@ -488,10 +497,10 @@ def main() -> int:
     own.click()
     check(w.grade == Grade.of("cinematic") and on_tab(own), "unticked, it is still offered")
     w.look_rows["cinematic"][0].click()
-    wait(lambda: not w.compare_timer.isActive() and not w.settle_timer.isActive(), "", 10)
+    wait(caught_up, "", 10)
     check(w.grade == Grade() and not ticked(), "none ticked: as filmed again")
     w.player.compare_btn.setChecked(False)
-    check(w.player.mode != "compare" and w.player.stack.currentWidget() is not sd, "Before / after switched off")
+    check(not w.player.comparing and w.player.stack.currentWidget() is not sd, "Before / after switched off")
     w._select(None)
 
     # Matching a song with "Keep this length" ticked: the other shots make up for a change made by hand

@@ -55,7 +55,7 @@ from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image
 
 from . import colour, film, light, paths
 
@@ -707,24 +707,56 @@ def levels(im: Image.Image) -> Levels:
 
 
 # --- a picture for the window ---------------------------------------------------------------------------
+SMALL = 25                       # a smaller table, quick enough to follow a slider
+
+
 @functools.lru_cache(maxsize=24)
-def _small_table(grade: Grade, warmth: float, blacks: float = 0.0):
-    """A smaller table, quick enough to follow a slider."""
-    n = 25
-    return ImageFilter.Color3DLUT(n, table(grade, warmth, size=n, blacks=blacks).transpose(2, 1, 0, 3).astype(np.float32).ravel())
+def _small_table(grade: Grade, warmth: float, blacks: float = 0.0) -> np.ndarray:
+    """It lies flat, for cv2.remap: a square for every blue, side by side, with red across and green down."""
+    t = np.clip(table(grade, warmth, size=SMALL, blacks=blacks), 0, 1).astype(np.float32) * 255
+    return np.ascontiguousarray(t.transpose(1, 2, 0, 3).reshape(SMALL, SMALL * SMALL, 3))
+
+
+def recolour(rgb: np.ndarray, kind: str, grade: Grade, stops: float = 0.0, black: float = 0.0, warmth: float = 0.0,
+             held: bool = False, blacks: float = 0.0) -> np.ndarray:
+    """`picture` without film's own effects, on dots from 0 to 255: some 8 ms for one of 960 x 540, so a shot can be seen
+    so while it plays."""
+    import cv2
+    stops += grade.exposure
+    curve = np.arange(256) / 255
+    if (abs(stops) >= 0.01 or black >= 1e-4) and kind in ("hlg", "normal"):
+        curve = np.clip(light.preview_curve(curve, kind, stops, black, held or grade.exposure > 0.01), 0, 1)
+    if grade.neutral and abs(warmth) < 1e-4 and abs(blacks) < 1e-4:
+        out = np.round(curve * 255).astype(np.uint8)
+        return rgb if np.array_equal(out, np.arange(256)) else cv2.LUT(rgb, out)
+    flat = _small_table(replace(grade, exposure=0.0, halation=0.0, glow=0.0, grain=0.0), round(warmth, 3), round(blacks, 3))
+    at = (curve * (SMALL - 1)).astype(np.float32)
+    below = np.minimum(at.astype(int), SMALL - 2)
+    r, g, b = cv2.split(rgb)
+    x, y = cv2.add(cv2.LUT(r, at), cv2.LUT(b, (below * SMALL).astype(np.float32))), cv2.LUT(g, at)
+    up = cv2.LUT(b, (at - below).astype(np.float32))            # how far it is to the next blue
+    lower, upper = (cv2.remap(flat, x + n, y, cv2.INTER_LINEAR) for n in (0, SMALL))
+    return cv2.convertScaleAbs(cv2.blendLinear(lower, upper, 1 - up, up))
 
 
 def picture(im: Image.Image, kind: str, grade: Grade, stops: float = 0.0, black: float = 0.0,
             warmth: float = 0.0, held: bool = False, blacks: float = 0.0) -> Image.Image:
     """A still in normal colour as it will look in the video: the shot's brightness (`stops` and
     `black`, see light.py; `kind` is the clip's colour), then the looks with its own `warmth` and `blacks`,
-    then film's own effects. For the window's before/after picture and its histogram."""
-    stops += grade.exposure
-    if abs(stops) >= 0.01 or black >= 1e-4:
-        if kind in ("hlg", "normal"):
-            curve = light.preview_curve(np.arange(256) / 255, kind, stops, black, held or grade.exposure > 0.01)
-            im = im.point([int(v) for v in np.clip(np.round(curve * 255), 0, 255)] * 3)
-    if not grade.neutral or abs(warmth) >= 1e-4 or abs(blacks) >= 1e-4:
-        im = im.filter(_small_table(replace(grade, exposure=0.0, halation=0.0, glow=0.0, grain=0.0), round(warmth, 3),
-                                    round(blacks, 3)))
-    return film.picture(im, grade)
+    then film's own effects. For a shot that can't be played yet; `playing` is for one that is."""
+    return film.picture(Image.fromarray(recolour(np.asarray(im.convert("RGB")), kind, grade, stops, black, warmth, held, blacks)),
+                        grade)
+
+
+def playing(clip_colour: str, grade: Grade, stops: float = 0.0, black: float = 0.0, warmth: float = 0.0, hold=None,
+            blacks: float = 0.0, start: float = 0.0):
+    """What does the same to every picture of a shot while it plays: a function of its dots and the moment in its clip
+    (seconds). `hold`: how its exposure is held steady (light.Hold), from its `start` on. None: nothing is changed."""
+    if grade == Grade() and abs(stops) < 0.01 and black < 1e-4 and abs(warmth) < 1e-4 and abs(blacks) < 1e-4 and hold is None:
+        return None
+
+    def put(rgb: np.ndarray, t: float) -> np.ndarray:
+        more = float(hold.at(t - start)) if hold is not None else 0.0
+        out = recolour(rgb, clip_colour, grade, stops + more, black, warmth, hold is not None, blacks)
+        return film.quick(out, grade, seed=round(t * 1000) & 0xFFFF)
+    return put

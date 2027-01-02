@@ -7,6 +7,7 @@ import os
 import re
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 # Qt's player reads the small copies on the processor. On the graphics card it sets up a decoder for every file it
@@ -1275,11 +1276,86 @@ class ClipBar(QWidget):
 
 
 # --- the player ------------------------------------------------------------------------------------
+class AsSet(QObject):
+    """Puts what is set for a shot (its brightness, the looks, the film texture) on each of its pictures while it plays.
+    That is done beside the window's own thread, one picture after the other. Those that come meanwhile make place for the
+    newest: on a slow PC some are left out, and the sound doesn't wait."""
+    done = Signal(object)           # (the picture as filmed, as it is set, its moment in the file in seconds)
+    failed = Signal(str)
+    _made = Signal(int, object, object)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.how: Callable[[np.ndarray, float], np.ndarray] | None = None       # (looks.playing)
+        self._next = None           # the picture that comes next, as the player gave it
+        self._last = None           # the one that shows: (as filmed, its moment)
+        self._turn = 0              # (what was asked for before `forget` isn't shown any more)
+        self._busy = False
+        self._pool = ThreadPoolExecutor(1, thread_name_prefix="pictures")
+        self._made.connect(self._ready)
+
+    def forget(self):
+        """Another file: the pictures of this one aren't wanted any more."""
+        self._turn += 1
+        self._next = self._last = None
+        self._busy = False
+
+    def picture(self, frame):
+        self._next = frame
+        self._go()
+
+    def again(self):
+        """The picture that shows, as it is set now."""
+        if self._next is None and self._last is not None:
+            self._next = self._last
+            self._go()
+
+    def _go(self):
+        if self._busy or self._next is None:
+            return
+        new, self._next = self._next, None
+        if not isinstance(new, tuple):
+            new = new.toImage().convertToFormat(QImage.Format.Format_RGB888), new.startTime() / 1e6
+        self._last = new
+        if new[0].isNull():
+            return
+        if self.how is None:
+            self.done.emit((new[0], new[0], new[1]))
+            return
+        self._busy = True
+        self._pool.submit(self._work, self._turn, self.how, *new)
+
+    def _work(self, turn: int, how, image: QImage, at: float):
+        error = None
+        try:
+            w, h = image.width(), image.height()
+            dots = np.frombuffer(image.constBits(), np.uint8).reshape(h, image.bytesPerLine())[:, :3 * w].reshape(h, w, 3)
+            out = np.ascontiguousarray(how(dots, at))
+            made = QImage(out.tobytes(), w, h, 3 * w, QImage.Format.Format_RGB888).copy()
+        except Exception as ex:             # (the user's own .cube file may be gone)
+            made, error = image, f"{ex}"
+        try:
+            self._made.emit(turn, (image, made, at), error)
+        except RuntimeError:                # (the window was closed meanwhile)
+            pass
+
+    def _ready(self, turn: int, made, error):
+        if turn != self._turn:
+            return
+        self._busy = False
+        self.done.emit(made)
+        if error is not None:
+            self.how = None                 # (said once; what comes now is shown as filmed)
+            self.failed.emit(error)
+        self._go()
+
+
 class VideoView(QGraphicsView):
     """The picture. For a tall or square video it shows the window that will be kept, the rest of
     the picture dimmed, and the window can be dragged across (or up and down) with the mouse."""
     moving = Signal(float)          # the window being dragged: where it is (0 = left/top, 1 = right/bottom)
     moved = Signal(float)           # ... and where it was let go
+    changed = Signal()              # another part of the picture is shown, or kept (see part)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -1289,6 +1365,9 @@ class VideoView(QGraphicsView):
         self.frame_.setPen(QPen(Qt.PenStyle.NoPen))
         self.scene().addItem(self.frame_)
         self.item.setParentItem(self.frame_)
+        self.as_set = QGraphicsPixmapItem(self.frame_)      # a shot's picture with what is set for it, over the one as filmed
+        self.as_set.setTransformationMode(Qt.TransformationMode.SmoothTransformation)
+        self.as_set.hide()
         self._steadied: Callable[[float], tuple[float, float, float]] | None = None
         self._time = 0.0                        # of the picture that shows (seconds into its file)
         self.dims = []
@@ -1335,6 +1414,7 @@ class VideoView(QGraphicsView):
         self.item.setPos(0, 0)
         self.item.setSize(r.size())
         self.frame_.setRect(self.picture())
+        self._fit_as_set()
         self.steer()
         self._fit_kept()
         self._show_window()
@@ -1352,11 +1432,44 @@ class VideoView(QGraphicsView):
         if self._steadied is None:
             if not self.item.transform().isIdentity():
                 self.item.setTransform(QTransform())
+                self._fit_as_set()
+                self.changed.emit()
             return
         zoom, x, y = self._steadied(self._time)
         p, room = self.item.boundingRect(), (1 - 1 / zoom) / 2
         self.item.setTransform(QTransform().translate(p.left(), p.top()).scale(zoom, zoom).translate(
             -p.left() - (room + x) * p.width(), -p.top() - (room + y) * p.height()))
+        self._fit_as_set()
+        self.changed.emit()
+
+    def _fit_as_set(self):
+        """It lies just where the picture as filmed does, which it covers."""
+        size, p = self.as_set.pixmap().size(), self.item.boundingRect()
+        if self.as_set.isVisible() and not size.isEmpty() and p.width() > 0:
+            self.as_set.setTransform(QTransform.fromScale(p.width() / size.width(), p.height() / size.height()) *
+                                     QTransform.fromTranslate(p.left(), p.top()) * self.item.transform())
+
+    def show_as_set(self, picture: QPixmap | None, time: float = 0.0):
+        """The picture that shows, with what is set for it, instead of the one that the player draws (None: that one)."""
+        on = picture is not None
+        self.as_set.setPixmap(picture if on else QPixmap())
+        self.as_set.setVisible(on)
+        self.item.setVisible(not on)            # (drawing it as well takes as long again, and nobody sees it)
+        if on:
+            self.steer(time)
+            self._fit_as_set()
+
+    def part(self) -> QRectF:
+        """What of the picture is in the video, as fractions of it: what its steadying and the window leave."""
+        zoom, x, y = self._steadied(self._time) if self._steadied is not None else (1.0, 0.0, 0.0)
+        room = (1 - 1 / zoom) / 2
+        r = QRectF(room + x, room + y, 1 / zoom, 1 / zoom)
+        if self.window_ is None:
+            return r
+        share, at, axis = self.window_
+        if axis == "x":
+            return QRectF(r.left() + r.width() * (1 - share) * at, r.top(), r.width() * share, r.height())
+        return QRectF(r.left(), r.top() + r.height() * (1 - share) * at, r.width(), r.height() * share)
 
     def _fit_kept(self):
         size = QSizeF(self.kept.pixmap().size())
@@ -1370,7 +1483,7 @@ class VideoView(QGraphicsView):
         """The picture stays as it is until `let_picture_go`: while a file opens there would be none, for half a
         second."""
         frame = self.item.videoSink().videoFrame()
-        image = frame.toImage() if frame.isValid() else QImage()
+        image = self.as_set.pixmap().toImage() if self.as_set.isVisible() else frame.toImage() if frame.isValid() else QImage()
         if not image.isNull() and self._steadied is not None:
             zoom, x, y = self._steadied(self._time)
             w, h, room = image.width(), image.height(), (1 - 1 / zoom) / 2
@@ -1410,6 +1523,7 @@ class VideoView(QGraphicsView):
         return QRectF(p.left(), p.top() + (p.height() - h) * at, p.width(), h)
 
     def _show_window(self):
+        self.changed.emit()
         r = self._window_rect()
         if r is None:
             for d in self.dims + [self.edge]:
@@ -1481,18 +1595,33 @@ class CompareView(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.before = self.after = None
+        self.part: Callable[[], QRectF] | None = None       # what of them is in the video (None: all), see VideoView.part
         self.split = 0.5
         self.setCursor(Qt.CursorShape.SplitHCursor)
 
-    def set_pictures(self, before: QPixmap, after: QPixmap):
-        self.before, self.after = before, after
+    def set_pictures(self, before: QPixmap | None, after: QPixmap | None, part: Callable[[], QRectF] | None = None):
+        self.before, self.after, self.part = before, after, part
         self.update()
+
+    def _shown(self) -> QRectF:
+        """What is drawn of the pictures, in their own dots."""
+        size, r = self.before.size(), self.part() if self.part is not None else QRectF(0, 0, 1, 1)
+        return QRectF(r.left() * size.width(), r.top() * size.height(), r.width() * size.width(), r.height() * size.height())
+
+    def hold(self):
+        """What is shown stays as it is until there are other pictures, whatever is set for them."""
+        if self.before is not None and self.part is not None:
+            self.part = lambda r=self.part(): r
+
+    def image(self) -> QImage:
+        """What is seen of it, as it will be in the video."""
+        return self.after.copy(self._shown().toRect()).toImage()
 
     def picture(self) -> QRectF:
         """Where the picture is drawn: as large as fits, in the middle."""
         if self.before is None or self.before.isNull():
             return QRectF()
-        size = QSizeF(self.before.size()).scaled(QSizeF(self.size()), Qt.AspectRatioMode.KeepAspectRatio)
+        size = self._shown().size().scaled(QSizeF(self.size()), Qt.AspectRatioMode.KeepAspectRatio)
         return QRectF((self.width() - size.width()) / 2, (self.height() - size.height()) / 2, size.width(), size.height())
 
     def paintEvent(self, _):
@@ -1504,12 +1633,12 @@ class CompareView(QWidget):
         p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         x = r.left() + r.width() * self.split
-        full = QRectF(self.before.rect())
-        p.drawPixmap(r, self.before, full)
-        p.save()
-        p.setClipRect(QRectF(x, r.top(), r.right() - x, r.height()))
-        p.drawPixmap(r, self.after, full)
-        p.restore()
+        full = self._shown()
+        for picture, a, b in ((self.before, r.left(), x), (self.after, x, r.right())):
+            p.save()
+            p.setClipRect(QRectF(a, r.top(), b - a, r.height()))
+            p.drawPixmap(r, picture, full)
+            p.restore()
         p.setPen(QPen(QColor(255, 255, 255, 220), 2))
         p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
         p.setBrush(QColor(255, 255, 255, 235))
@@ -1817,11 +1946,11 @@ class PictureSplit(QSplitter):
 
 
 class Player(QWidget):
-    """Plays either the Preview of the whole edit or one shot (from its clip's preview copy), or
-    shows one shot's picture before and after its colours are changed."""
+    """Plays either the Preview of the whole edit or one shot, from its clip's preview copy and with what is set for it put
+    on every picture (`set_look`). A shot can be seen before and after that, at either side of a line (`comparing`)."""
     position = Signal(float)        # seconds into the Preview (None when showing one shot)
-    compare = Signal(bool)          # "Before / after" pressed: show it, or go back
-    step = Signal(int)              # previous (-1) or next (1) shot: while comparing, or beside a shot played alone
+    compare = Signal(bool)          # "Before / after" pressed
+    step = Signal(int)              # previous (-1) or next (1) shot, beside a shot played alone
     shot_position = Signal(float)   # seconds into the clip, while one shot plays
     bigger = Signal(bool)           # "Bigger" pressed: more room for the picture, or as it was
     full = Signal(bool)             # "Full screen" pressed, or the picture double-clicked
@@ -1846,6 +1975,12 @@ class Player(QWidget):
         self.video = VideoView()
         self.media.setVideoOutput(self.video.item)
         self.sides = CompareView()
+        self.video.changed.connect(lambda: self.comparing and self.sides.update())
+        self.as_set = AsSet(self)
+        self.as_set.done.connect(self._picture_made)
+        self._look = None               # what the pictures of the shot get, and of which shot it is (see set_look)
+        self._look_due = QTimer(self, singleShot=True, interval=250)
+        self._look_due.timeout.connect(self.as_set.again)
         self.stack.addWidget(self.hint)
         self.stack.addWidget(self.video)
         self.stack.addWidget(self.sides)
@@ -1878,8 +2013,9 @@ class Player(QWidget):
         controls.addWidget(self.time)
         self.compare_btn = QPushButton("Before / after")
         self.compare_btn.setCheckable(True)
-        self.compare_btn.setToolTip("A picture from the shot, as filmed and as it will be in the video: "
-                                    "its brightness, the looks, the film texture and the colour sliders")
+        self.compare_btn.setToolTip("The shot as it was filmed on the left of a line, and as it will be in the video on the "
+                                    "right: its brightness, the looks, the film texture and the colour sliders.\n"
+                                    "It can be played so, and the line can be dragged.")
         self.compare_btn.toggled.connect(self.compare)
         controls.addWidget(self.compare_btn)
         self.levels_btn = QPushButton("Histogram")
@@ -1914,9 +2050,11 @@ class Player(QWidget):
         lay.addWidget(self.caption)
         lay.addLayout(controls)
 
-        self.mode = None            # "preview", "shot" or "compare"
-        self._covered = None        # while comparing: (mode, what was shown, its caption)
-        self.resume = False         # comparing ended with the play button: play on
+        self.mode = None            # "preview" or "shot"
+        self.comparing = False      # a shot is shown before and after
+        self._sides = None          # a still that stands in for a shot, before and after
+        self._pair = None           # the picture of the shot that shows: as filmed, as it is set, its moment
+        self._awaits = False        # a file was opened: its picture at the place wanted hasn't come yet
         self.marks: list[float] = []
         self.window_ = (0.0, 0.0)   # the shot's start and end, in "shot" mode
         self._from = 0.0            # where in it playing begins, when its file has just opened
@@ -1934,7 +2072,7 @@ class Player(QWidget):
         self._aim: float | None = None          # ... it has opened: where it is on its way to
         self._tries = 0
         self._kept_due = QTimer(self, singleShot=True, interval=4000)   # (the last picture is never kept for good)
-        self._kept_due.timeout.connect(self.video.let_picture_go)
+        self._kept_due.timeout.connect(self._await_no_more)
         for w in (self.stack, self.hint, self.video.viewport(), self.sides):
             w.installEventFilter(self)
         self.media.positionChanged.connect(self._position)
@@ -1967,15 +2105,18 @@ class Player(QWidget):
 
     def shown(self) -> tuple[object, float | None, Callable[[], QImage], QRectF] | None:
         """The picture that is to be seen: what tells it from others, where in its file it is (seconds; None for a still),
-        what gives the picture itself (while comparing: as it will be in the video), and where it lies. None: there is none."""
+        what gives the picture itself (as it will be in the video), and where it lies. None: there is none."""
         what = self.stack.currentWidget()
         if what is self.sides and self.sides.after is not None:
-            return self.sides.after.cacheKey(), None, self.sides.after.toImage, self.sides.picture()
+            return self.sides.after.cacheKey(), None, self.sides.image, self.sides.picture()
         if what is not self.video:
             return None
         kept = self.video.kept
         if kept.isVisible():
             return kept.pixmap().cacheKey(), None, kept.pixmap().toImage, kept.sceneBoundingRect()
+        as_set = self.video.as_set
+        if as_set.isVisible():
+            return as_set.pixmap().cacheKey(), self.video._time, as_set.pixmap().toImage, self.video.picture()
         frame = self.video.item.videoSink().videoFrame()
         if not frame.isValid():
             return None
@@ -2014,11 +2155,6 @@ class Player(QWidget):
         """Whether a picture from this file can be asked for now: from the one that is open, or when that one has
         shown its first. (Opening each takes Qt's player a moment: one after the other, or none is ever seen.)"""
         return self.source == path or self._pending is None and not self._still_due.isActive()
-
-    @property
-    def covered(self) -> str | None:
-        """What is under the before/after picture: "preview", "shot" or None."""
-        return self._covered[0] if self.mode == "compare" else None
 
     def show_preview(self, path: Path, marks: list[float], at: float = 0.0, play: bool = True, over: bool = False):
         """The whole video, from `at` on. `over`: it has played to its end, and its last picture shows."""
@@ -2065,8 +2201,7 @@ class Player(QWidget):
         if self.source != path:
             self._load(path, at, False, rate, volume)
         else:
-            self._set_comparing(False)
-            self.stack.setCurrentWidget(self.video)
+            self._show_view()
             self.media.setPlaybackRate(rate)
             self.audio.setVolume(volume)
             self._duration(self.media.duration())
@@ -2094,13 +2229,16 @@ class Player(QWidget):
         tenths = self.mode == "shot"
         self.time.setText(f"{mmss(at - a, tenths)} / {mmss(b - a, tenths)}")
 
-    def show_picture(self, picture: QPixmap, caption: str):
-        """A picture that stands in for a shot which can't be played yet."""
+    def show_picture(self, picture: QPixmap, caption: str, sides: tuple[QPixmap, QPixmap] | None = None):
+        """A picture that stands in for a shot which can't be played yet. `sides`: what of it is in the video, as filmed and
+        as it will be there."""
+        comparing = self.comparing and sides is not None
         self.release()                      # (nothing plays on behind it)
         self.stands_in = True
         self.video.show_picture(picture)
-        self.stack.setCurrentWidget(self.video)
+        self._sides = sides
         self.caption.setText(caption)
+        self.set_comparing(comparing)
 
     def _show_at(self, at: float):
         """One picture after the other: the next is asked for when the last one has come. Asked for
@@ -2125,12 +2263,18 @@ class Player(QWidget):
             self.media.pause()                  # a file just opened shows nothing until it plays or waits
 
     def _frame_came(self, frame):
-        if frame.isValid():
-            self.video.steer(frame.startTime() / 1e6)
-        if self.video.kept.isVisible() and frame.isValid() and self._pending is None and self.source is not None and \
+        if self._awaits and frame.isValid() and self._pending is None and self.source is not None and \
                 abs(frame.startTime() / 1e6 - self.place) < 1:
+            self._awaits = False
             self._kept_due.stop()
-            QTimer.singleShot(0, self.video.let_picture_go)     # (the new one is there)
+            if self.mode != "shot":
+                QTimer.singleShot(0, self.video.let_picture_go)     # (the new one is there)
+        if frame.isValid() and self.mode == "shot":
+            if not self._awaits:                # (else it is the old file's, or the new one's first)
+                self._look_due.stop()
+                self.as_set.picture(frame)
+        elif frame.isValid():
+            self.video.steer(frame.startTime() / 1e6)
         if self._aim is not None and frame.isValid() and not self.media.isPlaying():    # (standing still)
             QTimer.singleShot(0, lambda at=frame.startTime() / 1e6: self._came_to(at))      # (no place is told then)
         if self._still_due.isActive():
@@ -2146,42 +2290,71 @@ class Player(QWidget):
     def preview_playing(self) -> bool:
         return self.mode == "preview" and self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState
 
-    def show_compare(self, before: QPixmap, after: QPixmap, caption: str):
-        """A shot's picture before and after, instead of what was shown (end_compare brings it back)."""
-        if self.mode != "compare":
-            self._covered = (self.mode, self.stack.currentWidget(), self.caption.full)
-            self.media.pause()
-            self.mode = "compare"
-        self.sides.set_pictures(before, after)
-        self.stack.setCurrentWidget(self.sides)
-        self.caption.setText(caption)
-        self._set_comparing(True)
+    def _await_no_more(self):
+        """The picture that was waited for didn't come: whatever comes is shown."""
+        self._awaits = False
+        self.video.let_picture_go()
 
-    def end_compare(self):
-        if self.mode == "compare":
-            self.mode, what, caption = self._covered
-            self.stack.setCurrentWidget(what)
-            self.caption.setText(caption)
-        self._set_comparing(False)
+    def set_look(self, how: Callable[[np.ndarray, float], np.ndarray] | None, key, shot):
+        """What the pictures of the shot that is shown get (looks.playing; None: nothing). `key` tells it from others, and
+        `shot` whether it is another one: then the picture that still shows, of the one before, stays as it is."""
+        if self._look == (shot, key):
+            return
+        same, self._look = self._look is not None and self._look[0] == shot, (shot, key)
+        self.as_set.how = how
+        if same:
+            self.as_set.again()
+        else:
+            self._look_due.start()              # (if no new picture comes, it was the same one)
 
-    def _set_comparing(self, on: bool):
+    def _picture_made(self, made):
+        """A picture of the shot has what is set for it."""
+        if self.mode != "shot" or self._awaits:
+            return
+        self._pair = made
+        self.video.show_as_set(QPixmap.fromImage(made[1]), made[2])
+        self.video.let_picture_go()
+        if self.comparing:
+            self.sides.set_pictures(QPixmap.fromImage(made[0]), self.video.as_set.pixmap(), self.video.part)
+            self._show_view()
+
+    def _show_view(self):
+        """A shot lies on top, or the same before and after as soon as there is a picture of it."""
+        self.stack.setCurrentWidget(self.sides if self.comparing and self.sides.before is not None else self.video)
+
+    def set_comparing(self, on: bool):
+        """A shot before and after, at either side of a line, playing or not; or only as it will be in the video."""
         self.compare_btn.blockSignals(True)
         self.compare_btn.setChecked(on)
         self.compare_btn.blockSignals(False)
-        self.slider.setEnabled(not on)
-        self.time.setEnabled(not on)
+        if not on:
+            self.sides.set_pictures(None, None)
+        elif self.stands_in and self._sides is not None:
+            self.sides.set_pictures(*self._sides)
+        elif not self.comparing and self.mode == "shot" and self._pair is not None:
+            self.sides.set_pictures(QPixmap.fromImage(self._pair[0]), QPixmap.fromImage(self._pair[1]), self.video.part)
+        self.comparing = on
+        if self.mode == "shot" or self.stands_in:
+            self._show_view()
 
     def _load(self, path: Path, at: float, play: bool, rate: float = 1.0, volume: float = 1.0):
         self._finished = self._on = self.stands_in = False
         self._still = self._next_still = self._aim = None
         self._still_due.stop()
-        self._set_comparing(False)
+        if self.mode != "shot":
+            self.comparing = False
+        self.set_comparing(self.comparing)
         self.media.setPlaybackRate(rate)          # a shot at its own speed (and its pitch); the Preview has it built in
         self.audio.setVolume(volume)              # ... and so for how loud it is
-        self.stack.setCurrentWidget(self.video)
+        self._show_view()
         if self.source != path:
             self.video.keep_picture()
+            self.sides.hold()
             self._kept_due.start()
+            self._awaits, self._look, self._pair = True, None, None
+            self.as_set.forget()
+            if self.mode != "shot":
+                self.video.show_as_set(None)
             self.source = path
             self._pending = (at, play)
             # Stop first: switching files while playing leaves Qt's player stuck at the start.
@@ -2225,13 +2398,17 @@ class Player(QWidget):
         self._finished = self._on = self.stands_in = False
         self._still_due.stop()
         self._kept_due.stop()
+        self._look_due.stop()
+        self._awaits, self._look, self._pair, self._sides = False, None, None, None
+        self.as_set.forget()
         self.video.let_picture_go()
+        self.video.show_as_set(None)
         self.media.stop()
         self.media.setSource(QUrl())
         self.source = None
         self.mode = None
         self.said.clear()
-        self._set_comparing(False)
+        self.set_comparing(False)
         self.video.set_window(None)
         self.video.set_steadied(None)
         self.stack.setCurrentWidget(self.hint)
@@ -2264,11 +2441,6 @@ class Player(QWidget):
             self.audio.setVolume(volume)
 
     def toggle(self):
-        if self.mode == "compare":           # play: back to the Preview or the shot, playing
-            self.resume = True
-            self.compare_btn.setChecked(False)
-            self.resume = False
-            return
         if self.media.playbackState() == QMediaPlayer.PlaybackState.PlayingState:
             self.media.pause()
             return
@@ -2299,7 +2471,7 @@ class Player(QWidget):
 
     def prev_shot(self):
         # (A shot played alone begins again first, when it has played a little.)
-        if self.mode == "compare" or self.mode == "shot" and self.place < self.window_[0] + 1:
+        if self.stands_in or self.mode == "shot" and self.place < self.window_[0] + 1:
             self.step.emit(-1)
             return
         if self.mode == "preview":
@@ -2309,7 +2481,7 @@ class Player(QWidget):
             self._go_to(self.window_[0])
 
     def next_shot(self):
-        if self.mode in ("compare", "shot"):
+        if self.stands_in or self.mode == "shot":
             self.step.emit(1)
             return
         if self.mode == "preview":
@@ -2339,7 +2511,7 @@ class Player(QWidget):
             self.time.setText(f"{mmss(at)} / {mmss(d / 1000)}")
 
     def _position(self, ms):
-        if self.mode == "compare" or self._pending is not None:     # (another file is opening: this is the old one's)
+        if self._pending is not None:           # (another file is opening: this is the old one's)
             return
         t = ms / 1000
         if not self._came_to(t):

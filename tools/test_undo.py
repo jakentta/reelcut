@@ -203,7 +203,7 @@ def in_the_window():
         now = everything(w)
         assert now == before, (what, "undo", differ(now, before))
         assert h.at == n and w.redo_btn.isEnabled() and words in w.redo_btn.toolTip(), (what, w.redo_btn.toolTip())
-        assert words in w.statusBar().currentMessage(), w.statusBar().currentMessage()
+        assert words in w.told.text(), w.told.text()
         w.redo_btn.click()
         base.wait(calm, what)
         now = everything(w)
@@ -353,7 +353,7 @@ def in_the_window():
     first = everything(w)
     assert first == done[0][1], differ(first, done[0][1])
     press(Qt.Key.Key_Z)
-    assert "Nothing more" in w.statusBar().currentMessage() and h.at == 0
+    assert "Nothing more" in w.told.text() and h.at == 0
     for i in range(n):
         press(Qt.Key.Key_Y) if i % 2 else press(Qt.Key.Key_Z, CTRL | SHIFT)
     base.wait(calm, "all of it")
@@ -374,7 +374,7 @@ def in_the_window():
     assert w.title_edit.text() == "Lake"
     w._toggle_shot(w.edit.active()[0])
     press(Qt.Key.Key_Z)                                  # (the focus is still in the title)
-    assert w.title_edit.text() == "Lake" and h.at == n + 1 and "leaving out" in w.statusBar().currentMessage()
+    assert w.title_edit.text() == "Lake" and h.at == n + 1 and "leaving out" in w.told.text()
     w.option_tabs.setCurrentIndex(0)
     was, at = w.target_box.time(), h.at
     w.target_box.setFocus()

@@ -28,7 +28,7 @@ from PySide6.QtCore import QPoint, QRectF, Qt  # noqa: E402
 from PySide6.QtGui import QFont, QFontMetricsF, QPainter, QPalette  # noqa: E402
 from PySide6.QtTest import QTest  # noqa: E402
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSpinBox, QComboBox, QLabel, QLineEdit, QScrollArea,  # noqa: E402
-                               QStackedLayout, QTabBar, QWidget)
+                               QStackedLayout, QStatusBar, QTabBar, QWidget)
 from test_undo import make_song  # noqa: E402
 
 from reelcut import askbox, finder, library, sound, space, spacebox, steady  # noqa: E402
@@ -165,6 +165,64 @@ def look(w, what: str, sizes=SIZES):
 
 
 # --- the pages --------------------------------------------------------------------------------------------------
+def where(*ws) -> list:
+    return [(x.mapTo(x.window(), QPoint(0, 0)), x.size()) for x in ws]
+
+
+def what_is_said(w):
+    """What was undone, how far the copies are and the news about an update: each where there is room for it. The pages have
+    the whole window, and no button moves away from under the mouse."""
+    buttons = w.preview_btn, w.make_btn, w.undo_btn
+    for size in SIZES:
+        w.resize(*size)
+        events()
+        assert w.pages.size() == w.size() and not w.findChildren(QStatusBar), (size, w.pages.size(), w.size())
+        assert w.told.isHidden() and w.news.isHidden(), (w.told.text(), w.update_label.text())
+        was, picture = where(*buttons), w.player.stack.height()
+        w._say("Undone: the brightness of shot 12, and a few words more than there usually are to say about it")
+        w._show_ready("9.9.9")
+        events()
+        assert w.told.isVisible() and w.news.isVisible() and w.update_now_btn.isVisible()
+        assert where(*buttons) == was and w.player.stack.height() == picture, (size, was, where(*buttons))
+        assert w.told.mapTo(w, QPoint(0, w.told.height())).y() <= was[0][0].y(), (size, "over the buttons")
+        wrong = faults(w)
+        assert not wrong, (size, wrong)
+        if PICTURES:
+            w.grab().save(str(PICTURES / f"what is said-{size[0]}.png"))
+        w._say("", 0)
+        w._update_news("")
+        base.wait(lambda: w.told.isHidden() and w.news.isHidden(), "nothing left to say")
+    # The copies: nothing is said of what is done at once, and it gives way to what was undone.
+    w._keep_telling("Making preview copies of the clips: 1 of 3")
+    w._keep_telling("")
+    assert w.told.isHidden()
+    base.wait(lambda: not w.told_timer.isActive(), "a moment")
+    assert w.told.isHidden(), w.told.text()
+    w._keep_telling("Making preview copies of the clips: 1 of 3")
+    base.wait(lambda: w.told.isVisible() and "1 of 3" in w.told.text(), "how far the copies are")
+    w._say("Undone: the style", 0.3)
+    w._keep_telling("Making preview copies of the clips: 2 of 3")
+    assert "Undone" in w.told.text()
+    base.wait(lambda: "2 of 3" in w.told.text(), "the copies again")
+    w._keep_telling("")
+    assert w.told.isHidden()
+    # The news goes along to the first page, and nothing there moves for it.
+    w._show_ready("9.9.9")
+    w.pages.setCurrentIndex(0)
+    events()
+    assert w.news.isVisible() and w.about.isVisible() and "Reelcut" in w.about.text()
+    was = where(w.go_btn, w.check_btn, w.clip_list)
+    w._update_news("")
+    events()
+    assert w.news.isHidden() and where(w.go_btn, w.check_btn, w.clip_list) == was, (was, where(w.go_btn, w.check_btn, w.clip_list))
+    w.pages.setCurrentIndex(2)
+    w._show_ready("9.9.9")
+    events()
+    assert w.news.isVisible() and w.options_part.isAncestorOf(w.news)
+    w._update_news("")
+    print("ok   what is said has no bar of its own, and nothing moves for it")
+
+
 def first_page(w, clips):
     look(w, "nothing yet")
     w._add_paths(clips)
@@ -182,7 +240,11 @@ def first_page(w, clips):
         x.show()
     w.clip_summary.setText("<b>33 clips</b>, 34 minutes of footage. The AI has seen 21 of them before and won't look at those "
                            "again. For the other 12 it needs about 12 minutes on this graphics card." + w.clip_summary.text())
+    w._update_news("Could not reach GitHub to look for a new version. Check the internet connection and try again.")
     look(w, "a full first page")
+    w._show_ready("9.9.9")
+    look(w, "an update is ready")
+    w._update_news("")
     for c in w.clips.values():
         c.log = ""
     w.skipped_notes = []
@@ -202,15 +264,23 @@ def the_histogram(w, s):
     base.wait(lambda: p.over and not h.isHidden(), "the histogram of a shot by itself")
     was = h.levels
     w.blacks.setValue(-100)
-    base.wait(lambda: p.mode == "compare" and h.levels is not was and h.levels.dark < was.dark, "what the blacks do")
+    base.wait(lambda: h.levels is not was and h.levels.dark < was.dark, "what the blacks do")
+    assert p.mode == "shot" and not p.comparing             # (the shot itself shows it)
     w.grade_sliders["exposure"][0].setValue(10)
     now = h.levels
     base.wait(lambda: h.levels is not now and h.levels.bright > now.bright, "what the brightness does")
     w.grade_reset.click()
+    now = h.levels
+    base.wait(lambda: h.levels is not now and h.levels.bright < now.bright, "that it was put back")
+    p.compare_btn.click()
+    base.wait(lambda: p.stack.currentWidget() is p.sides, "before and after")
+    look(w, "before and after")
     p.compare_btn.click()
     now = h.levels
-    base.wait(lambda: p.mode == "shot" and h.levels is not now, "the shot itself again")
+    w._select(s, play=True)
+    base.wait(lambda: p.media.isPlaying() and h.levels is not now, "the shot while it plays")
     assert h.levels.dark < was.dark, "what is set for it isn't seen while it plays"
+    base.wait(lambda: p.over, "its end")
     was = w.size()
     for size in SIZES:                          # beside the picture where there is room, else in a corner of it
         w.resize(*size)
@@ -226,9 +296,8 @@ def the_histogram(w, s):
     events()
     w.blacks_reset.click()
     assert s.blacks == 0 and "as filmed" in w.blacks_label.text()
-    base.wait(lambda: p.mode == "compare", "what that does")
-    p.compare_btn.click()
-    base.wait(lambda: p.mode == "shot", "the shot")
+    now = h.levels
+    base.wait(lambda: h.levels is not now and h.levels.dark > now.dark, "what that does")
     print("ok   the histogram of a shot, with its blacks down and the video brighter")
 
 
@@ -481,7 +550,7 @@ def as_it_was_left():
     events()
     assert w.isFullScreen() and w.close()
     w = another()
-    assert not w.isFullScreen() and (w.width(), w.height()) == (1700, 800) and w.statusBar().isVisible(), w.size()
+    assert not w.isFullScreen() and (w.width(), w.height()) == (1700, 800) and not w.options_part.isHidden(), w.size()
     w.showMinimized()
     events()
     assert w.close()
@@ -508,6 +577,7 @@ if __name__ == "__main__":
         look(w, "at work", [(WIDE, 912), (1024, 480)])
         base.wait(lambda: w.pages.currentIndex() == 2 and base.quiet(w), "the review page", 240)
         edit_page(w)
+        what_is_said(w)
         a_low_window(w)
         the_boxes(w)
         assert w.close()

@@ -58,7 +58,7 @@ def main():
     w.resize(2293, 912)
     events()
     p = w.player
-    small, parts = p.stack.height(), (w.top_part, w.shots_part, w.timeline, w.shot_part, w.options_part, w.statusBar())
+    small, parts = p.stack.height(), (w.top_part, w.shots_part, w.timeline, w.shot_part, w.options_part)
     assert all(x.isVisible() for x in parts)
     p.bigger_btn.click()
     events()

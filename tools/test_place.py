@@ -439,10 +439,15 @@ def looking_through(w):
     assert abs(p.place / w.edit.total() - 0.6) < 0.02 and not p.media.isPlaying() and abs(tl.playhead - p.place) < 0.05
     # A part of the same shot, before and after its colours: the shot under the mouse is compared.
     p.compare_btn.click()
+    assert p.mode == "shot" and p.comparing and not p.media.isPlaying()
     QTest.mouseClick(tl, left, no_key, at(middle(4)))
-    assert p.mode == "compare" and w.selected is act[4] and "Shot 5 from" in p.caption.text()
+    assert p.comparing and w.selected is act[4] and "Shot 5 from" in p.caption.text()
+    base.wait(lambda: p.media.isPlaying() and tl.playhead > middle(4) + 0.2, "playing on", 5)
+    p.media.pause()
+    drag(middle(4), middle(2))
+    assert p.comparing and w.selected is act[2] and "Shot 3 from" in p.caption.text()
     p.compare_btn.click()
-    assert p.mode == "preview" and not p.media.isPlaying()
+    assert p.mode == "preview" and not p.comparing and not p.media.isPlaying() and abs(p.place - middle(2)) < 0.1
     print("ok   dragging along the timeline looks through the video, from clip to clip or in the Preview")
 
 

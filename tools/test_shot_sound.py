@@ -171,7 +171,7 @@ def main():
     assert strip.sounds[id(noise)] == (1.4, True) and "140 %" in said.text() and "set by you" in said.text(), said.text()
     assert w.history.at == steps + 1, w.history.at - steps
     w._undo()
-    assert f"the sound of shot {n}" in w.statusBar().currentMessage(), w.statusBar().currentMessage()
+    assert f"the sound of shot {n}" in w.told.text(), w.told.text()
     noise, talks = shot(2), shot(1)
     assert (noise.sound, noise.volume) == (None, None) and shows() == (0.0, "off", False)
     w._redo()
