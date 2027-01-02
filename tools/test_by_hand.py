@@ -276,7 +276,7 @@ def test_a_new_style_keeps_what_you_set():
     a, b, c, d = act[1], act[4], act[6], act[7]
     pull(old, a, a.start + 1.0, a.end + 2.5)
     edit.by_hand(old, b, lambda: setattr(b, "user", False))
-    c.exposure, c.warmth, c.sound, c.volume = 0.7, 0.4, "all", 0.35
+    c.exposure, c.warmth, c.blacks, c.sound, c.volume = 0.7, 0.4, -0.2, "all", 0.35
     edit.by_hand(old, d, lambda: edit.set_speed_by_hand(old, d, 0.5))
     mine = (a.start, a.end)
     # The same clips, picked again for shorter shots: other shots, a little beside the old ones.
@@ -289,7 +289,7 @@ def test_a_new_style_keeps_what_you_set():
     assert len(kept) == 1 and (kept[0].start, kept[0].end) == mine
     assert not [s for s in new.active() if s.clip is b.clip and s.kind == "pick"]
     c2 = next(s for s in new.shots if s.clip is c.clip and s.kind == "pick")
-    assert (c2.exposure, c2.warmth, c2.sound, c2.volume) == (0.7, 0.4, "all", 0.35) and c2.user is None
+    assert (c2.exposure, c2.warmth, c2.blacks, c2.sound, c2.volume) == (0.7, 0.4, -0.2, "all", 0.35) and c2.user is None
     assert next(s for s in new.shots if s.clip is d.clip and s.kind == "pick").speed_set == 0.5
     assert abs(new.total() - 40) < 0.05 and len(new.shots) == len(old.shots)
 

@@ -116,11 +116,13 @@ def test_the_colour_look_is_kept_and_older_edits_had_none():
     e = make(4)
     e.grade = Grade.of(("cinematic", 0.6), "warm", contrast=0.2, exposure=-0.3, grain=0.3)
     e.active()[1].warmth = -0.35                   # one shot made cooler
+    e.active()[2].blacks = -0.4                    # ... and one with its blacks drawn down
     with tempfile.TemporaryDirectory() as d:
         saved = save_and_load(e, Path(d))
         assert saved.grade == e.grade and [v.get("warmth") for v in saved.video_shots] == [None, None, None, None]
         again, _ = project.restore(make(4), [s.clip for s in e.shots], saved, found_all(saved))
         assert again.grade == e.grade and [s.warmth for s in again.active()] == [0.0, -0.35, 0.0, 0.0]
+        assert [s.blacks for s in again.active()] == [0.0, 0.0, -0.4, 0.0]
         data = json.loads(saved.path.read_text(encoding="utf-8"))
         data["look"] = {"look": "cinematic", "strength": 0.6, "tint": 0.1}       # saved when there was one look at a time
         saved.path.write_text(json.dumps(data), encoding="utf-8")
@@ -307,12 +309,12 @@ def test_the_open_edit_saved_by_itself():
         got = project.about(f)
         assert got["paths"] == [str(c.path) for c in clips] and got["interests"] == "x"
         assert (got["by_hand"], got["own"], got["pinned"]) == (2, [], False), got        # (one left out, one slowed down)
-        for change in ("exposure", "warmth", "window_at"):
+        for change in ("exposure", "warmth", "blacks", "window_at"):
             s = next(s for s in e.active() if not edit.touched(s))
             setattr(s, change, 0.3)
         next(s for s in e.active() if not edit.touched(s)).locked = True
         project.save(project.snapshot(e, clips, "x", None, (3840, 2160), "hevc", "hdr", Path(""), []), f)
-        assert project.about(f)["by_hand"] == sum(edit.touched(s) for s in e.shots) == 6
+        assert project.about(f)["by_hand"] == sum(edit.touched(s) for s in e.shots) == 7
         e.order, e.pinned = "custom", True
         e.grade = replace(e.grade, warmth=0.2)
         project.save(project.snapshot(e, clips, "x", None, (3840, 2160), "hevc", "hdr", Path(""), [],

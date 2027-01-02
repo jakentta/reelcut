@@ -191,6 +191,47 @@ def first_page(w, clips):
     print("ok   the first page")
 
 
+def the_histogram(w, s):
+    """It lies in a corner of the picture, tells of it as it will be in the video, and goes away again."""
+    p, h = w.player, w.player.histogram
+    assert h.isHidden() and not w.levels_timer.isActive()
+    p.levels_btn.click()
+    events()
+    assert p.shown() is not None or h.isHidden()            # (without a picture there is nothing to tell)
+    w._select(s, play=True)
+    base.wait(lambda: p.over and not h.isHidden(), "the histogram of a shot by itself")
+    was = h.levels
+    w.blacks.setValue(-100)
+    base.wait(lambda: p.mode == "compare" and h.levels is not was and h.levels.dark < was.dark, "what the blacks do")
+    w.grade_sliders["exposure"][0].setValue(10)
+    now = h.levels
+    base.wait(lambda: h.levels is not now and h.levels.bright > now.bright, "what the brightness does")
+    w.grade_reset.click()
+    p.compare_btn.click()
+    now = h.levels
+    base.wait(lambda: p.mode == "shot" and h.levels is not now, "the shot itself again")
+    assert h.levels.dark < was.dark, "what is set for it isn't seen while it plays"
+    was = w.size()
+    for size in SIZES:                          # beside the picture where there is room, else in a corner of it
+        w.resize(*size)
+        events()
+        place, at = p.video.picture().toRect(), h.geometry()
+        beside = p.stack.width() - place.right() > 330
+        assert p.stack.rect().contains(at) and (at.left() > place.right() if beside else place.contains(at)), (size, place, at)
+        h.grab()
+        assert not cut_off, (size, cut_off)
+        assert sum(h.fontMetrics().horizontalAdvance(t) for t in h.words()) < h.width() - 20, (size, h.words())
+    assert beside or place.width() > 60, place
+    w.resize(was)
+    events()
+    w.blacks_reset.click()
+    assert s.blacks == 0 and "as filmed" in w.blacks_label.text()
+    base.wait(lambda: p.mode == "compare", "what that does")
+    p.compare_btn.click()
+    base.wait(lambda: p.mode == "shot", "the shot")
+    print("ok   the histogram of a shot, with its blacks down and the video brighter")
+
+
 def edit_page(w):
     assert w.selected is None
     around = {w.trim_label, w.clipbar, w.untrim}
@@ -202,6 +243,7 @@ def edit_page(w):
     w._select(s)
     w._set_speed(s, 0.35, play=False)           # (it says that it won't be smooth: the longest words there are)
     w._choose_sound(s, None, volume=2.4)
+    the_histogram(w, s)
     look(w, "a shot chosen")
     w._select(next(x for x in w.edit.active() if not x.clip.audio))
     look(w, "a silent clip")
@@ -223,6 +265,8 @@ def edit_page(w):
         b.click()
         events()
     w.said_tab.on.setChecked(False)
+    w.player.levels_btn.click()
+    assert w.player.histogram.isHidden() and not w.levels_timer.isActive()
     w.shape_box.setCurrentIndex(0)
     base.wait(lambda: base.quiet(w), "the wide video")
     print("ok   the edit, without a shot chosen, with one, and with everything on")

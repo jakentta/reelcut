@@ -6,6 +6,7 @@ import math
 import os
 import re
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 # Qt's player reads the small copies on the processor. On the graphics card it sets up a decoder for every file it
@@ -14,10 +15,11 @@ from pathlib import Path
 # bit, and 5 % of one core while it plays.) It must be set before the player is loaded.
 os.environ.setdefault("QT_FFMPEG_DECODING_HW_DEVICE_TYPES", ",")
 
+import numpy as np
 from PySide6.QtCore import (QEvent, QItemSelectionModel, QLocale, QObject, QPointF, QRect, QRectF, QSize, QSizeF, Qt, QTimer,
                             QUrl, Signal)
 from PySide6.QtGui import (QBrush, QColor, QFont, QFontMetrics, QImage, QKeySequence, QPainter, QPainterPath, QPen, QPixmap,
-                           QTransform)
+                           QPolygonF, QTransform)
 from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
 from PySide6.QtMultimediaWidgets import QGraphicsVideoItem
 from PySide6.QtWidgets import (QAbstractItemView, QAbstractScrollArea, QAbstractSlider, QAbstractSpinBox,
@@ -1460,6 +1462,106 @@ class CompareView(QWidget):
             self._drag(e)
 
 
+class Histogram(QWidget):
+    """How much of the picture is how bright, from black at the left to white at the right: red, green and blue, and grey
+    where they are alike. Under it how bright the darkest and the brightest parts are. It lies beside the picture where there
+    is room for it, else in a corner of it."""
+    SIZE = QSize(300, 128)
+    BESIDE = QSize(360, 190)
+    SHOWS = 0.005                   # this much of the picture in pure black or white is worth a word
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.levels = None
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)      # (the picture under it is still clicked)
+        self.hide()
+
+    def show_levels(self, levels, picture: QRectF):
+        """`picture`: where the picture is, in the widget this one lies on. None: there is nothing to tell."""
+        self.levels = levels
+        if levels is None or picture.width() < 2:
+            self.hide()
+            return
+        room = self.parentWidget().width() - int(picture.right()) - 20
+        beside = room >= self.SIZE.width()
+        most = self.BESIDE.boundedTo(QSize(room, int(picture.height()))) if beside else \
+            self.SIZE.boundedTo((picture.size() * 0.45).toSize())
+        x = int(picture.right()) + (10 if beside else -10 - most.width())
+        self.setGeometry(x, int(picture.bottom()) - most.height() - (0 if beside else 10), most.width(), most.height())
+        self.show()
+        self.raise_()
+        self.update()
+
+    def words(self) -> tuple[str, str]:
+        x = self.levels
+        said = (f"Pure black: {x.black:.0%}" if x.black >= self.SHOWS else f"Darkest: {x.dark:.0%}",
+                f"Pure white: {x.white:.0%}" if x.white >= self.SHOWS else f"Brightest: {x.bright:.0%}")
+        if sum(self.fontMetrics().horizontalAdvance(t) for t in said) > self.width() - 32:
+            return said[0].split(": ")[1], said[1].split(": ")[1]       # (no room for the words: they'd run into each other)
+        return said
+
+    def paintEvent(self, _):
+        if self.levels is None:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(22, 24, 28, 225))
+        p.drawRoundedRect(QRectF(self.rect()), 6, 6)
+        line = p.fontMetrics().height() + 4
+        r = QRectF(self.rect()).adjusted(10, 10, -10, -line - 6)
+        if r.height() > 8:
+            p.setPen(QPen(QColor(255, 255, 255, 30), 1))
+            for i in range(5):                          # black, three steps between, white
+                x = r.left() + r.width() * i / 4
+                p.drawLine(QPointF(x, r.top()), QPointF(x, r.bottom()))
+            counts = self.levels.counts.astype(float)
+            # (A single tall spike, a patch of one even colour, must not press all the rest flat.)
+            most = max(1.0, float(np.sort(counts, axis=None)[-max(1, counts.size // 50)]))
+            high = np.minimum(counts / most, 1) ** 0.7
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)     # (all three together are grey)
+            p.setPen(Qt.PenStyle.NoPen)
+            n = high.shape[1]
+            for c, colour in enumerate((QColor(125, 25, 25), QColor(25, 115, 25), QColor(25, 35, 130))):
+                shape = QPolygonF([r.bottomLeft()])
+                for i, v in enumerate(high[c]):
+                    shape.append(QPointF(r.left() + r.width() * (i + 0.5) / n, r.bottom() - r.height() * v))
+                shape.append(r.bottomRight())
+                p.setBrush(colour)
+                p.drawPolygon(shape)
+            p.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+        under = QRectF(10, self.height() - line - 3, self.width() - 20, line)
+        for text, share, side in zip(self.words(), (self.levels.black, self.levels.white),
+                                     (Qt.AlignmentFlag.AlignLeft, Qt.AlignmentFlag.AlignRight)):
+            p.setPen(QColor("#e0a35f") if share >= self.SHOWS else QColor("#d5d8dc"))
+            p.drawText(under, side | Qt.AlignmentFlag.AlignVCenter, text)
+
+
+class Caption(QLabel):
+    """One line about what is shown. Where there is no room for all of it, its end is left out (and told when the mouse is on
+    it): it never keeps the window from getting narrower."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.full = ""
+
+    def setText(self, text: str):
+        self.full = text
+        self._fit()
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, super().minimumSizeHint().height())
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._fit()
+
+    def _fit(self):
+        text = self.fontMetrics().elidedText(self.full, Qt.TextElideMode.ElideRight, max(self.width(), 100))
+        super().setText(text)
+        self.setToolTip(self.full if text != self.full else "")
+
+
 class Hints(QLabel):
     """Short hints in one line: as many of them as there is room for, each one whole. All of them when the mouse
     rests on it."""
@@ -1640,6 +1742,8 @@ class Player(QWidget):
     shot_position = Signal(float)   # seconds into the clip, while one shot plays
     bigger = Signal(bool)           # "Bigger" pressed: more room for the picture, or as it was
     full = Signal(bool)             # "Full screen" pressed, or the picture double-clicked
+    resized = Signal()              # there is more or less room for the picture
+    measure = Signal(bool)          # "Histogram" pressed: show how bright the picture is, or put it away
     HINT = "Press Preview to watch the whole video.\nClick a shot below to see just that shot."
 
     def __init__(self, parent=None):
@@ -1662,6 +1766,7 @@ class Player(QWidget):
         self.stack.addWidget(self.hint)
         self.stack.addWidget(self.video)
         self.stack.addWidget(self.sides)
+        self.histogram = Histogram(self.stack)
 
         def button(icon, tip, slot):
             b = QToolButton()
@@ -1679,10 +1784,11 @@ class Player(QWidget):
         self.slider.sliderMoved.connect(self._slider_moved)
         self.slider.sliderReleased.connect(self._slider_released)
         self.time = QLabel("0:00 / 0:00")
-        self.time.setMinimumWidth(110)
-        self.caption = QLabel("")
+        self.time.setMinimumWidth(100)
+        self.caption = Caption()
         self.caption.setStyleSheet("color:#9aa0a8;")
-        controls = QHBoxLayout()
+        self.controls = controls = QHBoxLayout()
+        controls.setSpacing(6)
         for w in (self.prev_btn, self.play_btn, self.next_btn):
             controls.addWidget(w)
         controls.addWidget(self.slider, 1)
@@ -1693,6 +1799,15 @@ class Player(QWidget):
                                     "its brightness, the looks, the film texture and the colour sliders")
         self.compare_btn.toggled.connect(self.compare)
         controls.addWidget(self.compare_btn)
+        self.levels_btn = QPushButton("Histogram")
+        self.levels_btn.setCheckable(True)
+        self.levels_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.levels_btn.setToolTip("How bright the picture is, as it will be in the video: black is at the left, white at the "
+                                   "right, and the higher the hill, the more of the picture is that bright.\n"
+                                   "Nothing at the left end: no real black, so \"Blacks\" can go down. "
+                                   "Piled up against the right end: the brightest parts have gone white.")
+        self.levels_btn.toggled.connect(self.measure)
+        controls.addWidget(self.levels_btn)
         self.bigger_btn, self.full_btn = QPushButton("Bigger"), QPushButton("Full screen")
         self.bigger_btn.setToolTip("A bigger picture: the shots and the sliders under it are put away until you press this again")
         self.full_btn.setToolTip("Only the picture, on the whole screen (F11, or double-click the picture). Esc goes back.")
@@ -1701,6 +1816,7 @@ class Player(QWidget):
             b.setFocusPolicy(Qt.FocusPolicy.NoFocus)        # (the space bar plays, it doesn't press these again)
             b.toggled.connect(signal)
             controls.addWidget(b)
+        self._tight = False             # (in a narrow window: see resizeEvent)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.addWidget(self.stack, 1)
@@ -1736,7 +1852,7 @@ class Player(QWidget):
         self._tries = 0
         self._kept_due = QTimer(self, singleShot=True, interval=4000)   # (the last picture is never kept for good)
         self._kept_due.timeout.connect(self.video.let_picture_go)
-        for w in (self.hint, self.video.viewport(), self.sides):
+        for w in (self.stack, self.hint, self.video.viewport(), self.sides):
             w.installEventFilter(self)
         self.media.positionChanged.connect(self._position)
         self.media.durationChanged.connect(self._duration)
@@ -1748,7 +1864,39 @@ class Player(QWidget):
         if event.type() == QEvent.Type.MouseButtonDblClick and event.button() == Qt.MouseButton.LeftButton:
             self.full_btn.toggle()
             return True
+        if event.type() == QEvent.Type.Resize and obj is self.stack:
+            QTimer.singleShot(0, self.resized)          # (the picture in it gets its new size after this)
         return super().eventFilter(obj, event)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        tight = self.width() < 800              # the buttons give some of their room to the bar that shows the place
+        if tight != self._tight:
+            self._tight = tight
+            for b in (self.compare_btn, self.levels_btn, self.bigger_btn, self.full_btn):
+                b.setStyleSheet("padding: 7px 5px;" if tight else "")
+            self.controls.setSpacing(4 if tight else 6)
+
+    def minimumSizeHint(self) -> QSize:
+        """It can be made as narrow as the buttons are then, not as they are now."""
+        least = super().minimumSizeHint()
+        return least if self._tight else least - QSize(4 * 2 * (14 - 5) + 2 * (self.controls.count() - 1), 0)
+
+    def shown(self) -> tuple[object, float | None, Callable[[], QImage], QRectF] | None:
+        """The picture that is to be seen: what tells it from others, where in its file it is (seconds; None for a still),
+        what gives the picture itself (while comparing: as it will be in the video), and where it lies. None: there is none."""
+        what = self.stack.currentWidget()
+        if what is self.sides and self.sides.after is not None:
+            return self.sides.after.cacheKey(), None, self.sides.after.toImage, self.sides.picture()
+        if what is not self.video:
+            return None
+        kept = self.video.kept
+        if kept.isVisible():
+            return kept.pixmap().cacheKey(), None, kept.pixmap().toImage, kept.sceneBoundingRect()
+        frame = self.video.item.videoSink().videoFrame()
+        if not frame.isValid():
+            return None
+        return (self.source, frame.startTime()), frame.startTime() / 1e6, frame.toImage, self.video.picture()
 
     def around(self) -> int:
         """How high all of it is that goes with the picture: what is said, the line about the shot, the buttons."""
@@ -1915,7 +2063,7 @@ class Player(QWidget):
     def show_compare(self, before: QPixmap, after: QPixmap, caption: str):
         """A shot's picture before and after, instead of what was shown (end_compare brings it back)."""
         if self.mode != "compare":
-            self._covered = (self.mode, self.stack.currentWidget(), self.caption.text())
+            self._covered = (self.mode, self.stack.currentWidget(), self.caption.full)
             self.media.pause()
             self.mode = "compare"
         self.sides.set_pictures(before, after)

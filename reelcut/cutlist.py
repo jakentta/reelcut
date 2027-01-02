@@ -396,7 +396,7 @@ def left_out(shots, opts) -> list[str]:
     out = []
     if g.used or g.sliders or g.exposure:
         out.append("the looks and colours")
-    if any(abs(s.stops) > 0.02 or s.black or s.warmth for s in shots):
+    if any(abs(s.stops) > 0.02 or s.black or s.warmth or s.blacks for s in shots):
         out.append("the brightness and colour of single shots")
     if any(s.clip.conversion for s in shots):
         out.append("the conversion of flat clips to normal colour")

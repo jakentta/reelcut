@@ -132,7 +132,7 @@ def test_every_value_of_a_shot_is_kept():
     # A new field of a shot is put back too, unless it is named as one that never changes.
     names = set(edit.EditShot.__dataclass_fields__)
     assert undo._FIXED <= names and undo._KNOWN <= set(edit.Edit.__dataclass_fields__)
-    assert {"start", "end", "user", "auto", "locked", "exposure", "warmth", "speed", "speed_set", "window_at",
+    assert {"start", "end", "user", "auto", "locked", "exposure", "warmth", "blacks", "speed", "speed_set", "window_at",
             "unpulled", "note", "sound", "volume"} <= set(undo._VALUES)
 
 
@@ -233,6 +233,7 @@ def in_the_window():
     step("let Reelcut decide", w.untrim.click, "the start and end of shot 2")
     step("brightness", lambda: w.bright.setValue(7), "the brightness of shot 2")
     step("Reelcut's brightness", w.bright_auto.click, "the brightness of shot 2")
+    step("deeper blacks", lambda: w.blacks.setValue(-35), "the blacks of shot 2")
     step("cooler", lambda: w.warm.setValue(-9), "the colour of shot 2")
     step("speed", lambda: w.speed_slider.setValue(2), "the speed of shot 2")
     step("Reelcut's speed", w.speed_auto.click, "the speed of shot 2")
@@ -309,6 +310,7 @@ def in_the_window():
     step("less of it", lambda: w.look_rows["warm"][1].setValue(40), "the colours")
     step("film", lambda: w.film_box.setChecked(True), "the colours")
     step("contrast", lambda: w.grade_sliders["contrast"][0].setValue(25), "the colours")
+    step("blacks", lambda: w.grade_sliders["blacks"][0].setValue(-20), "the colours")
     cube = base.HOME / "mine.cube"
     cube.write_text("LUT_3D_SIZE 2\n" + "\n".join(f"{r} {g} {b}" for b in (0, 1) for g in (0, 1) for r in (0, 1)))
     step("a .cube file", lambda: w.use_cube(cube), "the colours")

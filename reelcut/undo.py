@@ -27,7 +27,7 @@ _VALUES = tuple(f.name for f in fields(EditShot) if f.name not in _FIXED)
 _KNOWN = {"shots", "beats", "views", "motions", "speech", "music_length"}
 
 # Moved bit by bit: one step until it has come to rest.
-_GRADUAL = {"exposure", "warmth", "speed", "own_sound", "window", "grade", "style", "beats", "title", "subtitle", "end_text"}
+_GRADUAL = {"exposure", "blacks", "warmth", "speed", "own_sound", "window", "grade", "style", "beats", "title", "subtitle", "end_text"}
 
 
 @dataclass(eq=False)
@@ -56,7 +56,8 @@ def state(edit: Edit, window: dict, options: dict) -> State:
     made["order", None] = tuple(id(s) for s in edit.shots) if edit.order == "custom" else edit.order
     for s in edit.shots:
         for what, v in (("tick", s.user), ("range", (round(s.start, 3), round(s.end, 3)) if s.locked else None),
-                        ("exposure", s.exposure), ("warmth", s.warmth or None), ("speed", s.speed_set),
+                        ("exposure", s.exposure), ("warmth", s.warmth or None),
+                        ("blacks", s.blacks or None), ("speed", s.speed_set),
                         ("window", s.window_at), ("own_sound", (s.sound, s.volume))):
             if v is not None and v != (None, None):
                 made[what, id(s)] = v
@@ -95,6 +96,7 @@ def describe(before: State, after: State, names: dict[str, str]) -> tuple[str, E
     if added is not None and ("tick", id(added)) in changed:
         return f"adding shot {_number(after, added)}", added
     for what, text in (("range", "the start and end of"), ("speed", "the speed of"), ("exposure", "the brightness of"),
+                       ("blacks", "the blacks of"),
                        ("warmth", "the colour of"), ("own_sound", "the sound of"), ("window", "the window of"), ("tick", "")):
         ids = [i for w, i in changed if w == what]
         if not ids:

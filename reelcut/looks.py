@@ -104,6 +104,7 @@ class Grade:
     lut_name: str = ""           # ... and what it was called where it came from
     exposure: float = 0.0        # brightness of the whole video, in stops (done by light.py)
     contrast: float = 0.0
+    blacks: float = 0.0          # the darkest parts drawn down to black (below 0) or lifted (light.draw_blacks)
     saturation: float = 0.0
     warmth: float = 0.0
     tint: float = 0.0            # below 0 greener, above 0 more magenta
@@ -133,7 +134,7 @@ class Grade:
 
     @property
     def sliders(self) -> bool:
-        return any(abs(v) > 1e-4 for v in (self.contrast, self.saturation, self.warmth, self.tint))
+        return any(abs(v) > 1e-4 for v in (self.contrast, self.blacks, self.saturation, self.warmth, self.tint))
 
     @property
     def used(self) -> list[tuple[str, float]]:
@@ -253,8 +254,9 @@ def _white_matrix(warmth: float, tint: float) -> np.ndarray:
 # --- the adjustments ------------------------------------------------------------------------------
 @dataclass(frozen=True)
 class Recipe:
-    """What a look (or the sliders) does. Contrast, saturation, warmth and tint as the sliders."""
+    """What a look (or the sliders) does. Contrast, blacks, saturation, warmth and tint as the sliders."""
     contrast: float = 0.0
+    blacks: float = 0.0
     saturation: float = 0.0
     warmth: float = 0.0
     tint: float = 0.0
@@ -314,6 +316,15 @@ def _contrast(L, amount: float):
     c = CONTRAST_MOST * amount
     x = np.clip(L, 0, 1)
     return L - 2 * c * (x ** 3 - (1 + MID) * x ** 2 + MID * x)
+
+
+def _blacks(L, amount: float):
+    """The darkest parts drawn down or lifted, by their lightness: the colours in them keep their hue. (Done to red, green
+    and blue each for itself, as a camera's own black level is, dark water went red and blue.)"""
+    grey = np.maximum(L, 0) ** (3 / 2.4)                # the signal of a grey this light
+    x = np.minimum(grey, 1)
+    new = grey + light.from_scene(light.draw_blacks(light.to_scene(x, "normal"), amount), "normal") - x
+    return np.maximum(new, 0) ** (2.4 / 3)
 
 
 def _more(light, C):
@@ -382,7 +393,7 @@ def _adjust(v, r: Recipe):
     if r.hues:
         L, ab, tinted = _by_hue(L, ab, light, r.hues)
         tinted = tinted[..., None]
-    new = _contrast(L, r.contrast)
+    new = _contrast(_blacks(L, r.blacks) if r.blacks else L, r.contrast)
     ab = ab * (new / np.maximum(L, 1e-6))[..., None]
     if r.saturation:
         if r.saturation > 0:
@@ -423,15 +434,20 @@ def _fit(new, was, low: float = 0.85, high: float = 0.88):
     return np.clip(_ease(new, np.clip(np.maximum(top0, high), 0, 1)), 0, 1)
 
 
+def _both(video: float, shot: float) -> float:
+    """The blacks of the whole video and those of a shot, together: no further than one slider goes."""
+    return min(1.0, max(-1.0, video + shot))
+
+
 def _recipe(v, r: Recipe):
     return v if r == Recipe() else _fit(_adjust(v, r), v)
 
 
-def apply(v, grade: Grade, warmth: float = 0.0):
+def apply(v, grade: Grade, warmth: float = 0.0, blacks: float = 0.0):
     """The sliders and the looks, one after the other, on normal colour (0-1, last axis = R, G, B).
-    `warmth`: one shot's own cooler (below 0) or warmer setting, on top."""
+    `warmth`: one shot's own cooler (below 0) or warmer setting, on top; `blacks`: its own blacks, likewise."""
     v = np.asarray(v, dtype=np.float64)
-    out = _recipe(v, Recipe(grade.contrast, grade.saturation, grade.warmth + warmth, grade.tint))
+    out = _recipe(v, Recipe(grade.contrast, _both(grade.blacks, blacks), grade.saturation, grade.warmth + warmth, grade.tint))
     for look, strength in grade.used:
         new = read_cube(looks_dir() / grade.lut)(out) if look == OWN else _recipe(out, LOOKS[look])
         out = out + strength * (np.clip(new, 0, 1) - out)
@@ -449,7 +465,7 @@ def _hlg_signal(scene):
                     colour._A * np.log(np.maximum(12 * x - colour._B, 1e-12)) + colour._C) - np.sqrt(3 * np.maximum(-scene, 0))
 
 
-def apply_hlg(rgb, grade: Grade, warmth: float = 0.0):
+def apply_hlg(rgb, grade: Grade, warmth: float = 0.0, blacks: float = 0.0):
     """The same look on an HLG picture (BT.2020, full range 0-1), which stays HLG."""
     rgb = np.asarray(rgb, dtype=np.float64)
     e = colour.hlg_scene(rgb)
@@ -457,7 +473,7 @@ def apply_hlg(rgb, grade: Grade, warmth: float = 0.0):
     white = colour.WHITE_SCENE ** colour.GAMMA
     shown = (e * (ys ** (colour.GAMMA - 1))[..., None] / white) @ colour._TO_709.T     # diffuse white = 1
     normal = colour.hlg_to_normal(rgb)
-    was, now = _lab(_decode(normal)), _lab(_decode(apply(normal, grade, warmth)))
+    was, now = _lab(_decode(normal)), _lab(_decode(apply(normal, grade, warmth, blacks)))
     lab = _lab(shown)
     scale = np.maximum(lab[..., :1] / np.maximum(was[..., :1], 1e-4), 0.35)
     scale = np.where(was[..., :1] < 1e-3, 0.35, scale)
@@ -622,10 +638,10 @@ def conversion_filter(clip) -> list[str]:
 
 
 # --- the tables --------------------------------------------------------------------------------------
-def table(grade: Grade, warmth: float = 0.0, hdr: bool = False, size: int = SIZE) -> np.ndarray:
+def table(grade: Grade, warmth: float = 0.0, hdr: bool = False, size: int = SIZE, blacks: float = 0.0) -> np.ndarray:
     g = np.linspace(0, 1, size)
     grid = np.stack(np.meshgrid(g, g, g, indexing="ij"), -1)
-    return (apply_hlg if hdr else apply)(grid, grade, warmth)
+    return (apply_hlg if hdr else apply)(grid, grade, warmth, blacks)
 
 
 def write_cube(path: Path, values: np.ndarray) -> None:
@@ -648,12 +664,15 @@ def _tidy(folder: Path) -> None:
             pass
 
 
-def lut_file(folder: Path, grade: Grade, warmth: float = 0.0, hdr: bool = False, size: int = SIZE) -> str | None:
+def lut_file(folder: Path, grade: Grade, warmth: float = 0.0, hdr: bool = False, size: int = SIZE,
+             blacks: float = 0.0) -> str | None:
     """The table in `folder` (written the first time), as the bare file name ffmpeg is given.
     None when the colours don't change."""
-    if grade.neutral and abs(warmth) < 1e-4:
+    if grade.neutral and abs(warmth) < 1e-4 and abs(blacks) < 1e-4:
         return None
     used = [grade.contrast, grade.saturation, grade.warmth + warmth, grade.tint]
+    if abs(_both(grade.blacks, blacks)) >= 1e-4:
+        used += ["blacks", _both(grade.blacks, blacks)]
     for look, strength in grade.used:
         used += [look, grade.lut if look == OWN else "", strength]
     made = f"{VERSION}|{colour.VERSION if hdr else ''}|{size}|" + "|".join(
@@ -662,29 +681,50 @@ def lut_file(folder: Path, grade: Grade, warmth: float = 0.0, hdr: bool = False,
     if (folder / name).exists():
         os.utime(folder / name)
     else:
-        write_cube(folder / name, table(grade, warmth, hdr, size))
+        write_cube(folder / name, table(grade, warmth, hdr, size, blacks))
         _tidy(folder)
     return name
 
 
+# --- how bright a picture is ------------------------------------------------------------------------------
+@dataclass(frozen=True)
+class Levels:
+    """How much of a picture is how bright (its histogram), from black to white."""
+    counts: np.ndarray       # for red, green and blue: how many dots are this bright, in BINS steps
+    dark: float              # how bright its darkest parts are (the darkest hundredth), 0 to 1
+    bright: float            # ... and its brightest ones
+    black: float             # how much of it is pure black, with nothing to be seen in it, 0 to 1
+    white: float             # ... and pure white
+    BINS = 128
+
+
+def levels(im: Image.Image) -> Levels:
+    a = np.asarray(im.convert("RGB")).reshape(-1, 3)
+    grey = a @ np.array([0.2126, 0.7152, 0.0722]) / 255
+    return Levels(np.stack([np.bincount(a[:, c] >> 1, minlength=Levels.BINS) for c in range(3)]),
+                  float(np.percentile(grey, 1)), float(np.percentile(grey, 99)),
+                  float((a.max(1) <= 2).mean()), float((a.min(1) >= 253).mean()))
+
+
 # --- a picture for the window ---------------------------------------------------------------------------
 @functools.lru_cache(maxsize=24)
-def _small_table(grade: Grade, warmth: float):
+def _small_table(grade: Grade, warmth: float, blacks: float = 0.0):
     """A smaller table, quick enough to follow a slider."""
     n = 25
-    return ImageFilter.Color3DLUT(n, table(grade, warmth, size=n).transpose(2, 1, 0, 3).astype(np.float32).ravel())
+    return ImageFilter.Color3DLUT(n, table(grade, warmth, size=n, blacks=blacks).transpose(2, 1, 0, 3).astype(np.float32).ravel())
 
 
 def picture(im: Image.Image, kind: str, grade: Grade, stops: float = 0.0, black: float = 0.0,
-            warmth: float = 0.0, held: bool = False) -> Image.Image:
+            warmth: float = 0.0, held: bool = False, blacks: float = 0.0) -> Image.Image:
     """A still in normal colour as it will look in the video: the shot's brightness (`stops` and
-    `black`, see light.py; `kind` is the clip's colour), then the looks, then film's own effects.
-    For the window's before/after picture."""
+    `black`, see light.py; `kind` is the clip's colour), then the looks with its own `warmth` and `blacks`,
+    then film's own effects. For the window's before/after picture and its histogram."""
     stops += grade.exposure
     if abs(stops) >= 0.01 or black >= 1e-4:
         if kind in ("hlg", "normal"):
             curve = light.preview_curve(np.arange(256) / 255, kind, stops, black, held or grade.exposure > 0.01)
             im = im.point([int(v) for v in np.clip(np.round(curve * 255), 0, 255)] * 3)
-    if not grade.neutral or abs(warmth) >= 1e-4:
-        im = im.filter(_small_table(replace(grade, exposure=0.0, halation=0.0, glow=0.0, grain=0.0), round(warmth, 3)))
+    if not grade.neutral or abs(warmth) >= 1e-4 or abs(blacks) >= 1e-4:
+        im = im.filter(_small_table(replace(grade, exposure=0.0, halation=0.0, glow=0.0, grain=0.0), round(warmth, 3),
+                                    round(blacks, 3)))
     return film.picture(im, grade)

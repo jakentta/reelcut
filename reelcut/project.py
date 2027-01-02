@@ -115,7 +115,7 @@ def about(path: Path) -> dict | None:
     if not used or not saved.clips:
         return None
     by_hand = sum(any(s.get(k) is not None for k in ("user", "exposure", "window_at", "speed_set", "sound", "volume"))
-                  or bool(s.get("locked") or s.get("warmth")) for s in saved.shots)       # (as edit.touched says)
+                  or bool(s.get("locked") or s.get("warmth") or s.get("blacks")) for s in saved.shots)   # (as edit.touched says)
     own = [what for what, there in (("the order of the shots", saved.order == "custom"),
                                     ("the title", saved.titles != Titles()), ("the colours", saved.grade != Grade())) if there]
     return {"clips": len(saved.clips), "shots": len(used), "length": length, "saved": when, "video": saved.video,
@@ -198,6 +198,7 @@ def _shot(s: edits.EditShot, clip_index: dict[str, int], shot_index: dict[int, i
         "repeat_of": shot_index.get(id(s.repeat_of)) if s.repeat_of else None,
         **({"window_at": round(s.window_at, 3)} if s.window_at is not None else {}),
         **({"warmth": round(s.warmth, 3)} if s.warmth else {}),
+        **({"blacks": round(s.blacks, 3)} if s.blacks else {}),
         **({"speed": round(s.speed, 4)} if abs(s.speed - 1) > 1e-6 else {}),
         **({"speed_set": s.speed_set} if s.speed_set is not None else {}),
         **({"unsped": round(s.unsped, 3)} if s.unsped is not None else {}),
@@ -257,6 +258,7 @@ def snapshot(edit: edits.Edit, clips: list[Clip], interests: str, music: Path | 
                          **({"zoom": round(v.steady.zoom, 4)} if v.steady is not None and v.steady.steadied else {}),
                          **({"held": round(v.hold.range, 2)} if v.hold is not None else {}),
                          **({"warmth": round(v.warmth, 3)} if v.warmth else {}),
+                         **({"blacks": round(v.blacks, 3)} if v.blacks else {}),
                          **({"at": round(v.at, 3)} if abs(v.at - 0.5) > 1e-4 else {}),
                          **({"speed": round(v.speed, 4)} if abs(v.speed - 1) > 1e-6 else {}),
                          **({"own_speed": True} if v.own_speed else {}),
@@ -422,6 +424,7 @@ def restore(base: edits.Edit, clips: list[Clip], saved: Saved, found: dict[int, 
         at = d.get("window_at")
         s.window_at = min(1.0, max(0.0, float(at))) if at is not None else None
         s.warmth = min(1.0, max(-1.0, float(d.get("warmth") or 0.0)))
+        s.blacks = min(1.0, max(-1.0, float(d.get("blacks") or 0.0)))
         v = d.get("speed_set")
         s.speed_set = _speed(v) if v is not None else None
         s.speed = _speed(d.get("speed") or 1.0)    # (a shot fixed by hand keeps it; fit sets the others')

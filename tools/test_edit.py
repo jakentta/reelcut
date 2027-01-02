@@ -222,7 +222,7 @@ def test_light_is_evened_out_and_hand_settings_win():
     lights = {}
     for i, s in enumerate(e.shots):
         k = {0: 0.18, 5: 0.72}.get(i // 2, 0.36)
-        lights[s.clip.key] = light.Light(np.arange(0, 90, 0.5), np.full(180, k), np.full(180, 0.005), np.full(180, 1.0))
+        lights[s.clip.key] = light.Light(np.arange(0, 90, 0.5), np.full(180, k), np.full(180, 0.005), np.full(180, 0.7))
     T = edit.correct_light(e, lights)
     assert abs(T - 0.36) < 1e-9
     dark, bright = e.shots[0], e.shots[10]

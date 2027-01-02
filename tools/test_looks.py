@@ -85,6 +85,18 @@ def test_looks_do_what_they_say():
     assert green[1] > max(green[0], green[2]) and magenta[1] < min(magenta[0], magenta[2])
     shot = looks.apply(grey, Grade(), warmth=0.5)[0]
     assert shot[0] > shot[2] and np.allclose(shot, looks.apply(grey, Grade(warmth=0.5))[0])   # one shot's own
+    # Blacks: only the darkest parts, in the whole video or in one shot, together no further than the slider goes.
+    dark, mid = np.full((1, 3), 0.15), np.full((1, 3), 0.55)
+    down, up = Grade(blacks=-0.5), Grade(blacks=0.5)
+    assert looks.apply(dark, down).max() < 0.08 and looks.apply(dark, up).min() > 0.17
+    assert np.abs(looks.apply(mid, down) - mid).max() < 0.01 and np.abs(looks.apply(mid, up) - mid).max() < 0.01
+    assert np.allclose(looks.apply(dark, Grade(), blacks=-0.5), looks.apply(dark, down))
+    assert np.allclose(looks.apply(dark, Grade(blacks=-0.8), blacks=-0.8), looks.apply(dark, Grade(blacks=-1)))
+    assert looks.apply_hlg(dark, down).max() < 0.12 and np.abs(looks.apply_hlg(mid, down) - mid).max() < 0.01
+    water = np.array([[0.20, 0.24, 0.30]])                         # (dark blue water stays blue, and as blue)
+    was, now = (looks._lab(looks._decode(c))[0] for c in (water, looks.apply(water, down)))
+    assert abs(np.arctan2(*now[2:0:-1]) - np.arctan2(*was[2:0:-1])) < 0.02 and now[0] < was[0] - 0.03
+    assert abs(np.hypot(*now[1:]) / now[0] - np.hypot(*was[1:]) / was[0]) < 0.01
     for name, c in COLOURS.items():
         for look in ("natural", "vivid"):                          # more colour must not turn it into another colour
             assert abs(_turned(c, Grade.of(look))) < 5, (name, look, _turned(c, Grade.of(look)))
@@ -211,8 +223,21 @@ def test_your_own_cube_file():
     assert grey[0] > grey[1] > grey[2], grey
 
 
+def test_how_bright_a_picture_is():
+    a = np.zeros((100, 100, 3), np.uint8)
+    a[10:90], a[90:] = (128, 128, 128), (255, 255, 255)
+    x = looks.levels(Image.fromarray(a))
+    assert x.counts.shape == (3, x.BINS) and (x.counts.sum(1) == 10000).all()
+    assert (x.counts[:, [0, 64, 127]] == [1000, 8000, 1000]).all() and abs(x.black - 0.1) < 1e-9 and abs(x.white - 0.1) < 1e-9
+    assert x.dark == 0 and abs(x.bright - 1) < 1e-6
+    grey = Image.fromarray(np.tile(np.linspace(60, 200, 256).astype(np.uint8)[None, :, None], (40, 1, 3)))
+    was, now = (looks.levels(looks.picture(grey, "normal", Grade(), blacks=b)) for b in (0.0, -1.0))
+    assert was.black == was.white == 0 and now.dark < was.dark - 0.05 and abs(now.bright - was.bright) < 0.01
+
+
 def test_kept_with_the_edit():
-    g = Grade.of(("cinematic", 0.7), "warm", contrast=-0.25, warmth=0.1, exposure=0.4, halation=0.4, grain=1)
+    g = Grade.of(("cinematic", 0.7), "warm", contrast=-0.25, blacks=-0.3, warmth=0.1, exposure=0.4, halation=0.4,
+                 grain=1)
     assert Grade.from_dict(g.to_dict()) == g and Grade().to_dict() == {} and Grade.from_dict(None) == Grade()
     assert Grade.from_dict({"looks": {"from the future": 1, "warm": 7, "vivid": "x"}, "contrast": 9, "tint": "x",
                             "grain": -1}) == Grade.of("warm", contrast=1)
@@ -248,19 +273,19 @@ def test_preview_video_and_hdr_show_the_same_look():
     size = dict(width=tc.W, height=tc.H, quality=12)
     copy = proxies.make(clip)
     try:
-        for g, w in ((Grade.of("vivid"), 0.0), (Grade.of("cinematic", contrast=0.2), 0.4),
-                     (Grade.of("warm", "teal_orange", ("density", 0.6)), 0.0)):
-            shots = [render.Shot(clip, 0, 2, warmth=w)]
-            want = looks.apply(colour.hlg_to_normal(src), g, w)
+        for g, w, b in ((Grade.of("vivid"), 0.0, 0.0), (Grade.of("cinematic", contrast=0.2), 0.4, 0.0),
+                        (Grade.of("warm", "teal_orange", ("density", 0.6)), 0.0, 0.0), (Grade(), 0.0, -0.5)):
+            shots = [render.Shot(clip, 0, 2, warmth=w, blacks=b)]
+            want = looks.apply(colour.hlg_to_normal(src), g, w, b)
             for kind, opts in (("preview", render.preview_options(grade=g, **keep)),
                                ("normal", render.RenderOptions(codec="h264", grade=g, **size, **keep)),
                                ("hdr", render.RenderOptions(hdr=True, grade=g, **size, **keep))):
                 out = render.render(shots, TMP / f"look-{kind}.mp4", opts)
                 hdr = kind == "hdr"
                 got = tc._frame(out, "bt2020" if hdr else "bt709")
-                expected = looks.apply_hlg(src, g, w) if hdr else want
+                expected = looks.apply_hlg(src, g, w, b) if hdr else want
                 err = np.abs(tc._inside(got) - tc._inside(expected)) * 255
-                name = " + ".join(k for k, _ in g.looks)
+                name = " + ".join(k for k, _ in g.looks) or "blacks down"
                 print(f"    {name}, {kind}: within {np.percentile(err, 50):.1f} of 255 for half the picture, "
                       f"{np.percentile(err, 99):.1f} for 99 %")
                 assert np.percentile(err, 50) < 1.6 and np.percentile(err, 99) < (9 if kind == "preview" else 5)

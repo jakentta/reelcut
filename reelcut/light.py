@@ -10,8 +10,10 @@ Correcting: each shot is brought part of the way towards the middle brightness o
 measured over the stretch of the clip it uses (the light changes within a clip as the drone
 turns). Only part of the way, because some scenes really are brighter or darker than others, and
 never by more than MOST stops. Brightening stops before the brightest highlights would run out of
-room, so nothing new is clipped. A gentle black point clears a little haze from shots that have
-no dark areas at all.
+room, so nothing new is clipped. And a shot that holds bright parts already isn't short of light:
+dark water or forest under a bright sky is dark by itself, and brightened it looked grey and
+overexposed, so there it is done less or not at all (see BRIGHT). A gentle black point clears a
+little haze from shots that have no dark areas at all.
 
 Holding the exposure steady within a shot: a camera's automatic exposure turns the brightness
 down when something very bright comes into view (the sun, a sky) and up again after, and the land
@@ -64,10 +66,14 @@ HLG_WHITE = ((np.exp((0.75 - _C) / _A) + _B) / 12)   # scene light at the 75 % l
 
 STRENGTH = 0.7      # how far towards the middle a shot is brought (1 = all the way)
 MOST = 1.5          # never more than this many stops either way
+BRIGHT = 0.75       # a shot whose brightest parts reach this (x diffuse white) is brightened less, and one stop further
+                    # up not at all: it isn't short of light, what is in it is dark (water, forest)
 HEADROOM = 3.0      # brightening stops before the brightest highlights pass this (x diffuse white);
                     # HLG's top is 3.78, normal colour's 1.0 (see _room)
 BLACK_AIM = 0.01    # a shot's darkest 1 % may be lowered towards this...
 BLACK_MOST = 0.03   # ...by at most this much (a gentle haze cut, not a contrast boost)
+BLACKS_MOST = 0.18  # "Blacks" all the way down takes this much light from black itself...
+BLACKS_REACH = 0.12 # ...and the less the brighter a part is (a third of it is left here)
 WITHIN = 1.0        # how much of the camera's exposure changes that the picture followed are undone
 WITHIN_FOLLOW = 0.1 # the picture must follow the camera's changes at least this much to undo any
 WITHIN_MOST = 2.0   # never more than this many stops either way
@@ -100,6 +106,20 @@ def adjust_scene(x, stops: float, black: float):
     """The correction in scene light: a black point, then a change of exposure."""
     x = np.asarray(x, dtype=np.float64)
     return 2.0 ** stops * np.maximum(x - black, 0) / (1 - black)
+
+
+def draw_blacks(x, amount: float):
+    """The darkest parts drawn down towards black (`amount` below 0, to -1) or lifted (above 0, to 1), in scene light.
+    What it takes away fades out towards the middle tones, so those keep their brightness (mid grey loses an eighth of a stop
+    at -0.5), and the way down to black is rounded: what is different there stays so, and nothing is cut off flat."""
+    x = np.asarray(x, dtype=np.float64)
+    b = BLACKS_MOST * min(1.0, abs(amount)) ** 1.5            # (gentle at first: small changes are the usual ones)
+    if b < 1e-7:
+        return x
+    if amount > 0:
+        return x + 0.3 * b * np.exp(-x / BLACKS_REACH)
+    down, toe = x - b * np.exp(-x / BLACKS_REACH), 0.15 * b
+    return np.where(down < toe, toe * np.exp(np.minimum(down / toe - 1, 0)), down)
 
 
 def _top(colour: str) -> float:
@@ -317,6 +337,7 @@ def correction(stats: tuple[float, float, float], colour: str, target: float,
     if stops > 0:
         top = max((high - black) / (1 - black), 1e-4)
         room = _room(colour)
+        stops *= float(np.clip(1 - np.log2(top / BRIGHT), 0, 1))
         stops = min(stops, max(0.0, float(np.log2(max(room, top) / top))))
     return round(stops, 2), round(black, 4)
 

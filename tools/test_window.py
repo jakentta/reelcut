@@ -450,6 +450,18 @@ def main() -> int:
           and w._video_shots()[2].warmth == 0, f"one shot's own colour: {w.warm_label.text()}")
     w.warm_reset.click()
     check(target.warmth == 0, "and back as filmed")
+    h = w.player.histogram
+    w.player.levels_btn.click()
+    wait(lambda: not h.isHidden(), "the histogram", 10)
+    was = h.levels
+    w.blacks.setValue(-80)
+    wait(lambda: h.levels is not was and not w.compare_timer.isActive(), "what the blacks do", 10)
+    check(target.blacks == -0.8 and w._video_shots()[3].blacks == -0.8 and h.levels.dark < was.dark
+          and abs(h.levels.bright - was.bright) < 0.03, f"the blacks of one shot, down: {was.dark:.0%} -> {h.words()}")
+    shot("3-histogram")
+    w.blacks_reset.click()
+    w.player.levels_btn.click()
+    check(target.blacks == 0 and h.isHidden(), "and back as filmed, the histogram put away")
     sd = w.player.sides
     QTest.mousePress(sd, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier, sd.picture().center().toPoint())
     QTest.mouseMove(sd, QPoint(int(sd.picture().left() + sd.picture().width() * 0.2), 40))

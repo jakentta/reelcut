@@ -193,6 +193,9 @@ def test_exposure_curve_only_where_needed():
     assert parts[0].index("lut3d=file=hlg-to-normal") < parts[0].index("lut3d=file=look-normal-")
     assert parts[0].count("format=gbrp16le") == 1 and parts[0].index("look-normal-") < parts[0].index("setparams")
     tables = [p.split("lut3d=file=look-normal-")[1].split(":")[0] for p in parts[:2]]
+    deeper = [graph(render.build_command([render.Shot(clip("a.mp4"), 1, 6, blacks=b)], Path("o.mp4"), render.RenderOptions())[0])
+              for b in (-0.3, -0.6)]                            # (one shot's own blacks are enough for one, and each has its own)
+    assert len({g.split("lut3d=file=look-normal-")[1].split(":")[0] for g in deeper}) == 2
     assert tables[0] != tables[1] and all((render.luts_dir() / f"look-normal-{t}").exists() for t in tables)
     hdr = graph(render.build_command(shots[:1], Path("o.mp4"), render.RenderOptions(hdr=True, grade=looks.Grade.of("vivid")))[0])
     assert "lut3d=file=look-hlg-" in hdr and "hlg-to-normal" not in hdr and "look-normal" not in hdr

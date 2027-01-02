@@ -61,6 +61,7 @@ class Shot:
     steady: "steady.Steady | None" = None   # how the shot is steadied; None or zoom 1.0 = as filmed
     hold: "light.Hold | None" = None        # the camera's exposure changes within the shot, undone
     warmth: float = 0.0      # this shot cooler (below 0) or warmer (above), on top of the video's look (looks.py)
+    blacks: float = 0.0      # its darkest parts drawn down to black (below 0) or lifted, likewise
     at: float = 0.5          # for a video of another shape: where the window sits (0 = left/top, 1 = right/bottom)
     speed: float = 1.0       # how fast it plays (2 = twice as fast, 0.5 = slow motion), see speed.py
     own_speed: bool = False  # ... the user chose that speed: its own sound is heard at it (sound.of_a_shot)
@@ -297,9 +298,9 @@ def _then(chain: list[str], more: list[str]) -> list[str]:
 
 
 def _look_filter(s: Shot, opts: RenderOptions) -> list[str]:
-    """The video's looks and sliders and the shot's own warmth, as one 3D table (see looks.py)."""
+    """The video's looks and sliders and the shot's own warmth and blacks, as one 3D table (see looks.py)."""
     name = looks.lut_file(luts_dir(), opts.grade, s.warmth, opts.hdr,
-                          looks.PREVIEW_SIZE if opts.preview else looks.SIZE)
+                          looks.PREVIEW_SIZE if opts.preview else looks.SIZE, blacks=s.blacks)
     if name is None:
         return []
     there, back = _rgb("bt2020" if opts.hdr else "bt709", opts.preview)

@@ -72,7 +72,8 @@ def main() -> int:
                          "combined, each with its own strength if you like: warm,cinematic:60")
     for name, what in (("strength", "how much of the looks to use, 0 to 100 (normally 100)"),
                        ("brightness", "the whole video, in stops (-1.5 to 1.5)"),
-                       ("contrast", "-100 to 100"), ("saturation", "-100 to 100"),
+                       ("contrast", "-100 to 100"),
+                       ("blacks", "the darkest parts, -100 (darker, down to black) to 100 (lighter)"), ("saturation", "-100 to 100"),
                        ("warmth", "-100 (cooler) to 100 (warmer)"), ("tint", "-100 (greener) to 100 (more magenta)"),
                        ("halation", "a red-orange glow round bright things, as on film, 0 to 100"),
                        ("glow", "bright things shine softly into what is around them, 0 to 100"),
@@ -90,7 +91,7 @@ def main() -> int:
 
     try:
         sliders = looks.Grade.from_dict(dict(exposure=args.brightness, **{
-            k: getattr(args, k) / 100 for k in ("contrast", "saturation", "warmth", "tint", "halation", "glow", "grain")}))
+            k: getattr(args, k) / 100 for k in ("contrast", "blacks", "saturation", "warmth", "tint", "halation", "glow", "grain")}))
         grade = replace(sliders, **chosen_looks(args.look, args.strength))
     except ValueError as ex:
         print(ex)

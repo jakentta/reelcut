@@ -196,9 +196,14 @@ example), each as strong or as faint as you like:
 
 **Film texture** adds what film and old lenses did to a picture: a red-orange edge around bright
 lights, a soft glow, and film grain, with a slider for each. There are sliders for brightness,
-contrast, saturation, warmth and tint too. A picture of the shot shows it all at once, before and
+contrast, blacks, saturation, warmth and tint too. A picture of the shot shows it all at once, before and
 after, with a line you can drag between the two. A shot that looks bluer or yellower than the others
-has its own cooler/warmer slider. These are fixed changes of colour that you choose, not AI.
+has its own cooler/warmer slider, and one whose dark water or forest looks grey has its own slider for
+the blacks: it draws only the darkest parts down. These are fixed changes of colour that you choose, not AI.
+
+Press **Histogram** to see how bright the picture really is, from black at the left to white at the
+right, as it will be in the video: also for a shot played by itself, and while you move a slider. It says
+how dark the darkest parts are and how bright the brightest, and when some of them are pure black or white.
 
 Clips filmed in DJI's flat D-Log M colour are recognised: Reelcut asks once for DJI's free
 conversion file for your camera ([dji.com/lut](https://www.dji.com/lut)) and turns them into
@@ -511,7 +516,9 @@ than the rest, and in an edit that stands out. Reelcut measures the light throug
 brightness of the shots in the video, and brings each shot 70 % of the way towards it, by at most
 1.5 stops. The correction works on the light itself (HLG or normal colour, before any conversion),
 so a brightened shot never has its highlights pushed past what the format holds, and a shot with
-no real darks (haze, a frame full of yellow canola) gets a gentle black point. It's on by
+no real darks (haze, a frame full of yellow canola) gets a gentle black point. A shot that is dark
+although it holds bright parts (dark water under a bright sky) is brightened less or not at all: it isn't
+short of light, and brightened it looked grey and overexposed. It's on by
 default ("Even out the brightness of the shots", under Video); click a shot to set its own
 brightness with the slider, or put it back to Reelcut's choice. Making a 4K video with the
 corrections takes about 1.7 times as long; the Preview uses a quick 8-bit version of the same
@@ -619,7 +626,9 @@ made after the eye (Oklab), where lightness, hue and colourfulness can each be c
 moving the others. Contrast is a soft curve that keeps black and white in place; more saturation
 lifts faint colours most and leaves the most vivid ones alone, so a canola field doesn't turn into
 one flat neon patch and reds stay red; warmth and tint move the white point as a camera's white
-balance does. Colours pushed past what a screen can show are eased in, never cut off. With no look
+balance does. Blacks take light away from the darkest parts only, less and less toward the middle (at -50 mid
+grey loses an eighth of a stop), and by lightness: done to red, green and blue each for itself, dark water turned
+red and blue. Colours pushed past what a screen can show are eased in, never cut off. With no look
 and the sliders at zero, nothing at all is changed. The brightness slider works on the original
 light instead, together with each shot's own correction.
 
@@ -822,7 +831,7 @@ brightness), `--no-hold` (leave the camera's exposure changes within shots as fi
 `density`, `cinematic`, `moody`, `muted`, `neon` or your own `.cube` file; several with commas, each
 with its own strength in per cent if you like: `--look warm,cinematic:60`), `--strength 70` (of the
 looks that have none of their own), `--halation`, `--glow` and `--grain` (0 to 100),
-`--brightness 0.3` (stops), `--contrast`,
+`--brightness 0.3` (stops), `--contrast`, `--blacks`,
 `--saturation`, `--warmth` and `--tint` (-100 to 100), `--log-lut` (the conversion file for D-Log M
 clips), `--clip-sound speech|all|off` (the
 clips' own sound), plus the same options as

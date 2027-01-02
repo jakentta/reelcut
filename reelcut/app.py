@@ -22,7 +22,7 @@ from typing import NamedTuple
 
 import numpy as np
 from PIL import Image
-from PySide6.QtCore import QByteArray, QEvent, QPoint, QSettings, Qt, QThread, QTime, QTimer, Signal
+from PySide6.QtCore import QByteArray, QEvent, QPoint, QRectF, QSettings, Qt, QThread, QTime, QTimer, Signal
 from PySide6.QtGui import QColor, QCursor, QIcon, QImage, QKeySequence, QPalette, QPixmap, QShortcut
 from PySide6.QtWidgets import (QAbstractSpinBox, QApplication, QButtonGroup, QCheckBox, QComboBox, QDoubleSpinBox,
                                QFileDialog, QFrame, QGridLayout, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu,
@@ -130,6 +130,14 @@ def _which(clips: list[str], title: str) -> str:
 
 def _pixmap(im: Image.Image) -> QPixmap:
     return QPixmap.fromImage(QImage(im.tobytes(), im.width, im.height, 3 * im.width, QImage.Format.Format_RGB888))
+
+
+def _small(im: QImage) -> Image.Image | None:
+    """A small copy, enough to measure. (Dots are left out, not mixed: mixed, the darkest and brightest would be gone.)"""
+    if im.isNull():
+        return None
+    im = im.scaled(256, 256, Qt.AspectRatioMode.KeepAspectRatio).convertToFormat(QImage.Format.Format_RGB888)
+    return Image.frombytes("RGB", (im.width(), im.height()), bytes(im.constBits()), "raw", "RGB", im.bytesPerLine())
 
 
 def heading(text: str) -> QLabel:
@@ -267,6 +275,10 @@ class MainWindow(QMainWindow):
         self.show_timer.timeout.connect(self._show_newest)
         self.compare_timer = QTimer(self, singleShot=True, interval=30)     # follows a slider, without falling behind
         self.compare_timer.timeout.connect(lambda: self._compare())
+        self.levels_timer = QTimer(self, interval=200)                      # the histogram follows what is shown
+        self.levels_timer.timeout.connect(self._measure)
+        self._measured = None                                               # ... and what it was last made of
+        self.player.levels_btn.setChecked(self.settings.value("histogram", False, type=bool))
         self.settle_timer = QTimer(self, singleShot=True, interval=300)     # a slider has come to rest
         self.settle_timer.timeout.connect(self.refresh)
         self.speed_timer = QTimer(self, singleShot=True, interval=350)      # ... the one for a shot's speed
@@ -2033,6 +2045,8 @@ class MainWindow(QMainWindow):
         self.player.shot_position.connect(self._clip_says)
         self.player.video.moving.connect(self._window_dragged)
         self.player.video.moved.connect(lambda _: self._place_released())
+        self.player.measure.connect(self._measure_pressed)
+        self.player.resized.connect(lambda: self.levels_timer.isActive() and self._measure())
         self.player.compare.connect(self._compare_pressed)
         self.player.step.connect(self._step)
         under = QWidget()
@@ -2196,6 +2210,29 @@ class MainWindow(QMainWindow):
         row.addWidget(self.bright_auto)
         self.bright_row = rows.add(self.bright_title, row)
         row = QHBoxLayout()
+        self.blacks_title = QLabel("Blacks of this shot:   deeper")
+        row.addWidget(self.blacks_title)
+        self.blacks = QSlider(Qt.Orientation.Horizontal)
+        self.blacks.setRange(-100, 100)
+        self.blacks.setPageStep(10)
+        self.blacks.setTickPosition(QSlider.TickPosition.TicksBelow)
+        self.blacks.setTickInterval(100)                 # a mark in the middle: as filmed
+        self.blacks.setPalette(pal)
+        self.blacks.setToolTip("Only the darkest parts of this shot: to the left they get darker, down to real black, to the "
+                               "right lighter. For dark water or forest that looks grey. \"Histogram\" above shows what it does.")
+        self.blacks.valueChanged.connect(self._blacks_moved)
+        row.addWidget(narrows(self.blacks), 1)
+        self.blacks_more = QLabel("lighter")
+        row.addWidget(self.blacks_more)
+        row.addSpacing(16)
+        self.blacks_label = QLabel("")
+        row.addWidget(wraps(self.blacks_label), 2)
+        self.blacks_reset = QPushButton("As filmed")
+        self.blacks_reset.setToolTip("Undo your change to this shot's blacks")
+        self.blacks_reset.clicked.connect(lambda: self.blacks.setValue(0))
+        row.addWidget(self.blacks_reset)
+        self.blacks_row = rows.add(self.blacks_title, row)
+        row = QHBoxLayout()
         self.warm_title = QLabel("Colour of this shot:   cooler")
         row.addWidget(self.warm_title)
         self.warm = QSlider(Qt.Orientation.Horizontal)
@@ -2217,7 +2254,7 @@ class MainWindow(QMainWindow):
         self.warm_reset.clicked.connect(lambda: self.warm.setValue(0))
         row.addWidget(self.warm_reset)
         self.warm_row = rows.add(self.warm_title, row)
-        more = self.speed_more, self.own_sound_more, self.bright_more, self.warm_more
+        more = self.speed_more, self.own_sound_more, self.bright_more, self.blacks_more, self.warm_more
         for w in more:                                   # (what comes after the sliders, one above the other)
             w.setMinimumWidth(max(x.sizeHint().width() for x in more))
         row = QHBoxLayout()
@@ -2848,9 +2885,9 @@ class MainWindow(QMainWindow):
         self.grade_reset = QPushButton("Reset")
         self.grade_reset.setObjectName("link")
         self.grade_reset.setStyleSheet("margin-top:6px;")
-        self.grade_reset.setToolTip("These five sliders back to the middle")
+        self.grade_reset.setToolTip("These six sliders back to the middle")
         self.grade_reset.clicked.connect(lambda: self._set_grade(
-            replace(self.grade, exposure=0.0, contrast=0.0, saturation=0.0, warmth=0.0, tint=0.0), show=True))
+            replace(self.grade, exposure=0.0, contrast=0.0, blacks=0.0, saturation=0.0, warmth=0.0, tint=0.0), show=True))
         row.addWidget(self.grade_reset)
         lay.addLayout(row)
         grid = table()
@@ -2861,6 +2898,9 @@ class MainWindow(QMainWindow):
                 ("exposure", "Brightness", most, 10,
                  "The whole video darker or brighter, in stops. Highlights are eased in, never cut off flat."),
                 ("contrast", "Contrast", 100, 100, "Darks darker and brights brighter, or the other way round"),
+                ("blacks", "Blacks", 100, 100,
+                 "Only the darkest parts. Left: darker, down to real black. Right: lighter. "
+                 "(For a single shot: \"Blacks of this shot\" under the picture.)"),
                 ("saturation", "Saturation", 100, 100,
                  "Stronger or weaker colours. Faint colours gain the most, already vivid ones the least; "
                  "all the way down is black and white."),
@@ -3915,7 +3955,7 @@ class MainWindow(QMainWindow):
 
     def _show_rows(self):
         """The rows with what can be changed in the chosen shot, for what it is now."""
-        for show in (self._show_speed, self._show_own_sound, self._show_bright, self._show_warm, self._show_place):
+        for show in (self._show_speed, self._show_own_sound, self._show_bright, self._show_blacks, self._show_warm, self._show_place):
             show()
         self.shot_rows.arrange()
 
@@ -4013,6 +4053,28 @@ class MainWindow(QMainWindow):
             self.selected.exposure = None
             self.refresh()
             self._compare_soon()
+
+    def _show_blacks(self):
+        s, e = self.selected, self.edit
+        on = s is not None and e is not None and s in e.shots
+        self.blacks_row.setVisible(on)
+        if not on:
+            return
+        self.blacks.blockSignals(True)
+        self.blacks.setValue(int(round(s.blacks * 100)))
+        self.blacks.blockSignals(False)
+        self.blacks_label.setText(f"{s.blacks * 100:+.0f}  ·  <span style='color:#9aa0a8'>set by you</span>" if s.blacks
+                                  else "as filmed")
+        self.blacks_reset.setEnabled(bool(s.blacks))
+
+    def _blacks_moved(self, v):
+        s = self.selected
+        if s is None:
+            return
+        s.blacks = v / 100
+        self._show_blacks()
+        self.settle_timer.start()
+        self._compare_soon()
 
     def _show_warm(self):
         s, e = self.selected, self.edit
@@ -4458,6 +4520,63 @@ class MainWindow(QMainWindow):
                 self._picture = (file, im.convert("RGB"))
         return self._picture[1]
 
+    def _kept_of(self, im: Image.Image, s: edits.EditShot) -> Image.Image:
+        """The part of a shot's picture that is in the video: for a tall or square one, its window."""
+        crop = self._crop(s.clip)
+        if crop is None:
+            return im
+        share, axis = crop
+        w, h = (im.width * share, im.height) if axis == "x" else (im.width, im.height * share)
+        at = self.window_at(s)
+        x, y = ((im.width - w) * at, 0) if axis == "x" else (0, (im.height - h) * at)
+        return im.crop((round(x), round(y), round(x + w), round(y + h)))
+
+    def _as_set(self, im: Image.Image, s: edits.EditShot, t: float) -> Image.Image:
+        """A picture from `t` seconds into the shot, as filmed, the way it will be in the video."""
+        stops, black = s.correction(self.edit.even_light)
+        hold = self._video_hold(s)
+        if hold is not None:
+            stops += float(hold.at(np.array([t]))[0])
+        return looks.picture(im, s.clip.colour, self.grade, stops, black, s.warmth, hold is not None, s.blacks)
+
+    def _measure_pressed(self, on: bool):
+        self.settings.setValue("histogram", on)
+        if on:
+            self.levels_timer.start()
+            self._measure()
+        else:
+            self.levels_timer.stop()
+            self._measured = None
+            self.player.histogram.hide()
+
+    def _measure(self):
+        """The histogram of the picture that is shown, as it will be in the video. (The Preview and the before/after picture
+        are so already; a shot by itself plays as it was filmed, so what was set for it is put on a small copy.)"""
+        p = self.player
+        shown = p.shown() if p.isVisible() and self.edit is not None else None
+        if shown is None:
+            self._measured = None
+            p.histogram.show_levels(None, QRectF())
+            return
+        what, at, picture, place = shown
+        s = None if p.mode in ("preview", "compare") else self._waits[0] if p.stands_in and self._waits else self._playing
+        if s is not None and p.mode != "compare":
+            what = what, id(s), s.correction(self.edit.even_light), s.warmth, s.blacks, self.window_at(s), self.grade
+        if self._measured == (what, place):
+            return                              # (nothing has changed since the last look)
+        try:
+            im = _small(picture())
+            if im is None:
+                return
+            if s is not None:
+                im = self._as_set(self._kept_of(im, s), s, (s.end - s.start) / 2 if at is None else
+                                  min(max(at - s.start, 0.0), s.end - s.start))
+        except (OSError, looks.BadCube) as ex:
+            log.warning("histogram: %s", ex)
+            return
+        self._measured = what, place
+        p.histogram.show_levels(looks.levels(im), place)
+
     def _compare(self, shot: edits.EditShot | None = None):
         s = shot or self._compared_shot()
         if s is None:
@@ -4465,19 +4584,8 @@ class MainWindow(QMainWindow):
             return
         e = self.edit
         try:
-            im = self._still_of(s)
-            crop = self._crop(s.clip)
-            if crop is not None:                # a tall or square video: the part that is kept
-                share, axis = crop
-                w, h = (im.width * share, im.height) if axis == "x" else (im.width, im.height * share)
-                at = self.window_at(s)
-                x, y = ((im.width - w) * at, 0) if axis == "x" else (0, (im.height - h) * at)
-                im = im.crop((round(x), round(y), round(x + w), round(y + h)))
-            stops, black = s.correction(e.even_light)
-            hold = self._video_hold(s)
-            if hold is not None:
-                stops += float(hold.at(np.array([(s.end - s.start) / 2]))[0])
-            after = looks.picture(im, s.clip.colour, self.grade, stops, black, s.warmth, hold is not None)
+            im = self._kept_of(self._still_of(s), s)
+            after = self._as_set(im, s, (s.end - s.start) / 2)
         except (OSError, looks.BadCube) as ex:
             log.warning("before/after: %s", ex)
             self.player.end_compare()
@@ -5116,7 +5224,7 @@ class MainWindow(QMainWindow):
     def _video_shots(self) -> list[render.Shot]:
         e = self.edit
         return [render.Shot(s.clip, s.start, s.end, *s.correction(e.even_light), steady=self._video_steady(s),
-                            hold=self._video_hold(s), warmth=s.warmth, at=self.window_at(s), speed=s.speed,
+                            hold=self._video_hold(s), warmth=s.warmth, blacks=s.blacks, at=self.window_at(s), speed=s.speed,
                             own_speed=s.speed_set is not None, sound=s.sound, volume=s.volume)
                 for s in e.active()]
 

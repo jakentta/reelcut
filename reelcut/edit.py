@@ -110,6 +110,7 @@ class EditShot:
                                     # (0 = left or top, 1 = right or bottom); None = Reelcut decides
     carries_on: "EditShot | None" = None   # left out by Reelcut: the camera carries on from this shot
     warmth: float = 0.0             # this shot cooler (below 0) or warmer (above), set by hand (looks.py)
+    blacks: float = 0.0             # its darkest parts drawn down to black (below 0) or lifted, set by hand (ditto)
     speed: float = 1.0              # how fast it plays (2 = twice as fast): its length in the video is
                                     # its part of the clip divided by this (speed.py)
     speed_set: float | None = None  # the speed set by hand; None = Reelcut decides
@@ -1320,7 +1321,7 @@ def beat_lengths(edit: Edit, s: EditShot) -> np.ndarray | None:
 def touched(s: EditShot) -> bool:
     """Whether the user has done something to this shot: ticked it or not, pulled it, or given it a look, a speed or a
     sound."""
-    return (s.user is not None or s.locked or bool(s.warmth)
+    return (s.user is not None or s.locked or bool(s.warmth) or bool(s.blacks)
             or any(v is not None for v in (s.exposure, s.window_at, s.speed_set, s.sound, s.volume)))
 
 
@@ -1359,7 +1360,7 @@ def carry_over(edit: Edit, old: Edit, clips: list[Clip] | None = None) -> None:
                     s.repeat_of = o
             used.add(id(o))
             continue
-        for name in ("user", "exposure", "window_at", "warmth", "speed_set", "sound", "volume"):
+        for name in ("user", "exposure", "window_at", "warmth", "blacks", "speed_set", "sound", "volume"):
             setattr(near, name, getattr(o, name))
         used.add(id(near))
     if old.order == "custom":

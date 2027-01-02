@@ -34,22 +34,39 @@ def test_one_stop_doubles_the_light():
 
 def test_correction_is_partial_limited_and_keeps_highlights():
     T = 0.36
-    stops, black = light.correction((T / 2, 0.001, 1.0), "hlg", T)           # a stop dark
+    stops, black = light.correction((T / 2, 0.001, 0.5), "hlg", T)           # a stop dark
     assert abs(stops - light.STRENGTH) < 0.01 and black == 0.0              # brought 70 % of the way
     stops, _ = light.correction((T / 16, 0.001, 0.2), "hlg", T)              # four stops dark
     assert stops == light.MOST                                               # never more than 1.5
     stops, _ = light.correction((T * 4, 0.001, 2.0), "hlg", T)               # two stops bright
     assert stops == -1.4
-    # Dark, but the highlights are near the top already: brightened only as far as they have room.
-    stops, _ = light.correction((T / 2, 0.001, 2.5), "hlg", T)
-    assert abs(stops - np.log2(3.0 / 2.5)) < 0.01
-    stops, _ = light.correction((T / 2, 0.001, 3.5), "hlg", T)               # past the room: not at all
-    assert stops == 0.0
+    # Dark water under a bright sky isn't short of light: the brighter its brightest parts, the less it is brightened.
+    some = [light.correction((T / 2, 0.001, white), "hlg", T)[0] for white in (0.75, 1.0, 1.25, 1.5, 3.5)]
+    assert abs(some[0] - light.STRENGTH) < 0.01 and some[0] > some[1] > some[2] > some[3] == some[4] == 0.0, some
+    assert abs(some[1] - 0.41) < 0.01, some
+    assert light.correction((T * 2, 0.001, 3.5), "hlg", T)[0] == -light.STRENGTH     # (darker it gets all the same)
+    # In normal colour the highlights are near the top sooner: brightened only as far as they have room.
+    stops, _ = light.correction((T / 2, 0.001, 0.8), "normal", T)
+    assert abs(stops - np.log2(1 / 0.8)) < 0.01, stops
     # No dark areas at all (hazy, or a frame full of canola): a gentle black point, no more.
     _, black = light.correction((T, 0.3, 1.0), "hlg", T)
     assert black == light.BLACK_MOST
     _, black = light.correction((T, 0.005, 1.0), "hlg", T)                   # real darks: none
     assert black == 0.0
+
+
+def test_blacks_go_down_to_black_and_leave_the_rest():
+    x = np.linspace(0, 1, 2001)
+    assert np.array_equal(light.draw_blacks(x, 0.0), x)
+    for amount in (-1, -0.5, -0.1, 0.1, 0.5, 1):
+        y = light.draw_blacks(x, amount)
+        assert (np.diff(y) > 0).all() and y.min() >= 0, amount                # what is brighter stays brighter
+        assert abs(float(y[-1]) - 1) < 1e-4 and abs(float(np.interp(0.5, x, y)) - 0.5) < 0.004, amount
+        assert ((y < x) if amount < 0 else (y > x))[1:1500].all(), amount
+    dark = [float(light.draw_blacks(0.04, a)) for a in (0.5, 0, -0.3, -0.6, -1)]
+    assert all(a > b for a, b in zip(dark, dark[1:])) and dark[-1] < 0.001, dark
+    grey = float(np.log2(light.draw_blacks(0.18, -0.5) / 0.18))
+    assert -0.15 < grey < -0.08, grey                                        # mid grey: an eighth of a stop
 
 
 def test_span_and_target():
