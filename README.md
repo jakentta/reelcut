@@ -29,11 +29,14 @@ and downloads it; **Update now** at the bottom of the window then closes Reelcut
 opens Reelcut again. (Version 0.10 and earlier can't update themselves: install the newest version
 from this page once.)
 
-This is an early version. New in 0.29:
+This is an early version. New in 0.30:
 
-- "Blacks" draws only the darkest parts of a shot, or of the whole video, down to real black.
-- A histogram shows how bright the picture really is, as it will be in the video.
-- Dark water or forest under a bright sky is no longer made too bright by "Even out the brightness of the shots".
+- "Steady this shot" steadies the shot you choose, and you set how far it may zoom in for that (up to 20 %).
+- A double click on a slider, or on its name, puts it back to where it changes nothing, or to Reelcut's own choice.
+- Steadied shots no longer tremble slightly.
+
+New in 0.29: "Blacks" draws the darkest parts of a shot down to real black, a histogram shows how bright the picture really
+is, and dark water or forest under a bright sky is no longer made too bright.
 
 New in 0.28: people who talk in a noisy place, such as beside rushing water, are heard, the music goes up and down so slowly
 that you don't notice it, and a shot's own sound stays at one level.
